@@ -1566,12 +1566,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         for (r in refs) {
             val pl = playlists.firstOrNull { it.remoteId == r.pl && it.liveOn } ?: continue
             if (r.build) {
-                val built = withContext(Dispatchers.Default) {
-                    liveReady()
-                    val chs = live.channels(pl.id)
-                    if (chs.isEmpty()) null else com.avidviewer.tv.data.OneLive.mapOf(chs, uhdScreen)
+                // A failed build is told to the website (Admin › Channel maps shows it), never kept to this TV.
+                val v = accountInfo().appVersion
+                val err = try {
+                    val built = withContext(Dispatchers.Default) {
+                        liveReady()
+                        val chs = live.channels(pl.id)
+                        if (chs.isEmpty()) null else com.avidviewer.tv.data.OneLive.mapOf(chs, uhdScreen)
+                    }
+                    if (built == null) "this TV has no channels for the playlist yet"
+                    else withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.uploadMap(token, r.id, built, v, accountApi) }
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { e.javaClass.simpleName + ": " + (e.message ?: "") }
+                if (err == null) trail("map built and sent") else {
+                    trail("map build failed")
+                    withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.mapBuildFailed(token, r.id, err, v, accountApi) }
                 }
-                if (built != null && withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.uploadMap(token, r.id, built, accountInfo().appVersion, accountApi) }) trail("map built and sent")
                 continue // the new one is downloaded at the next check-in
             }
             val saved = loadedMaps[r.id]?.rev ?: mapFile(r.id).takeIf { it.isFile }?.let { f -> com.avidviewer.tv.data.OneLive.ChannelMap.parse(f.readText())?.rev }
@@ -1958,8 +1967,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * The guide times held in memory for every channel: from 3 hours ago to 36 hours ahead. Downloads keep
      * up to [GUIDE_DAYS] days in the database; later times are read for the category on screen (GUIDE-01).
      */
-    private fun guideFrom() = System.currentTimeMillis() - 3 * 3600 * 1000L
-    private fun guideTo() = System.currentTimeMillis() + 36 * 3600 * 1000L
+    // Nov 29, 2026: One Live TV holds every playlist's guide, so it keeps a shorter time in memory (a Fire TV Cube ran out
+    // of memory with 36 hours of five playlists); later times are read for the channels on screen (guideViewing).
+    private fun guideFrom() = System.currentTimeMillis() - (if (acrossShown) 1 else 3) * 3600 * 1000L
+    private fun guideTo() = System.currentTimeMillis() + (if (acrossShown) 6 else 36) * 3600 * 1000L
     private fun guideKeepTo() = System.currentTimeMillis() + GUIDE_DAYS * 24 * 3600 * 1000L
 
     /** Where the saved guide of the active playlist ends (0 = no guide), at most [GUIDE_DAYS] days ahead. */
