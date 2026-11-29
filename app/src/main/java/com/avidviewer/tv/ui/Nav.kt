@@ -343,7 +343,8 @@ fun GroupNav(vm: AppViewModel) {
                 Text("‹  Menu", color = C.Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
             }
         }
-        item(key = "title") { SectionTitle(vm.activePlaylist()?.name ?: "Categories", Modifier.padding(start = 6.dp, top = 8.dp, bottom = 6.dp)) }
+        // Nov 29, 2026 (owner): with One Live TV the playlist's name says nothing here.
+        item(key = "title") { SectionTitle(if (vm.oneLive) "Categories" else vm.activePlaylist()?.name ?: "Categories", Modifier.padding(start = 6.dp, top = 8.dp, bottom = 6.dp)) }
         item(key = "fav") {
             val on = vm.selectedGroup == FAV_GROUP
             Focusable(
@@ -382,8 +383,9 @@ fun GroupNav(vm: AppViewModel) {
             // Search sits with the categories it searches; results replace the guide.
             var text by remember(vm.guideQuery.isBlank()) { mutableStateOf(vm.guideQuery) }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                TvField("🔍  Search", text, modifier = Modifier.fillMaxWidth().testTag("nav-search"), imeAction = androidx.compose.ui.text.input.ImeAction.Search,
-                    onSubmit = { vm.guideQuery = text.trim() }) { text = it; vm.typeGuideQuery(it) } // results as you type
+                // Nov 29, 2026 (owner): drawn like Search in Movies, Series and the main menu (a row, the plain icon).
+                TvField("Search", text, modifier = Modifier.fillMaxWidth().testTag("nav-search"), imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+                    navIcon = NavIcons.Search, onSubmit = { vm.guideQuery = text.trim() }) { text = it; vm.typeGuideQuery(it) } // results as you type
                 if (vm.guideQuery.isNotBlank()) TvButton("✕  Clear search", modifier = Modifier.fillMaxWidth()) { text = ""; vm.guideQuery = "" }
             }
         }

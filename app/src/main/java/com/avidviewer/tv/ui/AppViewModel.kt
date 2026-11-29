@@ -4150,10 +4150,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The tile in Continue watching to highlight again when coming back ("live:<key>" or a title's key). */
     var cwFocusKey by mutableStateOf<String?>(null)
     var cwFocusTick by mutableIntStateOf(0)
+    /**
+     * Nov 29, 2026 (owner): where the highlight goes when [cwFocusKey]'s tile has gone (every episode marked watched on
+     * its page, or Remove): the tile after it in its row, else the one before, as when a channel is hidden or a title
+     * leaves My List. Taken when the tile is left, since the row has changed by the time the highlight comes back.
+     */
+    var cwFocusNear: List<String> = emptyList()
+
+    /** The tiles after and before [key] in its row of Continue watching (the next first). */
+    fun cwNeighbours(key: String): List<String> {
+        val rows = listOf(recent.map { "live:" + it.key }, continueTitles("series").map { it.key }, continueTitles("movie").map { it.key })
+        val row = rows.firstOrNull { key in it } ?: return emptyList()
+        val i = row.indexOf(key)
+        return listOfNotNull(row.getOrNull(i + 1), row.getOrNull(i - 1))
+    }
 
     /** OK on a Live TV tile: the channel, full screen; Back comes back to Continue watching. */
     fun watchRecent(key: String) {
-        cwFocusKey = "live:$key"
+        cwFocusKey = "live:$key"; cwFocusNear = cwNeighbours("live:$key")
         val c = channel(key) ?: liveCardChannels[key] ?: run { status = "That channel isn't in your playlists on this TV."; return }
         trail("continue watching: live")
         openFullScreen(c.key, PlayContext.GROUP)
@@ -4162,7 +4176,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** OK on a series or movie: its page, which opens where the profile left off; Back comes back here. */
     fun openFromContinue(v: VodItem) {
-        cwFocusKey = v.key
+        cwFocusKey = v.key; cwFocusNear = cwNeighbours(v.key)
         openVodDetail(v)
         detailFrom = Screen.CONTINUE
     }

@@ -56,7 +56,8 @@ fun ContinueScreen(vm: AppViewModel) {
     LaunchedEffect(vm.cwFocusTick, firstKey) {
         if (vm.cwFocusTick == 0 && vm.entryFocusFor != Screen.CONTINUE) return@LaunchedEffect
         val keys = live.map { "live:" + it.key } + series.map { it.key } + movies.map { it.key }
-        val want = vm.cwFocusKey?.takeIf { it in keys } ?: firstKey ?: return@LaunchedEffect
+        // The tile came back from; if it has gone, its neighbour in the row (Nov 29, 2026), else the first tile.
+        val want = vm.cwFocusKey?.takeIf { it in keys } ?: vm.cwFocusNear.firstOrNull { it in keys } ?: firstKey ?: return@LaunchedEffect
         focusWhenReady(vm) { runCatching { fr(want).requestFocus() }.isSuccess }
         if (vm.entryFocusFor == Screen.CONTINUE) vm.entryFocusFor = null
     }
@@ -101,8 +102,12 @@ fun ContinueScreen(vm: AppViewModel) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TvButton("Remove from Continue watching", primary = true, modifier = Modifier.fillMaxWidth().testTag("cw-remove")) {
+                        // The highlight goes to the tile after it in the row, else the one before (not the top left).
+                        val gone = if (kind == "live") "live:" + (what as String) else (what as VodItem).key
+                        vm.cwFocusKey = null; vm.cwFocusNear = vm.cwNeighbours(gone)
                         if (kind == "live") vm.removeRecent(what as String) else vm.removeFromContinue(what as VodItem)
                         close()
+                        vm.cwFocusTick++
                     }
                     if (kind == "live") TvButton("Clear Live TV history", modifier = Modifier.fillMaxWidth().testTag("cw-clear-live")) { vm.clearRecent(); close() }
                     if (kind == "live") Label("Clearing takes every channel off Continue watching here and on this profile's other TVs.", size = 12.sp, color = C.Soft, lines = 3)

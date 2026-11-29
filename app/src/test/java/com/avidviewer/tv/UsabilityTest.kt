@@ -2405,6 +2405,40 @@ class UsabilityTest {
     }
 
     /**
+     * Nov 29, 2026 (owner): every episode of a series marked watched on its page (opened from Continue watching) takes it
+     * off Continue watching; Back highlights the series beside it, not the top left of the screen.
+     */
+    @Test
+    fun aSeriesThatLeavesContinueWatchingHandsTheHighlightToItsNeighbour() {
+        FakeProvider().use { server ->
+            rule.runOnIdle { vm.addPlaylist("Fake provider", "xtream", "http://127.0.0.1:${server.port}", "u", "", "", "", liveOn = false, vodOn = true) }
+            waitFor("the provider to be added (status=${vm.status})") { vm.playlists.any { it.name == "Fake provider" } }
+            val pid = vm.playlists.first { it.name == "Fake provider" }.id
+            val older = com.avidviewer.tv.data.VodItem("$pid:s78", pid, "series", "Older Show", null, "", seriesId = "78", category = "Shows")
+            val newer = com.avidviewer.tv.data.VodItem("$pid:s79", pid, "series", "Newer Show", null, "", seriesId = "79", category = "Shows")
+            rule.runOnIdle { vm.catalog.replace(pid, sequenceOf(older, newer)) { false } }
+            rule.runOnIdle { vm.toggleMyList(older); vm.toggleMyList(newer) }
+            go(Screen.SERIES)
+            for (s in listOf(older, newer)) {
+                rule.runOnIdle { vm.openVodDetail(s) }
+                waitFor("${s.name}'s episodes") { vm.vodDetail?.key == s.key && vm.detailEpisodes?.size == 3 }
+                rule.runOnIdle { vm.setEpisodesWatched(s, vm.detailEpisodes!!.take(1), true); vm.closeVodDetail() }
+            }
+            rule.runOnIdle { vm.navSelect(Screen.CONTINUE) }
+            waitFor("both series in Continue watching") { vm.continueTitles("series").size == 2 }
+            val first = vm.continueTitles("series").first()
+            val other = vm.continueTitles("series").last()
+            rule.runOnIdle { vm.openFromContinue(first) }
+            waitFor("its page") { vm.vodDetail?.key == first.key && vm.detailEpisodes?.size == 3 }
+            rule.runOnIdle { vm.setEpisodesWatched(first, vm.detailEpisodes!!, true) }
+            rule.runOnIdle { vm.closeVodDetail() }
+            waitFor("back on Continue watching") { vm.screen == Screen.CONTINUE }
+            assertEquals(listOf(other.key), vm.continueTitles("series").map { it.key })
+            waitFor("the other series has the highlight (focus: ${focused()})") { focused().contains(other.name) }
+        }
+    }
+
+    /**
      * Nov 22, 2026 (owner): Back from full screen highlights the episode that was playing, even far down its season
      * (it fell back to My List); a page opened again starts where the profile left off.
      */
