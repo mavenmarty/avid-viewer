@@ -267,20 +267,42 @@ object OneLive {
      * [mapOf]; the admin's fixes ([overrides], channel id → category) are applied on top.
      */
     class ChannelMap(val id: String, val rev: Long, private val cats: List<String>, private val cat: HashMap<String, Int>,
-                     private val shown: HashMap<String, String>, private val overrides: Map<String, String>) {
+                     private val shown: HashMap<String, String>, private val overrides: Map<String, String>,
+                     private val join: Map<String, String> = emptyMap(), private val split: Set<String> = emptySet(),
+                     private val rename: Map<String, String> = emptyMap(),
+                     /** The admin's category order (the guide shows these first, in this order). */
+                     val order: List<String> = emptyList()) {
         val size get() = cat.size
+        // Nov 29, 2026: the admin's fixes, applied as the website does (maps.js effective()): a split copy is its own
+        // channel; a joined channel is shown as the one it joins; categories can be moved and renamed.
+        private fun built(chId: String) = shown[chId] ?: chId
+        /** The id of the channel [chId] is shown as (itself unless it's a copy or joined to another). */
+        fun shownId(chId: String): String {
+            var x = chId
+            repeat(8) {
+                if (x in split) return x
+                val j = join[x]
+                if (j != null) { x = j; return@repeat }
+                val b = built(x)
+                if (b == x) return x
+                x = b
+            }
+            return x
+        }
+        private fun base(chId: String) = cat[chId]?.let { cats.getOrNull(it) }
         /** The channel's category, null when the map doesn't have it (a channel added since it was built). */
         fun categoryOf(chId: String): String? {
-            val main = shown[chId] ?: chId
-            overrides[main]?.let { return it }
-            overrides[chId]?.let { return it }
-            return cat[chId]?.let { cats.getOrNull(it) }
+            if (chId !in cat) return null
+            val sid = shownId(chId)
+            val c = overrides[sid] ?: overrides[chId] ?: base(sid) ?: base(chId) ?: return null
+            return rename[c] ?: c
         }
-        /** The id of the channel [chId] is shown as (itself unless it's a copy). */
-        fun shownId(chId: String): String = shown[chId] ?: chId
 
         companion object {
-            /** From the website's answer: {"id","rev","overrides":{"cat":{}},"map":{"cats":[],"ch":{id: n | [n, shownId]}}}. */
+            /**
+             * From the website's answer: {"id","rev","overrides":{"cat":{},"join":{},"split":{},"rename":{},"order":[]},
+             * "map":{"cats":[],"ch":{id: n | [n, shownId]}}}.
+             */
             fun parse(text: String): ChannelMap? = runCatching {
                 val o = org.json.JSONObject(text)
                 val m = o.getJSONObject("map")
@@ -293,9 +315,11 @@ object OneLive {
                     if (v is org.json.JSONArray) { cat[k] = v.optInt(0); v.optString(1).takeIf { it.isNotBlank() && it != k }?.let { shown[k] = it } }
                     else cat[k] = (v as? Number)?.toInt() ?: continue
                 }
-                val ov = o.optJSONObject("overrides")?.optJSONObject("cat")
-                val overrides = ov?.keys()?.asSequence()?.associateWith { ov.optString(it) }.orEmpty()
-                ChannelMap(o.optString("id"), o.optLong("rev"), cats, cat, shown, overrides)
+                val ov = o.optJSONObject("overrides")
+                fun strMap(name: String) = ov?.optJSONObject(name)?.let { j -> j.keys().asSequence().associateWith { j.optString(it) } }.orEmpty()
+                val split = ov?.optJSONObject("split")?.let { j -> j.keys().asSequence().filter { j.optBoolean(it) }.toSet() }.orEmpty()
+                val order = ov?.optJSONArray("order")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+                ChannelMap(o.optString("id"), o.optLong("rev"), cats, cat, shown, strMap("cat"), strMap("join"), split, strMap("rename"), order)
             }.getOrNull()
         }
     }
@@ -408,7 +432,10 @@ object OneLive {
         }
         // Categories: the common ones in their order, other countries by name, then events as found, Adult last.
         val countries = COUNTRY_NAMES.values.toSet()
+        // The admin's order (from a shared map) comes first.
+        val adminOrder = maps.values.firstOrNull { it.order.isNotEmpty() }?.order.orEmpty()
         fun catRank(g: String): Int = when {
+            adminOrder.indexOf(g) >= 0 -> -10_000 + adminOrder.indexOf(g)
             g == ADULT -> 3000
             ORDER.indexOf(g) >= 0 -> ORDER.indexOf(g)
             g in countries -> 100
