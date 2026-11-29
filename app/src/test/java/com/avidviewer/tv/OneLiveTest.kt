@@ -90,15 +90,47 @@ class OneLiveTest {
     @Test
     fun headingsEventsAndOtherCategories() {
         assertTrue(dump, r.channels.none { it.name.contains("#####") || it.name.contains("###") })
-        assertEquals(dump, "🏈 NFL Sunday Ticket", shown("Monday Night Football [ESPN]").group)
-        assertEquals(dump, "LIVE | PPV Events", shown("DAZN PPV FHD", "b").group)
+        // Event slots: in their sport's category (every playlist's together), never combined.
+        assertEquals(dump, OneLive.NFL, shown("Monday Night Football [ESPN]").group)
+        assertEquals(dump, OneLive.EVENTS, shown("DAZN PPV FHD", "b").group)
         assertEquals(dump, OneLive.SPANISH, shown("Espn Deportes").group)
         assertEquals(dump, OneLive.ALWAYS_ON, shown("Storage Wars By A&e").group)
         assertEquals(dump, "Africa", shown("AF | BTN RWANDA", "b").group)
         // The playlist's own category is remembered for hiding and Kids rules.
         assertTrue(dump, r.rawGroups[shown("ESPN").key] in setOf("🇺🇸 TV Guide (USA)", "🏈 Sport Networks"))
-        // Events after the common categories and countries.
+        // Sports categories follow Sports; countries come after the common categories.
         val groups = r.channels.map { it.group }.distinct()
-        assertTrue(dump, groups.indexOf("🏈 NFL Sunday Ticket") > groups.indexOf("Canada"))
+        assertTrue(dump, groups.indexOf(OneLive.NFL) in (groups.indexOf(OneLive.SPORTS) + 1) until groups.indexOf("Canada"))
+    }
+
+    /** Nov 29, 2026 (owner): categories are combined too, e.g. every playlist's 24/7 category is one. */
+    @Test
+    fun categoriesFromEveryPlaylistAreCombinedBySubject() {
+        var i = 0
+        fun c(p: String, g: String, name: String) = Channel("$p:z${i++}", name, g, null, "http://x/$i.ts", null)
+        val a = listOf(c("k", "24/7 Channels", "24/7 | Friends"), c("k", "24/7 Channels", "24/7 | Seinfeld 1"), c("k", "🏈 NFL Sunday Ticket", "NFL 01: Bears @ Packers"),
+            c("k", "🔴 ESPN+", "ESPN+ 07"), c("k", "🏀 NBA League Pass", "NBA 03: Lakers vs Celtics"), c("k", "⚽️ EPL Premier League", "EPL 02: Arsenal vs Chelsea"),
+            c("k", "🇪🇸ﬞ Telemundo Networks", "Telemundo Este"), c("k", "🇨🇦 Canada ⬇️", "🇨🇦 Canada ⬇️"))
+        val b = listOf(c("p", "24/7 CHANNELS", "24/7 FRIENDS"), c("p", "USA NFL", "NFL Network"), c("p", "GERMAN BUNDESLIGA", "Bundesliga 1"),
+            c("p", "AUSTRALIAN TV", "Seven Network"), c("p", "USA NHL", "NHL 04: Wild @ Jets"))
+        val m = listOf(c("m", "AM | USA | 24/7", "24/7 | The Office"), c("m", "AM | USA | NFL", "NFL 05: Vikings @ Lions"), c("m", "AM | USA | ESPN PLUS", "ESPN+ 12: Iowa vs Purdue (Basketball)"))
+        val r = OneLive.build(listOf(a, b, m), listOf("8K Live", "PDS Live", "Marcos"), uhd = false)
+        val byName = r.channels.associateBy { it.name }
+        val d = r.channels.joinToString("\n") { "${it.group} | ${it.name}" }
+        for (n in listOf("24/7 | Friends", "24/7 | Seinfeld 1", "24/7 | The Office")) assertEquals(d, OneLive.ALWAYS_ON, byName[n]?.group)
+        // The same 24/7 channel in two playlists is one.
+        assertEquals(d, "p:z8", r.versions["k:z0"]?.getOrNull(1)?.key)
+        // NFL from three playlists, games and NFL Network: one NFL category, 8K's first.
+        val nfl = r.channels.filter { it.group == OneLive.NFL }.map { it.name }
+        assertEquals(d, listOf("NFL 01: Bears @ Packers", "NFL Network", "NFL 05: Vikings @ Lions"), nfl)
+        assertEquals(d, OneLive.BASKETBALL, byName["NBA 03: Lakers vs Celtics"]?.group)
+        assertEquals(d, OneLive.BASKETBALL, byName["ESPN+ 12: Iowa vs Purdue (Basketball)"]?.group)
+        assertEquals(d, OneLive.EVENTS, byName["ESPN+ 07"]?.group)
+        assertEquals(d, OneLive.SOCCER, byName["EPL 02: Arsenal vs Chelsea"]?.group)
+        assertEquals(d, OneLive.SOCCER, byName["Bundesliga 1"]?.group)
+        assertEquals(d, OneLive.HOCKEY, byName["NHL 04: Wild @ Jets"]?.group)
+        assertEquals(d, "Australia", byName["Seven Network"]?.group)
+        assertEquals(d, OneLive.SPANISH, byName["Telemundo Este"]?.group)
+        assertTrue(d, r.channels.none { it.name.contains('⬇') })
     }
 }
