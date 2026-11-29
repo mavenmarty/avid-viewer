@@ -30,20 +30,25 @@ object OneLive {
     const val RELIGIOUS = "Faith"
     const val ALWAYS_ON = "24/7 channels"
     const val ADULT = "Adult"
-    // Sports by sport (Nov 29, 2026, owner: categories combined too, not only channels). Event slots go here by what
-    // they show; one that doesn't say goes to Live events & PPV.
+    // Sports (Nov 29, 2026, owner): combined across playlists, but kept granular: a category per league or sport
+    // ("NFL", "College basketball", "NBA", "WNBA", "Formula 1", "UFC & MMA"…), and a streaming service's event slots
+    // in their own category ("ESPN+", "TSN+"…). Slots that say nothing go to PPV & live events.
     const val NFL = "NFL"
-    const val COLLEGE = "College sports"
-    const val BASKETBALL = "Basketball"
-    const val BASEBALL = "Baseball"
-    const val HOCKEY = "Hockey"
-    const val SOCCER = "Soccer"
-    const val MOTOR = "Motorsport"
-    const val FIGHTING = "Fighting"
-    const val GOLF_TENNIS = "Golf & tennis"
-    const val MORE_SPORTS = "More sports"
-    const val EVENTS = "Live events & PPV"
-    private val ORDER = listOf(LOCALS, SPORTS, NFL, COLLEGE, BASKETBALL, BASEBALL, HOCKEY, SOCCER, MOTOR, FIGHTING, GOLF_TENNIS, MORE_SPORTS, EVENTS,
+    const val EVENTS = "PPV & live events"
+    /** The sports categories, in the guide's order (each one is used only when a channel goes there). */
+    val SPORTS_ORDER = listOf(
+        "NFL", "College football", "College basketball", "College sports", "High school sports", "NBA", "WNBA", "Basketball",
+        "MLB", "Minor league baseball", "NHL", "Hockey", "MLS", "Premier League", "Champions League", "Soccer", "Formula 1", "NASCAR",
+        "Motorsport", "UFC & MMA", "Boxing", "Wrestling", "Golf", "Tennis", "Rugby", "Cricket", "Horse racing", "More sports",
+    )
+    /** Streaming services whose event slots keep a category of their own, in the guide's order. */
+    val SERVICES = listOf(
+        "ESPN+" to "espn\\s*(?:\\+|plus)", "TSN+" to "tsn\\s*\\+", "Sportsnet+" to "sportsnet\\s*\\+|\\bsn\\s*\\+", "BTN+" to "btn\\s*\\+",
+        "Peacock" to "peacock", "Paramount+" to "paramount", "Prime Video" to "prime\\s*(?:video|ppv)|amazon\\s*prime", "Max" to "hbo\\s*max|\\bmax\\s*ppv|mono\\s*max",
+        "Netflix" to "netflix", "Apple TV" to "apple\\s*tv", "Disney+" to "disney", "DAZN" to "dazn", "Flo Sports" to "\\bflo", "Fubo" to "fubo",
+        "Victory+" to "victory", "Fox One" to "fox\\s*one", "Sky Sports+" to "sky\\s*sports?\\s*\\+",
+    ).map { (n, r) -> n to Regex(r, RegexOption.IGNORE_CASE) }
+    private val ORDER = listOf(LOCALS, SPORTS) + SPORTS_ORDER + SERVICES.map { it.first } + listOf(EVENTS,
         NEWS, ENTERTAINMENT, MOVIES, KIDS, DOCS, MUSIC, SPANISH, ALWAYS_ON, RELIGIOUS)
 
     class Result(
@@ -131,9 +136,9 @@ object OneLive {
     private val CALL = Regex("(?<![A-Za-z])([KW][A-Z]{3})(?:-?(?:DT|TV|LD|CD|CA)\\d?)?(?![A-Za-z])")
     private val NOT_CALLS = setOf("KIDS", "WEST", "WILD", "WIFE", "WORK", "WISH", "KING", "KICK", "WOOD", "WARS", "WAVE", "WEEK", "WIND", "WINE", "WEAR", "WALK", "WALL", "WAKE", "KEEP", "KISS", "WOOF", "WOKE")
     private val NETWORK = Regex("(?<![A-Za-z])(?:ABC|NBC|CBS|FOX|CW|PBS|MNT|MYNETWORK|MY ?TV|TELEMUNDO|UNIVISION|UNIM[AÁ]S|ION|IND|INDEPENDENT)(?![A-Za-z])", RegexOption.IGNORE_CASE)
-    private val LOCAL_GROUP = Regex("local|affiliate|network\\s*\\(|\\bota\\b", RegexOption.IGNORE_CASE)
+    private val LOCAL_GROUP = Regex("local|affiliate|network\\s*\\(|\\bota\\b|(?:^|\\|)\\s*(?:abc|nbc|cbs|fox|cw|pbs|mynetwork\\s*tv)(?:\\s*&\\s*my)?\\s*$", RegexOption.IGNORE_CASE)
     /** A network station named by its city: "NBC [Chicago]", "CBS (Denver)". */
-    private val LOCAL_NAME = Regex("^\\s*(?:ABC|NBC|CBS|FOX|CW|PBS)\\s*\\d*\\s*[\\[(]\\s*[A-Za-z]", RegexOption.IGNORE_CASE)
+    private val LOCAL_NAME = Regex("^\\s*(?:US\\s*[:|\\-]?\\s*)?(?:ABC|NBC|CBS|FOX|CW|PBS)\\s*(?:\\d{1,2}\\b|\\d*\\s*[\\[(]\\s*[A-Za-z])", RegexOption.IGNORE_CASE)
 
     /** A local station's call sign ("WDAY"), when the name has one with a network or the category is for locals. */
     fun callSign(name: String, group: String): String? {
@@ -176,33 +181,46 @@ object OneLive {
     private val R_MUSIC = rx("music|\\bmtv|\\bvh1|\\bcmt\\b|\\bbet\\s*jams|\\bfuse\\b|\\baxs\\b|stingray|\\bradio\\b|\\bhits\\b|\\bconcert|\\bjams\\b|\\bvevo")
     private val R_DOCS = rx("discovery|nat\\s*geo|national\\s*geographic|history|science|animal\\s*planet|smithsonian|documentar|\\bdocu|\\bdiy\\b|\\bnature|\\bplanet|\\bcuriosity|\\bmagnolia|\\bhistory|\\bahc\\b|\\bvice\\b|destination\\s*america")
     private val R_FAITH = rx("church|gospel|faith|christian|\\btbn\\b|\\bewtn|daystar|\\bgod\\b|\\bbible|\\bcatholic|\\bislam|\\bquran|\\bhillsong|\\binspiration|\\bcbn\\b|\\bsalt\\s*\\+|\\bcornerstone")
-    // Sports by sport. Checked on an event slot's name first (what it shows now), then its category.
-    private val R_NFL = rx("\\bnfl\\b|sunday\\s*ticket|red\\s*zone|monday\\s*night\\s*football|\\bufl\\b|\\bcfl\\b|canadian\\s*football")
-    private val R_COLLEGE = rx("ncaa|college|\\bncaaf|\\bncaab|march\\s*madness|\\bbtn\\b|btn\\s*\\+|big\\s*ten|\\bsec\\b|\\bacc\\b|high\\s*school|\\bnfhs|flo\\s*college")
-    private val R_BASKET = rx("\\bnba\\b|wnba|basketball|euroleague|\\bnbl\\b")
-    private val R_BASE = rx("\\bmlb|\\bmilb|baseball")
-    private val R_HOCKEY = rx("\\bnhl\\b|\\bahl\\b|\\bohl\\b|\\bwhl\\b|qmjhl|hockey|center\\s*ice")
-    private val R_SOCCER = rx("soccer|\\bmls\\b|\\bepl\\b|premier\\s*league|premiership|uefa|fifa|la\\s*liga|laliga|bundesliga|serie\\s*a|ligue\\s*1|championship|league\\s*(?:one|two)|national\\s*league|\\bspfl|scottish|fa\\s*cup|\\befl\\b|ifollow|a-league|liga\\s*portugal|world\\s*cup|\\bloi\\b|\\bnifl|cymru|\\bfootball\\b(?!.*(?:college|american))|\\bfc\\b|\\bvs?\\.?\\s+\\w+\\s+(?:fc|united|city)\\b")
-    private val R_MOTOR = rx("formula|\\bf1\\b|motogp|mxgp|nascar|indycar|dirtvision|\\brally|tt\\s*races|motorsport|supercross|\\bwrc\\b")
-    private val R_FIGHT = rx("\\bufc\\b|\\bmma\\b|boxing|\\bwwe\\b|\\baew\\b|wrestling|fight\\s*pass|triller|\\bpfl\\b|bellator|\\bvs\\.?\\b.*\\bfight")
-    private val R_GOLF_TENNIS = rx("golf|\\bpga\\b|\\bliv\\b|tennis|\\batp\\b|\\bwta\\b|wimbledon")
-    private val R_MORE = rx("rugby|\\bnrl\\b|\\bafl\\b|cricket|super\\s*league|\\bgaa|darts|\\bpdc\\b|\\bpool\\b|poker|snooker|\\bwst\\b|volley|horse\\s*racing|\\bracing\\b|cycling|athletics|olympic|lacrosse|\\bpll\\b|bowling|\\bnll\\b")
-    /** The sport [s] names, if any. */
-    private fun sport(s: String): String? = when {
-        R_NFL.containsMatchIn(s) -> NFL
-        R_COLLEGE.containsMatchIn(s) -> COLLEGE
-        R_BASKET.containsMatchIn(s) -> BASKETBALL
-        R_BASE.containsMatchIn(s) -> BASEBALL
-        R_HOCKEY.containsMatchIn(s) -> HOCKEY
-        R_MOTOR.containsMatchIn(s) -> MOTOR
-        R_FIGHT.containsMatchIn(s) -> FIGHTING
-        R_GOLF_TENNIS.containsMatchIn(s) -> GOLF_TENNIS
-        R_MORE.containsMatchIn(s) -> MORE_SPORTS
-        R_SOCCER.containsMatchIn(s) -> SOCCER
-        else -> null
-    }
-    /** An event slot's category: the sport its name or category names, else Live events & PPV. */
-    fun eventCategory(name: String, group: String): String = sport(name) ?: sport(group) ?: EVENTS
+    // Leagues and sports, most specific first. Checked on an event slot's name (what it shows now), then its category.
+    private val SPORT_RULES: List<Pair<String, Regex>> = listOf(
+        "NFL" to "\\bnfl\\b|sunday\\s*ticket|red\\s*zone|monday\\s*night\\s*football|thursday\\s*night\\s*football",
+        "College football" to "ncaa\\s*f(?:oot)?b?|\\bncaaf\\b|college\\s*football|\\bcfb\\b",
+        "College basketball" to "ncaa\\s*b|\\bncaab\\b|ncaam|ncaaw|college\\s*basketball|march\\s*madness|women'?s\\s*college\\s*basketball",
+        "High school sports" to "high\\s*school|\\bnfhs",
+        "College sports" to "ncaa|college|\\bbig\\s*ten\\b|\\bbtn\\b|\\bsec\\s*network|\\bacc\\s*network|flo\\s*college",
+        "WNBA" to "wnba",
+        "NBA" to "\\bnba\\b",
+        "Basketball" to "basketball|euroleague|\\bnbl\\b",
+        "Minor league baseball" to "\\bmilb",
+        "MLB" to "\\bmlb",
+        "NHL" to "\\bnhl\\b|center\\s*ice",
+        "Hockey" to "\\bahl\\b|\\bohl\\b|\\bwhl\\b|qmjhl|\\bchl\\b|hockey",
+        "MLS" to "\\bmls\\b",
+        "Premier League" to "\\bepl\\b|premier\\s*league",
+        "Champions League" to "champions\\s*league|\\bucl\\b",
+        "Formula 1" to "formula\\s*1|\\bf1\\b",
+        "NASCAR" to "nascar",
+        "Motorsport" to "motogp|mxgp|indycar|dirtvision|\\brally|tt\\s*races|motorsport|supercross|\\bwrc\\b|formula",
+        "UFC & MMA" to "\\bufc\\b|\\bmma\\b|fight\\s*pass|\\bpfl\\b|bellator",
+        "Boxing" to "boxing|triller",
+        "Wrestling" to "\\bwwe\\b|\\baew\\b|wrestling",
+        "Golf" to "golf|\\bpga\\b|\\bliv\\s*golf",
+        "Tennis" to "tennis|\\batp\\b|\\bwta\\b|wimbledon",
+        "Rugby" to "rugby|\\bnrl\\b|super\\s*league",
+        "Cricket" to "cricket",
+        "Horse racing" to "horse\\s*racing|\\btvg\\b",
+        "Soccer" to "soccer|uefa|fifa|la\\s*liga|laliga|bundesliga|serie\\s*a|ligue\\s*1|championship|league\\s*(?:one|two)|national\\s*league|\\bspfl|scottish|fa\\s*cup|\\befl\\b|ifollow|a-league|liga\\s*portugal|world\\s*cup|\\bloi\\b|\\bnifl|cymru|\\bfootball\\b",
+        "More sports" to "\\bafl\\b|\\bgaa|darts|\\bpdc\\b|\\bpool\\b|poker|snooker|\\bwst\\b|volley|cycling|athletics|olympic|lacrosse|\\bpll\\b|bowling|\\bnll\\b|\\bufl\\b|\\bcfl\\b|canadian\\s*football",
+    ).map { (n, r) -> n to Regex(r, RegexOption.IGNORE_CASE) }
+
+    /** The league or sport [s] names, if any. */
+    private fun sport(s: String): String? = SPORT_RULES.firstOrNull { it.second.containsMatchIn(s) }?.first
+
+    /** The streaming service a category is for ("🔴 ESPN+ ⱽᴵᴾ", "AM | USA | ESPN PLUS" → ESPN+), if any. */
+    fun service(group: String): String? = SERVICES.firstOrNull { it.second.containsMatchIn(group) }?.first
+
+    /** An event slot's category: its service's, else the sport its name or category names, else PPV & live events. */
+    fun eventCategory(name: String, group: String): String = sport(group) ?: service(group) ?: sport(name) ?: EVENTS
 
     private val R_ALWAYS = rx("24/7|24-7|\\b247\\b|\\bnon-?stop|\\bmarathon|pluto|\\btubi\\b|\\bsamsung\\s*tv\\s*plus|\\bxumo|\\bfast\\s*channels?|\\broku\\s*channels?|prime\\s*channels?")
 
@@ -214,8 +232,10 @@ object OneLive {
         val both = "$group  $name"
         if (isAdult(name, group)) return ADULT
         if (isAlwaysOnGroup(group)) return ALWAYS_ON
-        // A league's category ("USA NBA", "US | NFL Teams", "GERMAN BUNDESLIGA"): that sport, whatever the country.
+        // A league's category ("USA NBA", "US | NFL Teams", "GERMAN BUNDESLIGA"): that sport, whatever the country; a
+        // streaming service's ("AM | USA | PEACOCK"; not "Peacock Channels", which are always-on channels): that service.
         sport(group)?.let { return it }
+        service(group)?.takeIf { !Regex("channels?\\b", RegexOption.IGNORE_CASE).containsMatchIn(group) }?.let { return it }
         if (country != null && home != null && country != home) return COUNTRY_NAMES[country] ?: country.uppercase()
         if (callSign(name, group) != null || LOCAL_NAME.containsMatchIn(name)) return LOCALS
         if (R_SPANISH.containsMatchIn(both)) return SPANISH
@@ -223,7 +243,8 @@ object OneLive {
         for (src in listOf(name, group)) {
             when {
                 R_KIDS.containsMatchIn(src) -> return KIDS
-                R_NEWS.containsMatchIn(src) -> return NEWS
+                // Nov 29, 2026 (owner): a local station isn't News for "news" in its name.
+                R_NEWS.containsMatchIn(src) -> return if (LOCAL_GROUP.containsMatchIn(group)) LOCALS else NEWS
                 R_SPORTS.containsMatchIn(src) -> return if (src === name) (leagueNetwork(name) ?: SPORTS) else SPORTS
                 R_MOVIES.containsMatchIn(src) -> return MOVIES
                 R_MUSIC.containsMatchIn(src) -> return MUSIC
@@ -236,15 +257,8 @@ object OneLive {
         return ENTERTAINMENT
     }
 
-    /** A channel named for one league ("NFL Network", "NBA TV", "MLB Network", "NHL Network"): that league's category. */
-    private fun leagueNetwork(name: String): String? = when {
-        R_NFL.containsMatchIn(name) -> NFL
-        Regex("\\bnba\\b|wnba", RegexOption.IGNORE_CASE).containsMatchIn(name) -> BASKETBALL
-        Regex("\\bmlb|\\bmilb", RegexOption.IGNORE_CASE).containsMatchIn(name) -> BASEBALL
-        Regex("\\bnhl\\b", RegexOption.IGNORE_CASE).containsMatchIn(name) -> HOCKEY
-        Regex("golf|tennis", RegexOption.IGNORE_CASE).containsMatchIn(name) -> GOLF_TENNIS
-        else -> null
-    }
+    /** A channel named for one league ("NFL Network", "NBA TV", "MLB Network", "Golf Channel"): that league's category. */
+    private fun leagueNetwork(name: String): String? = sport(name)?.takeIf { it != "Soccer" && it != "More sports" && it != "College sports" }
 
     // ---------------------------------------------------------------- the guide
     private class Entry(var group: String, val order: Int) { val copies = ArrayList<Int>(2) }
@@ -254,8 +268,12 @@ object OneLive {
      * (Entertainment, from a category like "🥏 DirecTV") gives way to a specific one from another copy ("PREMIUM
      * MOVIES" → Movies, "NEWS NETWORKS" → News); 24/7 likewise.
      */
-    private fun better(now: String, other: String): String =
-        if ((now == ENTERTAINMENT || now == ALWAYS_ON) && other != ENTERTAINMENT && other != ALWAYS_ON && other != ADULT) other else now
+    private fun better(now: String, other: String): String = when {
+        // A copy known to be a local station keeps the channel with the locals (not News for "news" in a name).
+        other == LOCALS && now == NEWS -> LOCALS
+        (now == ENTERTAINMENT || now == ALWAYS_ON) && other != ENTERTAINMENT && other != ALWAYS_ON && other != ADULT -> other
+        else -> now
+    }
 
     /**
      * [lists]: the live playlists' channels, the account's first playlist first; [names]: their names. [keep]: whether a
