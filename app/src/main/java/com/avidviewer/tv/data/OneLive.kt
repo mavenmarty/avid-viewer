@@ -150,8 +150,13 @@ object OneLive {
         s = COUNTRY_WORD.replace(s, "")
         s = s.replace(Regex("\\((?:h|d|s|b)\\)"), " ") // provider markers: (H), (D)
         s = s.replace(FEED, " ")
-        return s.replace(Regex("[^\\p{L}\\p{N}+]"), "")
+        s = s.replace(Regex("[^\\p{L}\\p{N}+]"), "")
+        // One channel, several spellings (Nov 29, 2026: "SHO X BET" and "Show X BET").
+        for ((from, to) in ALIASES) if (s.startsWith(from)) { s = to + s.removePrefix(from); break }
+        return s
     }
+
+    private val ALIASES = listOf("showtime" to "sho", "showxbet" to "shoxbet")
 
     // ---------------------------------------------------------------- common categories
     private fun rx(s: String) = Regex(s, RegexOption.IGNORE_CASE)
@@ -167,7 +172,7 @@ object OneLive {
     private val R_KIDS = rx("\\bkids?\\b|cartoon|disney|nick(?:elodeon|\\s*jr|toons)?\\b|boomerang|baby\\s*tv|babyfirst|pbs\\s*kids|universal\\s*kids|duck\\s*tv|\\bteen|toon|sprout|nat\\s*geo\\s*kids|discovery\\s*family")
     private val R_NEWS = rx("\\bnews|cnn|msnbc|cnbc|bloomberg|weather|c-?span|newsmax|\\bhln\\b|fox\\s*business|sky\\s*news|bbc\\s*world|al\\s*jazeera|\\bcheddar|\\bnewsnation|\\bcbsn|\\bcourt\\s*tv|\\bfbn\\b|\\bbusiness")
     private val R_SPORTS = rx("sport|espn|\\bfs[12]\\b|fox\\s*soccer|\\bnfl\\b|\\bnba\\b|\\bmlb\\b|\\bnhl\\b|\\bnba\\s*tv|golf|tennis|\\bbtn\\b|big\\s*ten|\\bsec\\s*net|\\bacc\\s*net|pac-?12|tsn|sportsnet|dazn|bein|tnt\\s*sports|racing|\\bwwe\\b|\\bufc\\b|fight|boxing|olympic|soccer|football|baseball|hockey|basketball|cricket|rugby|motor|\\bnascar|\\bf1\\b|\\bmsg\\b|\\bnesn\\b|\\byes\\s*network|marquee|\\bsny\\b|bally|\\bstadium\\b|\\bfanduel|\\btvg\\b|outdoor|\\bsportsman")
-    private val R_MOVIES = rx("movie|cinema|\\bhbo|showtime|starz|cinemax|\\bepix|\\bmgm|\\btcm\\b|\\bflix|\\bmax\\b|film|hallmark\\s*mov|lifetime\\s*mov|\\bifc\\b|sundance|\\bthriller|\\bfxm\\b")
+    private val R_MOVIES = rx("\\bsho\\b|\\bshow\\s*x\\s*bet|movie|cinema|\\bhbo|showtime|starz|cinemax|\\bepix|\\bmgm|\\btcm\\b|\\bflix|\\bmax\\b|film|hallmark\\s*mov|lifetime\\s*mov|\\bifc\\b|sundance|\\bthriller|\\bfxm\\b")
     private val R_MUSIC = rx("music|\\bmtv|\\bvh1|\\bcmt\\b|\\bbet\\s*jams|\\bfuse\\b|\\baxs\\b|stingray|\\bradio\\b|\\bhits\\b|\\bconcert|\\bjams\\b|\\bvevo")
     private val R_DOCS = rx("discovery|nat\\s*geo|national\\s*geographic|history|science|animal\\s*planet|smithsonian|documentar|\\bdocu|\\bdiy\\b|\\bnature|\\bplanet|\\bcuriosity|\\bmagnolia|\\bhistory|\\bahc\\b|\\bvice\\b|destination\\s*america")
     private val R_FAITH = rx("church|gospel|faith|christian|\\btbn\\b|\\bewtn|daystar|\\bgod\\b|\\bbible|\\bcatholic|\\bislam|\\bquran|\\bhillsong|\\binspiration|\\bcbn\\b|\\bsalt\\s*\\+|\\bcornerstone")
@@ -242,7 +247,15 @@ object OneLive {
     }
 
     // ---------------------------------------------------------------- the guide
-    private class Entry(val group: String, val order: Int) { val copies = ArrayList<Int>(2) }
+    private class Entry(var group: String, val order: Int) { val copies = ArrayList<Int>(2) }
+
+    /**
+     * Nov 29, 2026 (owner): every copy says where the channel belongs, the first playlist's first. A vague answer
+     * (Entertainment, from a category like "🥏 DirecTV") gives way to a specific one from another copy ("PREMIUM
+     * MOVIES" → Movies, "NEWS NETWORKS" → News); 24/7 likewise.
+     */
+    private fun better(now: String, other: String): String =
+        if ((now == ENTERTAINMENT || now == ALWAYS_ON) && other != ENTERTAINMENT && other != ALWAYS_ON && other != ADULT) other else now
 
     /**
      * [lists]: the live playlists' channels, the account's first playlist first; [names]: their names. [keep]: whether a
@@ -282,6 +295,7 @@ object OneLive {
                 val e = if (!combine) null else (if (k.isNotEmpty()) byKey[k] else null) ?: (if (epg.isNotEmpty()) byGuide[epg] else null)
                 if (e != null) {
                     e.copies.add(i)
+                    e.group = better(e.group, category(c.name, c.group, cc, home))
                     if (k.isNotEmpty()) byKey.putIfAbsent(k, e)
                     if (epg.isNotEmpty()) byGuide.putIfAbsent(epg, e)
                     continue

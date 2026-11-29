@@ -148,4 +148,21 @@ class OneLiveTest {
         assertTrue(g.toString(), r.channels.none { it.group == OneLive.ADULT && it.name.contains("Swim", true) })
         for (n in listOf("XXX: ADULT CHANNEL 1", "Channel 7", "US Studio One", "Premium 1", "Playboy TV")) assertEquals(g.toString(), OneLive.ADULT, g[n])
     }
+
+    /** Nov 29, 2026 (owner): a copy in a clear category (Movies, News) places the channel, whichever playlist has it first. */
+    @Test
+    fun theClearestCopyDecidesTheCategory() {
+        var i = 0
+        fun c(p: String, g: String, name: String) = Channel("$p:v${i++}", name, g, null, "http://x/$i.ts", null)
+        val a = listOf(c("k", "🥏 DirecTV", "Sho X Bet"), c("k", "🥏 DirecTV", "Newsmax 2"), c("k", "🥏 DirecTV", "Free Speech TV"))
+        val b = listOf(c("p", "USA TV WEST", "US: Show X BET"), c("p", "PREMIUM MOVIES", "US : SHO X BET"), c("p", "NEWS NETWORKS", "US: Free Speech TV"))
+        val r = OneLive.build(listOf(a, b), listOf("8K Live", "PDS Live"), uhd = false)
+        val d = r.channels.joinToString("\n") { "${it.group} | ${it.name} " + r.versions[it.key]?.map { v -> v.key } }
+        // Every SHO X BET is one channel, in Movies.
+        assertEquals(d, 1, r.channels.count { it.name.contains("bet", true) })
+        assertEquals(d, OneLive.MOVIES, r.channels.first { it.name.contains("bet", true) }.group)
+        assertEquals(d, 3, r.versions[r.channels.first { it.name.contains("bet", true) }.key]?.size)
+        // In NEWS NETWORKS in one playlist: News.
+        assertEquals(d, OneLive.NEWS, r.channels.first { it.name.contains("Free Speech") }.group)
+    }
 }
