@@ -315,7 +315,8 @@ data class Prefs(
                 epgMap = strMap(o.optJSONObject("epgMap")),
                 showSuggestions = o.optBoolean("showSuggestions", true),
                 combineCopies = o.optBoolean("combineCopies", true),
-                oneLiveTv = o.optBoolean("oneLiveTv", true),
+                // New setups start with One Live TV on (the default above); a TV set up before it has no key and opts in. Nov 29, 2026.
+                oneLiveTv = o.optBoolean("oneLiveTv", false),
                 liveVersions = strMap(o.optJSONObject("liveVersions")),
                 dismissedSuggestions = strList(o.optJSONArray("dismissedSuggestions")).toSet(),
                 myServices = o.optJSONArray("myServices")?.let { a -> List(a.length()) { a.getJSONObject(it).let { s -> WatchProvider(s.getInt("id"), s.optString("name"), s.optString("logo").ifBlank { null }) } } } ?: emptyList(),

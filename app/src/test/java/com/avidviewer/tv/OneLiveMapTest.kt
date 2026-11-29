@@ -63,4 +63,13 @@ class OneLiveMapTest {
         assertEquals(groups.toString(), listOf("Kids", "Sports networks"), groups.take(2))
         assertEquals("Sports networks", r.channels.first { it.key == shown(0) }.group)
     }
+
+    /** Nov 29, 2026: One Live TV starts on for a new setup; a TV set up before it opts in. */
+    @Test
+    fun oneLiveTvIsOnForNewSetupsAndOptInForExistingOnes() {
+        assertEquals(true, com.avidviewer.tv.data.Prefs().oneLiveTv)
+        val old = com.avidviewer.tv.data.Prefs().toJson().apply { remove("oneLiveTv") }
+        assertEquals(false, com.avidviewer.tv.data.Prefs.fromJson(old).oneLiveTv)
+        assertEquals(true, com.avidviewer.tv.data.Prefs.fromJson(com.avidviewer.tv.data.Prefs().toJson()).oneLiveTv)
+    }
 }
