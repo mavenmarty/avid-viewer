@@ -190,6 +190,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The active profile's colour theme; every screen reads its colours through it ([C]). */
     val theme: Theme get() = Themes.of(profile.theme)
     init { C.source = { theme }; MenuKey.init(app) }
+    // One Live TV load timings (see step()); declared before the first load, which starts while the view model is made.
+    var liveLoadTimes by mutableStateOf<String?>(null)
+    private val loadSteps = ArrayList<String>()
+    private var combinedTimes = 0
     fun setTheme(id: String, p: Profile = profile) = profiles.get(p.id)?.let { updateProfile(it.copy(theme = id)) }
     /** Movies and Series layout for the profile: "grid", "featured" or "showcase". */
     // Nov 18, 2026: Featured is retired; the Grid now carries the highlighted title's artwork. A profile set to
@@ -1535,7 +1539,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The shared maps the account's playlists use (from the last check-in), by this TV's playlist id. */
     private fun mapRefs(): Map<String, com.avidviewer.tv.data.AccountApi.MapRef> {
         val refs = runCatching { com.avidviewer.tv.data.AccountApi.mapRefsOf(org.json.JSONArray(account.maps)) }.getOrDefault(emptyList())
-        return refs.mapNotNull { r -> playlists.firstOrNull { it.remoteId == r.pl }?.let { it.id to r } }.toMap()
+        return refs.mapNotNull { r -> playlists.firstOrNull { it.remoteId == r.pl || it.id == r.pl }?.let { it.id to r } }.toMap()
     }
     private fun mappedPids(): Set<String> = mapRefs().keys
     private fun mapFile(id: String) = java.io.File(java.io.File(getApplication<android.app.Application>().filesDir, "maps").apply { mkdirs() }, id.replace(Regex("[^A-Za-z0-9_]"), "_") + ".json")
@@ -2915,9 +2919,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     // ---------------- load timings (Nov 29, 2026: "several minutes before playlist information is available") -------
     /** The last One Live TV load, step by step (Settings › TV guide, and reports): where the time goes on this TV. */
-    var liveLoadTimes by mutableStateOf<String?>(null)
-    private val loadSteps = ArrayList<String>()
-    private var combinedTimes = 0
     private fun step(what: String, startedAt: Long, endedAt: Long = android.os.SystemClock.elapsedRealtime()) {
         val ms = endedAt - startedAt
         val t = if (ms >= 10_000) "${ms / 1000} s" else if (ms >= 1000) "%.1f s".format(ms / 1000.0) else "$ms ms"
