@@ -2858,8 +2858,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var liveLoadTimes by mutableStateOf<String?>(null)
     private val loadSteps = ArrayList<String>()
     private var combinedTimes = 0
-    private fun step(what: String, startedAt: Long) {
-        val ms = android.os.SystemClock.elapsedRealtime() - startedAt
+    private fun step(what: String, startedAt: Long, endedAt: Long = android.os.SystemClock.elapsedRealtime()) {
+        val ms = endedAt - startedAt
         val t = if (ms >= 10_000) "${ms / 1000} s" else if (ms >= 1000) "%.1f s".format(ms / 1000.0) else "$ms ms"
         synchronized(loadSteps) { loadSteps.add("$what $t") }
         trail("load: $what $t")
@@ -2869,18 +2869,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun applyAcross(pls: List<Playlist>) {
         val combine = prefs.combineCopies
         combinedTimes++
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        var readAt = 0L
         val r = withContext(Dispatchers.Default) {
-            var t = android.os.SystemClock.elapsedRealtime()
             liveReady()
             val lists = pls.map { p -> live.channels(p.id).distinctBy { it.key } }
+            readAt = android.os.SystemClock.elapsedRealtime()
             val n = lists.sumOf { it.size }
-            step("read ${"%,d".format(n)} channels", t)
-            t = android.os.SystemClock.elapsedRealtime()
-            val built = com.avidviewer.tv.data.OneLive.build(lists, pls.map { it.name }, uhdScreen, combine) { pid, raw -> !isGroupHidden(pid, raw) }
-            step("combine", t)
-            built to n
+            com.avidviewer.tv.data.OneLive.build(lists, pls.map { it.name }, uhdScreen, combine) { pid, raw -> !isGroupHidden(pid, raw) } to n
         }
         val (m, n) = r
+        // Timings noted here, on the screen's thread (the trail isn't for other threads).
+        step("read ${"%,d".format(n)} channels", t0, readAt)
+        step("combine", readAt)
         rawChannels = emptyList(); rawCount = n
         rawGroups = m.rawGroups; acrossShown = true; guideFrom = m.guideFrom
         channelVersions = m.versions; shownAs = m.shownAs
