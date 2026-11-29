@@ -3647,7 +3647,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** True when [key] is the channel already playing in the preview. */
     // Nov 29, 2026: a copy (Sports lists each copy) plays as its combined channel, with that copy's version.
     fun isPreviewing(key: String?) = key != null && currentKey != null && vodPlaying == null &&
-        (currentKey == key || (isCopy(key) && currentKey == shownAs[key] && versionPlaying == copyIndex(key)))
+        (currentKey == key || (isCopy(key) && currentKey == shownAs[key] && versionPlaying == copyIndex(key))) &&
+        player.mediaItemCount > 0 && playerError == null
 
     /** [key] is a copy shown as another channel (One Live TV, Show each channel once). */
     private fun isCopy(key: String?) = key != null && shownAs[key]?.let { it != key } == true
@@ -3666,7 +3667,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         player.prepare()
         player.playWhenReady = true
         watchVersionStart(c.key)
-    } && player.mediaItemCount > 0 && playerError == null
+    }
 
     /** First OK on a channel plays it in the preview window; OK again on the same channel goes full screen. */
     fun selectChannel(key: String?, ctx: PlayContext) {
