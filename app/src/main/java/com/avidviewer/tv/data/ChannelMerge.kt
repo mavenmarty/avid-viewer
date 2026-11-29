@@ -31,7 +31,10 @@ object ChannelMerge {
     private val EVENT_NAME = Regex("(?:^|\\s|\\|)(?:\\d{1,3}\\s*[:|\\-]|#\\s*\\d{1,3})|\\s(?:vs\\.?|v|@|x)\\s|\\b\\d{1,2}[:.]\\d{2}\\s*(?:am|pm|et|pt|ct|uk|cet)?\\b|no event|off air|\\b(?:live|replay)\\s*:", RegexOption.IGNORE_CASE)
 
     /** Whether [name] in category [group] is an event channel (never combined). */
-    fun isEvent(name: String, group: String): Boolean = EVENT_GROUP.containsMatchIn(group) || EVENT_NAME.containsMatchIn(name)
+    fun isEvent(name: String, group: String): Boolean = EVENT_GROUP.containsMatchIn(group) ||
+        (EVENT_NAME.containsMatchIn(name) && !NOT_EVENT.containsMatchIn(name))
+    /** Channels whose names look like a game ("A x B") but aren't (Nov 29, 2026: "SHO X BET"). */
+    private val NOT_EVENT = Regex("\\b(?:sho|show|showtime)\\s*x\\s*bet\\b|\\bx\\s*bet\\b", RegexOption.IGNORE_CASE)
 
     /** [name] with country and quality tags, symbols and letter case taken off ("US| ESPN FHD ◉" → "espn"). */
     fun key(name: String): String {

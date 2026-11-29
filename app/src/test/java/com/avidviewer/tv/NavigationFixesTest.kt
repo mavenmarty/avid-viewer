@@ -161,7 +161,7 @@ class NavigationFixesTest {
         key(Key.Menu); assertTrue(moveTo("Delete list")); key(Key.DirectionCenter)
         moveTo("Delete", Key.DirectionLeft, 2) || moveTo("Delete", Key.DirectionRight, 2)
         key(Key.DirectionCenter)
-        expectFocus("the item that took the list's place") { it.contains("New list") || it.contains("Favorites") }
+        expectFocus("the item that took the list's place") { it.contains("New list") || it.contains("My List") }
     }
 
     @Test fun takingAPosterOffMyListHighlightsTheNextPoster() {
@@ -239,7 +239,7 @@ class NavigationFixesTest {
 
     /** Nov 15: inside the TV Guide the guide fills the screen; ◀ or Back brings the category list and the menu icons back. */
     @Test fun theGuideFillsTheScreenAndLeftOrBackBringsTheCategoriesBack() {
-        fun categoriesShown() = rule.onAllNodes(hasText("‹", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        fun categoriesShown() = rule.onAllNodesWithTag("nav-search").fetchSemanticsNodes().isNotEmpty()
         rule.runOnIdle { vm.chooseGroup(TestData.P1, "KIDS") }
         waitFor { focused().contains("KIDS Channel 1 with") }
         assertTrue("category list and menu hidden while the guide has the highlight (${where()})", waitFor(3_000) { !categoriesShown() && vm.guideHasFocus })
@@ -275,7 +275,7 @@ class NavigationFixesTest {
     /** Nov 18 redraw audit (R-1): back from full screen the guide is full width from the first frame; the menu and
      *  category list are never drawn and then folded away. A dialog over the guide doesn't change it either. */
     @Test fun backFromFullScreenTheGuideStaysFullWidthWithoutRedrawing() {
-        fun categoriesShown() = rule.onAllNodes(hasText("‹", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        fun categoriesShown() = rule.onAllNodesWithTag("nav-search").fetchSemanticsNodes().isNotEmpty()
         rule.runOnIdle { vm.chooseGroup(TestData.P1, "KIDS") }
         waitFor { focused().contains("KIDS Channel 1 with") }
         assertTrue(waitFor(3_000) { vm.guideFullLayout && !categoriesShown() })

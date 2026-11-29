@@ -123,12 +123,13 @@ class OneLiveTest {
         // NFL from three playlists, games and NFL Network: one NFL category, 8K's first.
         val nfl = r.channels.filter { it.group == OneLive.NFL }.map { it.name }
         assertEquals(d, listOf("NFL 01: Bears @ Packers", "NFL Network", "NFL 05: Vikings @ Lions"), nfl)
-        assertEquals(d, OneLive.BASKETBALL, byName["NBA 03: Lakers vs Celtics"]?.group)
-        assertEquals(d, OneLive.BASKETBALL, byName["ESPN+ 12: Iowa vs Purdue (Basketball)"]?.group)
-        assertEquals(d, OneLive.EVENTS, byName["ESPN+ 07"]?.group)
-        assertEquals(d, OneLive.SOCCER, byName["EPL 02: Arsenal vs Chelsea"]?.group)
-        assertEquals(d, OneLive.SOCCER, byName["Bundesliga 1"]?.group)
-        assertEquals(d, OneLive.HOCKEY, byName["NHL 04: Wild @ Jets"]?.group)
+        assertEquals(d, "NBA", byName["NBA 03: Lakers vs Celtics"]?.group)
+        // Nov 29, 2026 (owner): a service's slots stay in its own category.
+        assertEquals(d, "ESPN+", byName["ESPN+ 12: Iowa vs Purdue (Basketball)"]?.group)
+        assertEquals(d, "ESPN+", byName["ESPN+ 07"]?.group)
+        assertEquals(d, "Premier League", byName["EPL 02: Arsenal vs Chelsea"]?.group)
+        assertEquals(d, "Soccer", byName["Bundesliga 1"]?.group)
+        assertEquals(d, "NHL", byName["NHL 04: Wild @ Jets"]?.group)
         assertEquals(d, "Australia", byName["Seven Network"]?.group)
         assertEquals(d, OneLive.SPANISH, byName["Telemundo Este"]?.group)
         assertTrue(d, r.channels.none { it.name.contains('⬇') })
@@ -147,5 +148,41 @@ class OneLiveTest {
         assertTrue(g.toString(), g["US - ADULT SWIM EAST HD"] != OneLive.ADULT && g["US Young Adult Classics"] != OneLive.ADULT)
         assertTrue(g.toString(), r.channels.none { it.group == OneLive.ADULT && it.name.contains("Swim", true) })
         for (n in listOf("XXX: ADULT CHANNEL 1", "Channel 7", "US Studio One", "Premium 1", "Playboy TV")) assertEquals(g.toString(), OneLive.ADULT, g[n])
+    }
+
+    /** Nov 29, 2026 (owner): a copy in a clear category (Movies, News) places the channel, whichever playlist has it first. */
+    @Test
+    fun theClearestCopyDecidesTheCategory() {
+        var i = 0
+        fun c(p: String, g: String, name: String) = Channel("$p:v${i++}", name, g, null, "http://x/$i.ts", null)
+        val a = listOf(c("k", "🥏 DirecTV", "Sho X Bet"), c("k", "🥏 DirecTV", "Newsmax 2"), c("k", "🥏 DirecTV", "Free Speech TV"))
+        val b = listOf(c("p", "USA TV WEST", "US: Show X BET"), c("p", "PREMIUM MOVIES", "US : SHO X BET"), c("p", "NEWS NETWORKS", "US: Free Speech TV"))
+        val r = OneLive.build(listOf(a, b), listOf("8K Live", "PDS Live"), uhd = false)
+        val d = r.channels.joinToString("\n") { "${it.group} | ${it.name} " + r.versions[it.key]?.map { v -> v.key } }
+        // Every SHO X BET is one channel, in Movies.
+        assertEquals(d, 1, r.channels.count { it.name.contains("bet", true) })
+        assertEquals(d, OneLive.MOVIES, r.channels.first { it.name.contains("bet", true) }.group)
+        assertEquals(d, 3, r.versions[r.channels.first { it.name.contains("bet", true) }.key]?.size)
+        // In NEWS NETWORKS in one playlist: News.
+        assertEquals(d, OneLive.NEWS, r.channels.first { it.name.contains("Free Speech") }.group)
+    }
+
+    /** Nov 29, 2026 (owner): granular sports and services; locals aren't News for "news" in their names. */
+    @Test
+    fun sportsStayGranularAndLocalsStayLocal() {
+        var i = 0
+        fun c(g: String, name: String) = Channel("k:g${i++}", name, g, null, "http://x/$i.ts", null)
+        val l = listOf(c("🏀 WNBA League Pass", "WNBA 01: Lynx vs Storm"), c("🏀 NBA League Pass", "NBA 02: Bulls vs Heat"),
+            c("CA| TSN+ PPV", "TSN+ 14"), c("🏟️ College Basketball", "NCAAB 03: Duke vs UNC"), c("🏟️ College Football", "NCAAF 04: Iowa vs Ohio State"),
+            c("🏎️ Formula 1", "F1 05: Abu Dhabi GP"), c("UK| UFC PPV", "UFC 06: Main card"), c("AM | USA | ABC", "US - ABC 6 NEWS FARGO"),
+            c("📰 News Networks", "ABC News Live"), c("USA FOX LOCALS", "FOX News Fargo"), c("🔴 ESPN+ ⱽᴵᴾ", "ESPN+ 99: Iowa vs Purdue"))
+        val r = OneLive.build(listOf(l), listOf("8K Live"), uhd = false)
+        val g = r.channels.associate { it.name to it.group }
+        assertEquals(g.toString(), "WNBA", g["WNBA 01: Lynx vs Storm"]); assertEquals(g.toString(), "NBA", g["NBA 02: Bulls vs Heat"])
+        assertEquals(g.toString(), "TSN+", g["TSN+ 14"]); assertEquals(g.toString(), "ESPN+", g["ESPN+ 99: Iowa vs Purdue"])
+        assertEquals(g.toString(), "College basketball", g["NCAAB 03: Duke vs UNC"]); assertEquals(g.toString(), "College football", g["NCAAF 04: Iowa vs Ohio State"])
+        assertEquals(g.toString(), "Formula 1", g["F1 05: Abu Dhabi GP"]); assertEquals(g.toString(), "UFC & MMA", g["UFC 06: Main card"])
+        assertEquals(g.toString(), OneLive.LOCALS, g["US - ABC 6 NEWS FARGO"]); assertEquals(g.toString(), OneLive.LOCALS, g["FOX News Fargo"])
+        assertEquals(g.toString(), OneLive.NEWS, g["ABC News Live"])
     }
 }

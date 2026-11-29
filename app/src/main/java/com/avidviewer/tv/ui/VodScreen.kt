@@ -84,10 +84,10 @@ fun VodScreen(vm: AppViewModel, kind: String) {
         return
     }
     val current = vm.vodCategory[kind] ?: "All"
-    // Nov 26, 2026 (owner): Search first, then My List, Recently added and All, then the categories or genres
-    // (Continue watching is on the main menu now).
-    val specials = listOf("My List" to -1, "Recently added" to -1, "All" to all.size)
-    val cats = vm.vodCategories(kind)
+    // Nov 26, 2026 (owner): Search first, then My List and Recently added, then the categories or genres (Trending,
+    // Top rated first); Nov 29, 2026 (owner): All at the bottom. (Continue watching is on the main menu now.)
+    val specials = listOf("My List" to -1, "Recently added" to -1)
+    val cats = vm.vodCategories(kind) + ("All" to all.size)
     // Sorting by genre: titles not looked up yet are looked up while Movies or Series is open (and after).
     LaunchedEffect(kind, vm.genresOn(), vm.vodVersion) { vm.startGenreLookups() }
     val vq = (vm.vodQuery[kind] ?: "").trim()
@@ -107,7 +107,7 @@ fun VodScreen(vm: AppViewModel, kind: String) {
     val allCats = specials + cats
     val catRow: @Composable (String, Int) -> Unit = { name, count ->
                 val on = name == current
-                val special = specials.any { it.first == name }
+                val special = name == "All" || specials.any { it.first == name }
                 val isMoving = vm.vodMovingCat == (kind to name)
                 val fr = remember { androidx.compose.ui.focus.FocusRequester() }
                 catFrs[name] = fr
@@ -118,7 +118,7 @@ fun VodScreen(vm: AppViewModel, kind: String) {
                 Focusable(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp).focusRequester(fr).activePath(on && !isMoving).onFocusChanged { hasFocus = it.isFocused; if (it.isFocused && !special && !on) vm.prefetchVodCategory(kind, name) }
                         .then(if (!isMoving) Modifier.wrapEnds(catWrap, isFirst = false, isLast = name == allCats.last().first) else Modifier)
-                        .then(if (name == "All") Modifier.entryFocus(vm, if (kind == "series") Screen.SERIES else Screen.MOVIES) else Modifier)
+                        .then(if (on) Modifier.entryFocus(vm, if (kind == "series") Screen.SERIES else Screen.MOVIES) else Modifier)
                         .then(if (isMoving) Modifier.border(2.dp, C.AccentFocus, androidx.compose.foundation.shape.RoundedCornerShape(8.dp)) else Modifier)
                         .onPreviewKeyEvent { e ->
                             // ▶ goes to a poster (the details above the Grid's posters would otherwise catch it).
