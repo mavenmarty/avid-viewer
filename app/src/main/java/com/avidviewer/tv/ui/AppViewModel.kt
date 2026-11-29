@@ -3045,7 +3045,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- groups & channels ----------------
     fun groupName(raw: String) = when {
-        raw == FAV_GROUP -> "★ Favorites"
+        raw == FAV_GROUP -> "★ My List"
         raw.startsWith(LIST_PREFIX) -> "☰ " + (userList(raw)?.name ?: "List")
         else -> prefs.groupNames[raw] ?: raw
     }
@@ -3179,7 +3179,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (group == FAV_GROUP) p.copy(favSort = mode, favorites = shown ?: p.favorites)
             else p.copy(lists = p.lists.map { if (LIST_PREFIX + it.id == group) it.copy(sort = mode, keys = shown ?: it.keys) else it })
         }
-        status = (if (group == FAV_GROUP) "Favorites" else userList(group)?.name ?: "List") + ": " + sortLabel(mode) + "."
+        status = (if (group == FAV_GROUP) "My List" else userList(group)?.name ?: "List") + ": " + sortLabel(mode) + "."
     }
 
     /** [keys] in A–Z order by the channels' shown names (channels not found keep their place at the end). */
@@ -3359,7 +3359,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun listKeys(group: String): List<String> = if (group == FAV_GROUP) prefs.favorites else userList(group)?.keys ?: emptyList()
 
     /** Every list as (group id, name), Favorites first. */
-    fun allLists(): List<Pair<String, String>> = listOf(FAV_GROUP to "★ Favorites") + prefs.lists.map { (LIST_PREFIX + it.id) to (it.name + if (it.hidden) " (hidden)" else "") }
+    fun allLists(): List<Pair<String, String>> = listOf(FAV_GROUP to "★ My List") + prefs.lists.map { (LIST_PREFIX + it.id) to (it.name + if (it.hidden) " (hidden)" else "") }
 
     fun inList(group: String, key: String) = key in listKeys(group)
 
@@ -6920,7 +6920,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val list = contextList()
         val i = list.indexOfFirst { it.key == currentKey }
-        val name = if (playContext == PlayContext.FAVORITES) "Favorites" else groupName(selectedGroup ?: "")
+        val name = if (playContext == PlayContext.FAVORITES) "My List" else groupName(selectedGroup ?: "")
         return if (i < 0) name else "$name · ${i + 1} of ${list.size}"
     }
 

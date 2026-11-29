@@ -85,7 +85,7 @@ fun FavoritesScreen(vm: AppViewModel) {
     val other = vm.otherFavorites
     val myList = vm.prefs.myList
     Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Favorites", color = C.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("My List", color = C.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         if (favs.isEmpty() && other.isEmpty() && myList.isEmpty()) {
             Label("Nothing here yet. ${MenuKey.press} on a channel to add it, or use ☆ Favorite and + My List in Search.", size = 14.sp, color = C.Soft, lines = Int.MAX_VALUE)
             return@Column
@@ -1562,7 +1562,7 @@ private fun MyListsPane(vm: AppViewModel, modifier: Modifier) {
                 TvButton("Hide all") { lists.forEach { vm.setListHidden(LIST_PREFIX + it.id, true) } }
             }
         }
-        item { EditorRow(title = "★ Favorites", sub = "${vm.prefs.favorites.size} channels · always shown", hidden = false, selected = false, onFocus = {}, onToggle = {}) }
+        item { EditorRow(title = "★ My List", sub = "${vm.prefs.favorites.size} channels · always shown", hidden = false, selected = false, onFocus = {}, onToggle = {}) }
         if (lists.isEmpty()) item { Label("You haven't made any lists yet. In the TV Guide, press Menu on a channel and choose Add to List.", size = 13.sp, lines = Int.MAX_VALUE) }
         items(lists, key = { "ml-" + it.id }) { l ->
             EditorRow(

@@ -2929,7 +2929,7 @@ class UsabilityTest {
         rule.onNode(androidx.compose.ui.test.hasText(last) and androidx.compose.ui.test.hasClickAction()).requestFocus()
         settle()
         press(listOf(Key.DirectionDown))
-        waitFor("Down on the last category wraps to the top (focus: ${focused()})") { focused().contains("Menu") || focused().contains("Favorites") }
+        waitFor("Down on the last category wraps to the top (focus: ${focused()})") { focused().contains("Search") || focused().contains("My List") }
         // Movies categories
         go(Screen.MOVIES)
         waitFor("movies") { vm.vodOf("movie").isNotEmpty() }

@@ -238,7 +238,7 @@ fun PlaylistTree(vm: AppViewModel) {
             ) {
                 Text("★", color = C.Accent, fontSize = 14.sp, modifier = Modifier.padding(start = 10.dp, end = 8.dp))
                 Column(Modifier.weight(1f)) {
-                    Label("Favorites", size = 14.sp, color = C.Text, weight = FontWeight.SemiBold)
+                    Label("My List", size = 14.sp, color = C.Text, weight = FontWeight.SemiBold)
                     Label("${vm.prefs.favorites.size} channels · all playlists", size = 12.sp)
                 }
             }
@@ -302,8 +302,9 @@ fun GroupNav(vm: AppViewModel) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     /** The keys of the list's items, in order: the same keys the items below are given. */
     fun navKeys(): List<String> = buildList {
-        add("menu"); add("title"); add("fav"); vm.shownLists.forEach { add("list-" + it.id) }
-        add("newlist"); add("search"); add("spacer"); groups.forEach { add("g:" + it.raw) }
+        // Nov 29, 2026 (owner): like Movies and Series: Search, My List, your lists, then the categories.
+        add("search"); add("fav"); vm.shownLists.forEach { add("list-" + it.id) }
+        add("newlist"); add("title"); groups.forEach { add("g:" + it.raw) }
     }
     // R-4: a current category further down than a screenful opens already scrolled to it (it used to draw from the
     // top and then jump there). Nearer the top nothing changes: it's on screen either way.
@@ -338,13 +339,16 @@ fun GroupNav(vm: AppViewModel) {
         contentPadding = PaddingValues(10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        item(key = "menu") {
-            Focusable(Modifier.fillMaxWidth().height(36.dp).wrapEnds(wrap, isFirst = true, isLast = groups.isEmpty()), color = Color.Transparent, onClick = { vm.navBack() }) {
-                Text("‹  Menu", color = C.Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
+        item(key = "search") {
+            // Search sits with the categories it searches; results replace the guide.
+            var text by remember(vm.guideQuery.isBlank()) { mutableStateOf(vm.guideQuery) }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                // Nov 29, 2026 (owner): drawn like Search in Movies, Series and the main menu (a row, the plain icon).
+                TvField("Search", text, modifier = Modifier.fillMaxWidth().wrapEnds(wrap, isFirst = true, isLast = false).testTag("nav-search"), imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+                    navIcon = NavIcons.Search, onSubmit = { vm.guideQuery = text.trim() }) { text = it; vm.typeGuideQuery(it) } // results as you type
+                if (vm.guideQuery.isNotBlank()) TvButton("✕  Clear search", modifier = Modifier.fillMaxWidth()) { text = ""; vm.guideQuery = "" }
             }
         }
-        // Nov 29, 2026 (owner): with One Live TV the playlist's name says nothing here.
-        item(key = "title") { SectionTitle(if (vm.oneLive) "Categories" else vm.activePlaylist()?.name ?: "Categories", Modifier.padding(start = 6.dp, top = 8.dp, bottom = 6.dp)) }
         item(key = "fav") {
             val on = vm.selectedGroup == FAV_GROUP
             Focusable(
@@ -354,7 +358,7 @@ fun GroupNav(vm: AppViewModel) {
                 onClick = { vm.ensureFavoriteData(); vm.chooseGroup(vm.activePlaylist()?.id ?: "", FAV_GROUP) },
             ) {
                 Glyph("★", C.Accent, 14.sp, Modifier.padding(start = 10.dp, end = 6.dp))
-                Label("Favorites", size = 14.sp, color = if (on) C.Text else C.Accent, weight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Label("My List", size = 14.sp, color = if (on) C.Text else C.Accent, weight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Label("${vm.prefs.favorites.size}", size = 12.sp, modifier = Modifier.padding(end = 10.dp))
             }
         }
@@ -379,17 +383,7 @@ fun GroupNav(vm: AppViewModel) {
                 Label("＋ New list", size = 13.sp, color = C.Muted, modifier = Modifier.padding(start = 10.dp))
             }
         }
-        item(key = "search") {
-            // Search sits with the categories it searches; results replace the guide.
-            var text by remember(vm.guideQuery.isBlank()) { mutableStateOf(vm.guideQuery) }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                // Nov 29, 2026 (owner): drawn like Search in Movies, Series and the main menu (a row, the plain icon).
-                TvField("Search", text, modifier = Modifier.fillMaxWidth().testTag("nav-search"), imeAction = androidx.compose.ui.text.input.ImeAction.Search,
-                    navIcon = NavIcons.Search, onSubmit = { vm.guideQuery = text.trim() }) { text = it; vm.typeGuideQuery(it) } // results as you type
-                if (vm.guideQuery.isNotBlank()) TvButton("✕  Clear search", modifier = Modifier.fillMaxWidth()) { text = ""; vm.guideQuery = "" }
-            }
-        }
-        item(key = "spacer") { Spacer(Modifier.height(6.dp)) }
+        item(key = "title") { SectionTitle(if (vm.oneLive) "Categories" else vm.activePlaylist()?.name ?: "Categories", Modifier.padding(start = 6.dp, top = 8.dp, bottom = 6.dp)) }
         items(groups, key = { "g:" + it.raw }) { g ->
             val on = g.raw == vm.selectedGroup
             val isMoving = g.raw == moving
