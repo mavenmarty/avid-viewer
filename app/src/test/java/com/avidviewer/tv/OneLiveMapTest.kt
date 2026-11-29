@@ -42,4 +42,25 @@ class OneLiveMapTest {
         val more = OneLive.build(listOf(first + added), listOf("8K Live"), uhd = false, maps = mapOf("k" to m))
         assertEquals(OneLive.NEWS, more.channels.first { it.key == "k:new1" || more.shownAs["k:new1"] == it.key }.group)
     }
+
+    /** Nov 29, 2026: the admin's join, split, rename and order reach the guide. */
+    @Test
+    fun theAdminsJoinSplitRenameAndOrderReachTheGuide() {
+        val map = OneLive.mapOf(first, uhd = false)
+        fun id(i: Int) = first[i].key.substringAfter(':')
+        val ov = org.json.JSONObject()
+            .put("split", org.json.JSONObject().put(id(5), true))            // "A&e" is its own channel again
+            .put("join", org.json.JSONObject().put(id(8), id(0)))            // "Big Ten Network" joins ESPN
+            .put("rename", org.json.JSONObject().put("Sports", "Sports networks"))
+            .put("order", org.json.JSONArray().put("Kids").put("Sports networks"))
+        val m = OneLive.ChannelMap.parse(org.json.JSONObject().put("id", "map_y").put("rev", 1).put("overrides", ov).put("map", map).toString())!!
+        val r = OneLive.build(listOf(first), listOf("8K Live"), uhd = false, maps = mapOf("k" to m))
+        fun shown(i: Int) = r.shownAs[first[i].key] ?: first[i].key
+        assertEquals("split off", first[5].key, shown(5))
+        assertEquals("A&E stays", true, shown(4) != shown(5))
+        assertEquals("joined", shown(0), shown(8))
+        val groups = r.channels.map { it.group }.distinct()
+        assertEquals(groups.toString(), listOf("Kids", "Sports networks"), groups.take(2))
+        assertEquals("Sports networks", r.channels.first { it.key == shown(0) }.group)
+    }
 }
