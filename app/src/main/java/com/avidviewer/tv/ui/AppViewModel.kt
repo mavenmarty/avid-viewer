@@ -3639,12 +3639,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------- playback ----------------
     fun preview(key: String?) {
         val c = channel(key) ?: return
-        if (currentKey == key && player.playbackState != Player.STATE_IDLE && player.mediaItemCount > 0 && playerError == null) return
+        if (currentKey == c.key && player.playbackState != Player.STATE_IDLE && player.mediaItemCount > 0 && playerError == null) return
         start(c)
     }
 
     /** True when [key] is the channel already playing in the preview. */
-    fun isPreviewing(key: String?) = key != null && currentKey == key && vodPlaying == null && player.mediaItemCount > 0 && playerError == null
+    // Nov 29, 2026: a copy (Sports lists each copy) counts as the combined channel it's shown as, which is what plays.
+    fun isPreviewing(key: String?) = key != null && currentKey != null && (currentKey == key || currentKey == shownAs[key]) && vodPlaying == null && player.mediaItemCount > 0 && playerError == null
 
     /** First OK on a channel plays it in the preview window; OK again on the same channel goes full screen. */
     fun selectChannel(key: String?, ctx: PlayContext) {
@@ -3661,7 +3662,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (ctx == PlayContext.GROUP && !isListGroup(selectedGroup)) selectedGroup = c.group
         if (screen != Screen.PLAYER) lastScreen = screen
-        if (currentKey != key || player.mediaItemCount == 0 || playerError != null) start(c)
+        if (currentKey != c.key || player.mediaItemCount == 0 || playerError != null) start(c)
         screen = Screen.PLAYER
         flashOsd(contextLabel())
     }
