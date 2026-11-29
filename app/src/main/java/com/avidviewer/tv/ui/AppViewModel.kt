@@ -190,6 +190,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The active profile's colour theme; every screen reads its colours through it ([C]). */
     val theme: Theme get() = Themes.of(profile.theme)
     init { C.source = { theme }; MenuKey.init(app) }
+    // One Live TV load timings (see step()); declared before the first load, which starts while the view model is made.
+    var liveLoadTimes by mutableStateOf<String?>(null)
+    private val loadSteps = ArrayList<String>()
+    private var combinedTimes = 0
     fun setTheme(id: String, p: Profile = profile) = profiles.get(p.id)?.let { updateProfile(it.copy(theme = id)) }
     /** Movies and Series layout for the profile: "grid", "featured" or "showcase". */
     // Nov 18, 2026: Featured is retired; the Grid now carries the highlighted title's artwork. A profile set to
@@ -697,6 +701,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (unclaimedReports().isNotEmpty()) claimReports()
                     if (m.reloadChannels) reloadAllLive()
                     takeAccountPostal(m)
+                    viewModelScope.launch { runCatching { takeMaps(token, m.maps) } }
                     m.liveOrder?.let { o -> if (o != liveOrder) { liveOrderCache = o; account.liveOrder = o.joinToString(","); favDataTick++; trail("live order from the account"); if (oneLive) loadActive(refresh = false) } }
                     account.fixChecks = org.json.JSONArray(m.fixChecks.map { org.json.JSONObject().put("id", it.id).put("text", it.text).put("fixedIn", it.fixedIn) }).toString()
                     sendFixAnswers(token)
@@ -1528,7 +1533,66 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * One Live TV (Nov 28, 2026, owner): with two or more live playlists, Live TV shows them as one: categories with the
      * same name joined, copies of a channel combined (the primary playlist's first), and no playlist step.
      */
-    val oneLive: Boolean get() = prefs.oneLiveTv && livePlaylists.size > 1
+    val oneLive: Boolean get() = prefs.oneLiveTv && (livePlaylists.size > 1 || livePlaylists.any { it.id in mappedPids() })
+
+    // ---------------- shared channel maps (Nov 29, 2026) ----------------
+    /** The shared maps the account's playlists use (from the last check-in), by this TV's playlist id. */
+    private fun mapRefs(): Map<String, com.avidviewer.tv.data.AccountApi.MapRef> {
+        val refs = runCatching { com.avidviewer.tv.data.AccountApi.mapRefsOf(org.json.JSONArray(account.maps)) }.getOrDefault(emptyList())
+        return refs.mapNotNull { r -> playlists.firstOrNull { it.remoteId == r.pl || it.id == r.pl }?.let { it.id to r } }.toMap()
+    }
+    private fun mappedPids(): Set<String> = mapRefs().keys
+    private fun mapFile(id: String) = java.io.File(java.io.File(getApplication<android.app.Application>().filesDir, "maps").apply { mkdirs() }, id.replace(Regex("[^A-Za-z0-9_]"), "_") + ".json")
+    private val loadedMaps = java.util.concurrent.ConcurrentHashMap<String, com.avidviewer.tv.data.OneLive.ChannelMap>()
+    /** The saved maps for [pids] (read from the TV's storage once, then kept). */
+    private fun mapsFor(pids: List<String>): Map<String, com.avidviewer.tv.data.OneLive.ChannelMap> {
+        val refs = mapRefs()
+        return pids.mapNotNull { pid ->
+            val r = refs[pid] ?: return@mapNotNull null
+            val m = loadedMaps[r.id]?.takeIf { it.rev == r.rev } ?: mapFile(r.id).takeIf { it.isFile }?.let { f ->
+                com.avidviewer.tv.data.OneLive.ChannelMap.parse(f.readText())?.also { loadedMaps[r.id] = it } }
+            m?.let { pid to it }
+        }.toMap()
+    }
+
+    /**
+     * After a check-in: downloads maps that are new or changed (then combines again), and when this TV (an admin's) is
+     * asked, builds one from its playlist's channels with the rules and uploads it.
+     */
+    private suspend fun takeMaps(token: String, refs: List<com.avidviewer.tv.data.AccountApi.MapRef>) {
+        val before = account.maps
+        account.maps = org.json.JSONArray(refs.map { org.json.JSONObject().put("pl", it.pl).put("id", it.id).put("rev", it.rev).put("build", it.build) }).toString()
+        var changed = before != account.maps && refs.isEmpty() != (before == "[]")
+        for (r in refs) {
+            val pl = playlists.firstOrNull { it.remoteId == r.pl && it.liveOn } ?: continue
+            if (r.build) {
+                val built = withContext(Dispatchers.Default) {
+                    liveReady()
+                    val chs = live.channels(pl.id)
+                    if (chs.isEmpty()) null else com.avidviewer.tv.data.OneLive.mapOf(chs, uhdScreen)
+                }
+                if (built != null && withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.uploadMap(token, r.id, built, accountInfo().appVersion, accountApi) }) trail("map built and sent")
+                continue // the new one is downloaded at the next check-in
+            }
+            val saved = loadedMaps[r.id]?.rev ?: mapFile(r.id).takeIf { it.isFile }?.let { f -> com.avidviewer.tv.data.OneLive.ChannelMap.parse(f.readText())?.rev }
+            if (saved == r.rev) continue
+            val text = withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.channelMap(token, r.id, accountInfo().appVersion, accountApi) } ?: continue
+            val m = com.avidviewer.tv.data.OneLive.ChannelMap.parse(text) ?: continue
+            withContext(Dispatchers.IO) { mapFile(r.id).writeText(text) }
+            loadedMaps[r.id] = m
+            trail("map ${m.size} channels")
+            changed = true
+        }
+        if (changed && prefs.oneLiveTv) loadActive(refresh = false)
+    }
+
+    internal fun takeMapForTests(pid: String, text: String) {
+        val m = com.avidviewer.tv.data.OneLive.ChannelMap.parse(text) ?: return
+        val pl = playlists.first { it.id == pid }
+        account.maps = org.json.JSONArray().put(org.json.JSONObject().put("pl", pl.remoteId?.takeIf { it.isNotBlank() } ?: pid).put("id", m.id).put("rev", m.rev).put("build", false)).toString()
+        mapFile(m.id).writeText(text)
+        loadedMaps[m.id] = m
+    }
     /** Whether [pid]'s channels are in the guide now (the playlist in use, or every live playlist with One Live TV). */
     fun isLiveNow(pid: String?): Boolean = pid != null && (if (oneLive) livePlaylists.any { it.id == pid } else pid == activePlaylist()?.id)
     /** The live playlists after the Back step: none with One Live TV (it behaves like one playlist). */
@@ -2853,15 +2917,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * common categories. Read and combined off the screen's thread; only the combined list stays in memory. Channels in
      * categories hidden for the playlist (on the TV or the website) or not allowed for a Kids profile are left out.
      */
+    // ---------------- load timings (Nov 29, 2026: "several minutes before playlist information is available") -------
+    /** The last One Live TV load, step by step (Settings › TV guide, and reports): where the time goes on this TV. */
+    private fun step(what: String, startedAt: Long, endedAt: Long = android.os.SystemClock.elapsedRealtime()) {
+        val ms = endedAt - startedAt
+        val t = if (ms >= 10_000) "${ms / 1000} s" else if (ms >= 1000) "%.1f s".format(ms / 1000.0) else "$ms ms"
+        synchronized(loadSteps) { loadSteps.add("$what $t") }
+        trail("load: $what $t")
+        liveLoadTimes = synchronized(loadSteps) { loadSteps.joinToString(" · ") } + " · combined $combinedTimes× since start"
+    }
+
     private suspend fun applyAcross(pls: List<Playlist>) {
         val combine = prefs.combineCopies
+        combinedTimes++
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        var readAt = 0L
         val r = withContext(Dispatchers.Default) {
             liveReady()
             val lists = pls.map { p -> live.channels(p.id).distinctBy { it.key } }
+            readAt = android.os.SystemClock.elapsedRealtime()
             val n = lists.sumOf { it.size }
-            com.avidviewer.tv.data.OneLive.build(lists, pls.map { it.name }, uhdScreen, combine) { pid, raw -> !isGroupHidden(pid, raw) } to n
+            val maps = mapsFor(pls.map { it.id })
+            com.avidviewer.tv.data.OneLive.build(lists, pls.map { it.name }, uhdScreen, combine, { pid, raw -> !isGroupHidden(pid, raw) }, maps) to n
         }
         val (m, n) = r
+        // Timings noted here, on the screen's thread (the trail isn't for other threads).
+        step("read ${"%,d".format(n)} channels", t0, readAt)
+        step("combine", readAt)
         rawChannels = emptyList(); rawCount = n
         rawGroups = m.rawGroups; acrossShown = true; guideFrom = m.guideFrom
         channelVersions = m.versions; shownAs = m.shownAs
@@ -2873,15 +2955,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun loadAllLive(refresh: Boolean, download: Boolean) {
         val pls = livePlaylists
         viewModelScope.launch {
+          try {
             busy = true
+            synchronized(loadSteps) { loadSteps.clear() }
+            val t0 = android.os.SystemClock.elapsedRealtime()
             for (p in pls) skippedGroups = skippedGroups + (p.id to withContext(Dispatchers.IO) { store.loadSkippedGroups(p.id) })
             val counts = withContext(Dispatchers.IO) { liveReady(); pls.map { live.channelCount(it.id) } }
-            if (counts.any { it > 0 }) applyAcross(pls)
+            step("open", t0)
+            if (counts.any { it > 0 }) { applyAcross(pls); step("channels on screen after", t0) }
             val toLoad = pls.filterIndexed { i, _ -> refresh || download || counts[i] == 0 }
             for (p in toLoad) {
                 status = "Loading channels from ${p.name}…"
                 try {
+                    val td = android.os.SystemClock.elapsedRealtime()
                     downloadLive(p)
+                    step("download ${p.name}", td)
                     otherLive.remove(p.id)
                     if (!p.isXtream && p.vodOn) {
                         otherVod.remove(p.id)
@@ -2892,20 +2980,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             if (toLoad.isNotEmpty()) { applyAcross(pls); status = "Loaded ${"%,d".format(channels.size)} channels from ${pls.size} playlists." }
+            val tg = android.os.SystemClock.elapsedRealtime()
             val loaded = withContext(Dispatchers.IO) { pls.associate { it.id to (guideWindow(it.id, shownGuideIds(it.id)) to live.guideSavedAt(it.id)) } }
+            step("guides read", tg)
             guides = loaded.mapValues { it.value.first }
             pls.firstOrNull()?.let { guide = guides[it.id].orEmpty() }
             refreshGuideEnd()
             for (p in pls) {
                 val (g, savedAt) = loaded[p.id] ?: continue
                 val stale = System.currentTimeMillis() - savedAt > guideMs()
-                if (refresh || download || g.isEmpty()) refreshGuide(p)
+                if (refresh || download || g.isEmpty()) { val tr = android.os.SystemClock.elapsedRealtime(); refreshGuide(p); step("guide download ${p.name}", tr) }
                 else if (stale) { if (quietStartDone.isCompleted) refreshGuide(p) else viewModelScope.launch { afterQuietStart(); inTurn("guide of ${p.name}") { refreshGuide(p) } } }
             }
             ensureFavoriteData()
             busy = false
+            step("all done after", t0)
             refreshSuggestions()
             syncAllPlaylists(force = false)
+          } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+          catch (e: Exception) {
+            // A failed read (the database closed under it as the app shuts) never takes the app down.
+            busy = false
+            trail("one live TV load failed: ${e.javaClass.simpleName}")
+            status = "Couldn't load your channels: ${e.message ?: "unknown error"}"
+          }
         }
     }
 

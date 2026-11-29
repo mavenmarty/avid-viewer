@@ -260,8 +260,67 @@ object OneLive {
     /** A channel named for one league ("NFL Network", "NBA TV", "MLB Network", "Golf Channel"): that league's category. */
     private fun leagueNetwork(name: String): String? = sport(name)?.takeIf { it != "Soccer" && it != "More sports" && it != "College sports" }
 
+    // ---------------------------------------------------------------- shared maps (Nov 29, 2026)
+    /**
+     * A shared channel map for one playlist's catalog, from avidviewer.app: channel id (the part of the key after the
+     * playlist id) → its category and, for a copy, the id of the channel it's shown as. Built by an admin's TV with
+     * [mapOf]; the admin's fixes ([overrides], channel id → category) are applied on top.
+     */
+    class ChannelMap(val id: String, val rev: Long, private val cats: List<String>, private val cat: HashMap<String, Int>,
+                     private val shown: HashMap<String, String>, private val overrides: Map<String, String>) {
+        val size get() = cat.size
+        /** The channel's category, null when the map doesn't have it (a channel added since it was built). */
+        fun categoryOf(chId: String): String? {
+            val main = shown[chId] ?: chId
+            overrides[main]?.let { return it }
+            overrides[chId]?.let { return it }
+            return cat[chId]?.let { cats.getOrNull(it) }
+        }
+        /** The id of the channel [chId] is shown as (itself unless it's a copy). */
+        fun shownId(chId: String): String = shown[chId] ?: chId
+
+        companion object {
+            /** From the website's answer: {"id","rev","overrides":{"cat":{}},"map":{"cats":[],"ch":{id: n | [n, shownId]}}}. */
+            fun parse(text: String): ChannelMap? = runCatching {
+                val o = org.json.JSONObject(text)
+                val m = o.getJSONObject("map")
+                val ca = m.getJSONArray("cats")
+                val cats = (0 until ca.length()).map { ca.getString(it) }
+                val ch = m.getJSONObject("ch")
+                val cat = HashMap<String, Int>(ch.length() * 2); val shown = HashMap<String, String>()
+                for (k in ch.keys()) {
+                    val v = ch.get(k)
+                    if (v is org.json.JSONArray) { cat[k] = v.optInt(0); v.optString(1).takeIf { it.isNotBlank() && it != k }?.let { shown[k] = it } }
+                    else cat[k] = (v as? Number)?.toInt() ?: continue
+                }
+                val ov = o.optJSONObject("overrides")?.optJSONObject("cat")
+                val overrides = ov?.keys()?.asSequence()?.associateWith { ov.optString(it) }.orEmpty()
+                ChannelMap(o.optString("id"), o.optLong("rev"), cats, cat, shown, overrides)
+            }.getOrNull()
+        }
+    }
+
+    /**
+     * Builds the shared map for one playlist's channels with the rules (each channel's category, and for a copy the
+     * channel it's shown as): {"cats":[names],"ch":{id: catIndex | [catIndex, shownId]}}. Event slots are left out:
+     * their names change daily, so TVs place them with the rules.
+     */
+    fun mapOf(channels: List<Channel>, uhd: Boolean): org.json.JSONObject {
+        val r = build(listOf(channels), listOf(""), uhd)
+        val cats = ArrayList<String>(); val idx = HashMap<String, Int>()
+        val ch = org.json.JSONObject()
+        fun id(c: Channel) = c.key.substringAfter(':')
+        for (c in r.channels) {
+            if (ChannelMerge.isEvent(c.name, r.rawGroups[c.key] ?: c.group) && !isAlwaysOnGroup(r.rawGroups[c.key] ?: c.group)) continue
+            val n = idx.getOrPut(c.group) { cats.add(c.group); cats.size - 1 }
+            ch.put(id(c), n)
+            r.versions[c.key]?.drop(1)?.forEach { v -> ch.put(id(v), org.json.JSONArray().put(n).put(id(c))) }
+        }
+        return org.json.JSONObject().put("cats", org.json.JSONArray(cats)).put("ch", ch)
+    }
+
     // ---------------------------------------------------------------- the guide
-    private class Entry(var group: String, val order: Int) { val copies = ArrayList<Int>(2) }
+    private class Entry(var group: String, val order: Int, val fixed: Boolean = false) { val copies = ArrayList<Int>(2) }
 
     /**
      * Nov 29, 2026 (owner): every copy says where the channel belongs, the first playlist's first. A vague answer
@@ -283,11 +342,15 @@ object OneLive {
     fun build(
         lists: List<List<Channel>>, names: List<String>, uhd: Boolean, combine: Boolean = true,
         keep: (String, String) -> Boolean = { _, _ -> true },
+        /** Shared maps by playlist id: those playlists' channels are placed by the map, not the rules. */
+        maps: Map<String, ChannelMap> = emptyMap(),
     ): Result {
         fun pidOf(c: Channel) = c.key.substringBefore(':')
+        // With only mapped playlists, nothing has to be matched by name (the fast path for most TVs).
+        val namesNeeded = lists.any { l -> l.firstOrNull()?.let { maps[pidOf(it)] } == null }
         // The guide's own country: the one most channels name.
         val seen = HashMap<String, Int>()
-        lists.forEach { l -> l.forEach { c -> country(c.name, c.group)?.let { seen[it] = (seen[it] ?: 0) + 1 } } }
+        if (namesNeeded) lists.forEach { l -> if (l.firstOrNull()?.let { maps[pidOf(it)] } == null) l.forEach { c -> country(c.name, c.group)?.let { seen[it] = (seen[it] ?: 0) + 1 } } }
         val home = seen.maxByOrNull { it.value }?.key
         val all = ArrayList<Channel>()
         val rank = ArrayList<Int>()
@@ -300,6 +363,25 @@ object OneLive {
                 if (isSeparator(c.name) || !keep(pidOf(c), c.group)) continue
                 val i = all.size
                 all.add(c); rank.add(r)
+                // A mapped channel: its category and the channel it's a copy of come from the map.
+                val map = maps[pidOf(c)]
+                val mapCat = map?.categoryOf(c.key.substringAfter(':'))
+                if (map != null && mapCat != null) {
+                    val mk = "map:${map.id}:${map.shownId(c.key.substringAfter(':'))}"
+                    val e = if (combine) byKey[mk] else null
+                    if (e != null) { e.copies.add(i); continue }
+                    val ne = Entry(mapCat, order++, fixed = true).also { it.copies.add(i) }
+                    entries.add(ne)
+                    byKey[mk] = ne
+                    // Other (unmapped) playlists' copies find it by name.
+                    if (namesNeeded && combine) {
+                        val cc = country(c.name, c.group) ?: home
+                        val call = callSign(c.name, c.group)
+                        val k = if (call != null) "call:$call" else nameKey(c.name).let { if (it.isEmpty()) "" else "$cc:$it" }
+                        if (k.isNotEmpty()) byKey.putIfAbsent(k, ne)
+                    }
+                    continue
+                }
                 if (!isAlwaysOnGroup(c.group) && ChannelMerge.isEvent(c.name, c.group)) {
                     // Never combined; in the sport's category (every playlist's slots together, the first playlist's first).
                     val g = if (isAdult(c.name, c.group)) ADULT else eventCategory(c.name, c.group)
@@ -313,7 +395,7 @@ object OneLive {
                 val e = if (!combine) null else (if (k.isNotEmpty()) byKey[k] else null) ?: (if (epg.isNotEmpty()) byGuide[epg] else null)
                 if (e != null) {
                     e.copies.add(i)
-                    e.group = better(e.group, category(c.name, c.group, cc, home))
+                    if (!e.fixed) e.group = better(e.group, category(c.name, c.group, cc, home))
                     if (k.isNotEmpty()) byKey.putIfAbsent(k, e)
                     if (epg.isNotEmpty()) byGuide.putIfAbsent(epg, e)
                     continue

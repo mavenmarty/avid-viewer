@@ -44,7 +44,14 @@ object AccountApi {
         val fixChecks: List<FixCheck> = emptyList(),
         /** Nov 28, 2026: the account's playlists in order for live channels (account playlist ids, primary first). */
         val liveOrder: List<String>? = null,
+        /** Nov 29, 2026: shared channel maps this account's playlists use. */
+        val maps: List<MapRef> = emptyList(),
     )
+    /**
+     * A shared channel map ([id], built [rev]) for account playlist [pl]; [build]: this TV (an admin's) is asked to
+     * build it from that playlist's channels and upload it.
+     */
+    data class MapRef(val pl: String, val id: String, val rev: Long, val build: Boolean)
     /** A problem this device's person reported ([text], their words), fixed in [fixedIn]: "Is it fixed?" */
     data class FixCheck(val id: String, val text: String, val fixedIn: String)
     /** One TV's backup in the account (each TV keeps only its most recent). */
@@ -118,7 +125,8 @@ object AccountApi {
                 Me(o.optString("email"), o.optString("name"), b?.optBoolean("in") == true, b?.optString("tag")?.takeIf { it.isNotBlank() && it != "null" }, o.optBoolean("sendLog"),
                     hosts, renew, o.optBoolean("reloadChannels"), o.optBoolean("checkSubscription"),
                     postal?.optString("code")?.trim(), postal?.optLong("at") ?: 0L, fixChecksOf(o.optJSONArray("verify")),
-                    o.optJSONArray("liveOrder")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } })
+                    o.optJSONArray("liveOrder")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } },
+                    mapRefsOf(o.optJSONArray("maps")))
             }
             401 -> null
             else -> throw Problem("avidviewer.app answered $code.")
@@ -129,6 +137,21 @@ object AccountApi {
         .map { FixCheck(it.optString("id"), it.optString("text"), it.optString("fixedIn")) }.filter { it.id.isNotBlank() && it.fixedIn.isNotBlank() }
 
     /** The answer to "Is it fixed?": fixed, still or later. False when the site couldn't be reached. */
+    fun mapRefsOf(a: org.json.JSONArray?): List<MapRef> = a?.let { (0 until it.length()).mapNotNull { i -> it.optJSONObject(i) } }.orEmpty()
+        .map { MapRef(it.optString("pl"), it.optString("id"), it.optLong("rev"), it.optBoolean("build")) }.filter { it.pl.isNotBlank() && it.id.isNotBlank() }
+
+    /** A shared channel map, as text (null when it isn't built yet). */
+    fun channelMap(token: String, id: String, appVersion: String, base: String = BASE): String? {
+        val b = Request.Builder().url("$base/api/tv/maps/item?id=" + java.net.URLEncoder.encode(id, "UTF-8")).header("User-Agent", USER_AGENT)
+            .header("Authorization", "Bearer $token").header("X-App-Version", appVersion)
+        return try { Net.client.newCall(b.build()).execute().use { r -> if (r.code == 200) r.body?.string() else null } }
+        catch (e: Exception) { null }
+    }
+
+    /** Uploads the map this TV built for [id]. */
+    fun uploadMap(token: String, id: String, map: JSONObject, appVersion: String, base: String = BASE): Boolean =
+        runCatching { call(base, "/api/tv/maps/build", JSONObject().put("id", id).put("map", map), token, appVersion).first == 200 }.getOrDefault(false)
+
     fun verifyFix(token: String, id: String, answer: String, appVersion: String, base: String = BASE): Boolean =
         runCatching { call(base, "/api/tv/reports/verify", JSONObject().put("id", id).put("answer", answer).put("version", appVersion), token, appVersion).first in listOf(200, 404) }.getOrDefault(false)
 
@@ -428,6 +451,10 @@ class AccountStore(context: Context) {
         set(v) { prefs.edit().putString("liveOrder", v).apply() }
 
     /** Nov 28, 2026: the last "Is it fixed?" list from the account, as JSON (asked at a later opening, maybe offline). */
+    /** Nov 29, 2026: the shared channel maps from the last check-in (JSON array, as sent). */
+    var maps: String
+        get() = prefs.getString("maps", "[]").orEmpty()
+        set(v) { prefs.edit().putString("maps", v).apply() }
     var fixChecks: String
         get() = prefs.getString("fixChecks", "[]").orEmpty()
         set(v) { prefs.edit().putString("fixChecks", v).apply() }
