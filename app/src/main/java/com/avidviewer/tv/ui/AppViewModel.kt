@@ -2893,6 +2893,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun loadAllLive(refresh: Boolean, download: Boolean) {
         val pls = livePlaylists
         viewModelScope.launch {
+          try {
             busy = true
             synchronized(loadSteps) { loadSteps.clear() }
             val t0 = android.os.SystemClock.elapsedRealtime()
@@ -2934,6 +2935,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             step("all done after", t0)
             refreshSuggestions()
             syncAllPlaylists(force = false)
+          } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+          catch (e: Exception) {
+            // A failed read (the database closed under it as the app shuts) never takes the app down.
+            busy = false
+            trail("one live TV load failed: ${e.javaClass.simpleName}")
+            status = "Couldn't load your channels: ${e.message ?: "unknown error"}"
+          }
         }
     }
 
