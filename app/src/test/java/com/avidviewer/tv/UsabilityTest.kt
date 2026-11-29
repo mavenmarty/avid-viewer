@@ -968,6 +968,7 @@ class UsabilityTest {
         rule.runOnIdle { vm.selectChannel("$pid:n1", PlayContext.GROUP); vm.selectChannel("$pid:n1", PlayContext.GROUP); vm.navBack() }
         rule.runOnIdle { vm.selectChannel("$pid:e3", PlayContext.GROUP) }
         waitFor("the copy's channel previewing") { vm.isPreviewing("$pid:e3") }
+        assertEquals("that copy's version plays", vm.channelVersions["$pid:e2"]!!.indexOfFirst { it.key == "$pid:e3" }, vm.versionPlaying)
         rule.runOnIdle { vm.selectChannel("$pid:e3", PlayContext.GROUP) }
         assertEquals(Screen.PLAYER, vm.screen)
         rule.runOnIdle { vm.navBack() }
