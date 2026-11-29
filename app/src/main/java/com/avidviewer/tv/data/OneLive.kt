@@ -155,7 +155,14 @@ object OneLive {
 
     // ---------------------------------------------------------------- common categories
     private fun rx(s: String) = Regex(s, RegexOption.IGNORE_CASE)
-    private val R_ADULT = rx("xxx|adult|18\\+|\\bporn|playboy|hustler|brazzers|bangbros|vivid")
+    /**
+     * Adult content (Nov 29, 2026, owner: "adult" alone in a channel's name isn't adult content, e.g. Adult Swim). A
+     * category counts when its name is an adult one ("ADULT", "ADULT PREMIUM", "For Adults", "XXX | Adults"); a channel
+     * when its name carries a clear marker (XXX, porn, 18+, an adult studio's name).
+     */
+    private val R_ADULT_GROUP = rx("^\\W*(?:xxx\\b|adults?\\b(?!\\s*swim)|for\\s+adults\\b|18\\s*\\+)|\\|\\s*(?:xxx|adults?)\\s*$|\\bxxx\\b")
+    private val R_ADULT_NAME = rx("\\bxxx\\b|\\bporn|(?:^|\\s)18\\s*\\+|playboy|hustler|brazzers|bangbros|penthouse|\\bvivid\\s*(?:tv|red)|redlight|\\bdorcel|private\\s*tv|\\berotic")
+    fun isAdult(name: String, group: String) = R_ADULT_GROUP.containsMatchIn(group) || R_ADULT_NAME.containsMatchIn(name)
     private val R_SPANISH = rx("español|espanol|spanish|latino|latin\\b|deportes|telemundo|univision|unimas|galavision|\\btudn\\b|estrella|azteca|televisa|\\bcnn\\s*en\\s*espa")
     private val R_KIDS = rx("\\bkids?\\b|cartoon|disney|nick(?:elodeon|\\s*jr|toons)?\\b|boomerang|baby\\s*tv|babyfirst|pbs\\s*kids|universal\\s*kids|duck\\s*tv|\\bteen|toon|sprout|nat\\s*geo\\s*kids|discovery\\s*family")
     private val R_NEWS = rx("\\bnews|cnn|msnbc|cnbc|bloomberg|weather|c-?span|newsmax|\\bhln\\b|fox\\s*business|sky\\s*news|bbc\\s*world|al\\s*jazeera|\\bcheddar|\\bnewsnation|\\bcbsn|\\bcourt\\s*tv|\\bfbn\\b|\\bbusiness")
@@ -200,7 +207,7 @@ object OneLive {
     /** The common category for a channel in [country] (the guide's [home] country or another). */
     fun category(name: String, group: String, country: String?, home: String?): String {
         val both = "$group  $name"
-        if (R_ADULT.containsMatchIn(both)) return ADULT
+        if (isAdult(name, group)) return ADULT
         if (isAlwaysOnGroup(group)) return ALWAYS_ON
         // A league's category ("USA NBA", "US | NFL Teams", "GERMAN BUNDESLIGA"): that sport, whatever the country.
         sport(group)?.let { return it }
@@ -264,7 +271,7 @@ object OneLive {
                 all.add(c); rank.add(r)
                 if (!isAlwaysOnGroup(c.group) && ChannelMerge.isEvent(c.name, c.group)) {
                     // Never combined; in the sport's category (every playlist's slots together, the first playlist's first).
-                    val g = if (R_ADULT.containsMatchIn(c.group + "  " + c.name)) ADULT else eventCategory(c.name, c.group)
+                    val g = if (isAdult(c.name, c.group)) ADULT else eventCategory(c.name, c.group)
                     entries.add(Entry(g, order++).also { it.copies.add(i) })
                     continue
                 }
