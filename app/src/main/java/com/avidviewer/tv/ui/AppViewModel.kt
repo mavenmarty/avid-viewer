@@ -1589,7 +1589,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     internal fun takeMapForTests(pid: String, text: String) {
         val m = com.avidviewer.tv.data.OneLive.ChannelMap.parse(text) ?: return
         val pl = playlists.first { it.id == pid }
-        account.maps = org.json.JSONArray().put(org.json.JSONObject().put("pl", pl.remoteId ?: pid).put("id", m.id).put("rev", m.rev).put("build", false)).toString()
+        account.maps = org.json.JSONArray().put(org.json.JSONObject().put("pl", pl.remoteId?.takeIf { it.isNotBlank() } ?: pid).put("id", m.id).put("rev", m.rev).put("build", false)).toString()
         mapFile(m.id).writeText(text)
         loadedMaps[m.id] = m
     }
