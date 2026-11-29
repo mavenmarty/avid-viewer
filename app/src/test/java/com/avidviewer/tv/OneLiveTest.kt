@@ -133,4 +133,19 @@ class OneLiveTest {
         assertEquals(d, OneLive.SPANISH, byName["Telemundo Este"]?.group)
         assertTrue(d, r.channels.none { it.name.contains('⬇') })
     }
+
+    /** Nov 29, 2026 (owner): "adult" in a channel's name isn't adult content. */
+    @Test
+    fun onlyAdultContentGoesToAdult() {
+        var i = 0
+        fun c(g: String, name: String) = Channel("k:a${i++}", name, g, null, "http://x/$i.ts", null)
+        val l = listOf(c("AM | USA | ENTERTAINMENT", "US - ADULT SWIM EAST HD"), c("🧸 Kids Channels", "Adult Swim"), c("US | Entertainment", "US Young Adult Classics"),
+            c("ADULT", "XXX: ADULT CHANNEL 1"), c("For Adults", "Channel 7"), c("XXX | Adults", "US Studio One"), c("ADULT PREMIUM", "Premium 1"),
+            c("US | Entertainment", "Playboy TV"))
+        val r = OneLive.build(listOf(l), listOf("8K Live"), uhd = false)
+        val g = r.channels.associate { it.name to it.group }
+        assertTrue(g.toString(), g["US - ADULT SWIM EAST HD"] != OneLive.ADULT && g["US Young Adult Classics"] != OneLive.ADULT)
+        assertTrue(g.toString(), r.channels.none { it.group == OneLive.ADULT && it.name.contains("Swim", true) })
+        for (n in listOf("XXX: ADULT CHANNEL 1", "Channel 7", "US Studio One", "Premium 1", "Playboy TV")) assertEquals(g.toString(), OneLive.ADULT, g[n])
+    }
 }
