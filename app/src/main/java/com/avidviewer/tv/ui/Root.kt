@@ -163,6 +163,7 @@ fun AppRoot(vm: AppViewModel) {
         StreamStoppedDialog(vm)
         if (vm.linkReminder && !vm.showWelcome && !vm.choosingProfile && vm.screen != Screen.PLAYER) LinkReminderDialog(vm)
         ChannelOptionsDialog(vm)
+        ChannelVersionDialog(vm)
         GroupOptionsDialog(vm)
         ListPickerDialog(vm)
         MatchGuideDialog(vm)

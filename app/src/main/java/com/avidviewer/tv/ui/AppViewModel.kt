@@ -5915,7 +5915,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         get() = (screen == Screen.LIVE || screen == Screen.GUIDE) && navMode == NavMode.GROUPS && selectedGroup != null &&
             guideHasFocus && navFocusKey == null
     /** The guide lost the highlight only for a moment: full screen, or a dialog about a channel (R-1). */
-    fun guideAwayBriefly(): Boolean = screen == Screen.PLAYER || channelMenu != null || matchingChannel != null || listPickerKey != null
+    fun guideAwayBriefly(): Boolean = screen == Screen.PLAYER || channelMenu != null || channelVersionPicker != null || matchingChannel != null || listPickerKey != null
     /** The width of the guide's programme area last measured, full width and not (R-3: the first frame uses it). */
     var guideGridWidthFull = 0f
     var guideGridWidthNarrow = 0f
@@ -6605,10 +6605,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         vodPlaying = null
         currentKey = c.key
         playerError = null
-        // Nov 28, 2026: a combined channel plays its best version first (the shown channel is that version).
-        versionPlaying = 0
+        // Nov 28, 2026: a combined channel plays its best version first (the shown channel is that version), or the
+        // version chosen for it in the guide (Nov 29).
+        val vs = channelVersions[c.key]
+        versionPlaying = vs?.indexOfFirst { it.key == prefs.liveVersions[c.key] }?.takeIf { it > 0 } ?: 0
+        versionsTried = mutableSetOf(versionPlaying)
         watchVersionStart(c.key)
-        val item = liveItem(c.url)
+        val item = liveItem(vs?.getOrNull(versionPlaying)?.url ?: c.url)
         playback.started(c.key, live = true)
         decoders.startingNow(c.key); decoderRetried = null
         player.setMediaItem(item)
@@ -6773,12 +6776,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Plays the playing channel's next version, if it has one; false when there's none left. */
+    /** The versions of the playing channel tried since it started (a chosen version starts part-way down the list). */
+    private var versionsTried = mutableSetOf(0)
+
+    /** Plays the playing channel's next version not tried yet, if any; false when there's none left. */
     private fun tryNextVersion(why: String): Boolean {
         val key = currentKey ?: return false
         val vs = channelVersions[key] ?: return false
-        val next = versionPlaying + 1
-        if (next >= vs.size) return false
+        val next = vs.indices.firstOrNull { it !in versionsTried } ?: return false
+        versionsTried.add(next)
         versionPlaying = next
         val v = vs[next]
         trail("version ${next + 1} of ${vs.size}: $why")
@@ -6789,6 +6795,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         showNotice("Trying another version (${com.avidviewer.tv.data.ChannelMerge.versionLabel(v)})…", 3000)
         watchVersionStart(key)
         return true
+    }
+
+    // ---------------- choosing a version in the guide (Nov 29, 2026, owner: like Movies and Series) ----------------
+    /** The channel whose versions are being chosen from (Menu › Versions on a channel). */
+    var channelVersionPicker by mutableStateOf<String?>(null)
+
+    /** Every version of the channel [key] (the channel alone when it has one). */
+    fun versionsOfChannel(key: String): List<Channel> = channelVersions[key] ?: listOfNotNull(channel(key))
+
+    /** The version [key] plays first: the one chosen for it, else the best (index into [versionsOfChannel]). */
+    fun preferredVersion(key: String): Int = channelVersions[key]?.indexOfFirst { it.key == prefs.liveVersions[key] }?.takeIf { it > 0 } ?: 0
+
+    /** Which version of [key] is playing now, or null when [key] isn't playing. */
+    fun versionNowPlaying(key: String): Int? = if (currentKey == key && vodPlaying == null && !streamParked) versionPlaying else null
+
+    /** A version's line: its quality and the playlist it's from ("FHD · 8K Live"). */
+    fun versionText(v: Channel): String = listOf(com.avidviewer.tv.data.ChannelMerge.versionLabel(v).takeIf { it != v.name }, playlistName(v))
+        .filter { !it.isNullOrBlank() }.joinToString(" · ")
+
+    /**
+     * Plays version [index] of channel [key] and keeps it as the channel's choice (on every start from then on, until
+     * another is chosen; the best version again clears the choice). If it fails, the others are tried as usual.
+     */
+    fun chooseChannelVersion(key: String, index: Int) {
+        val vs = channelVersions[key] ?: return
+        val v = vs.getOrNull(index) ?: return
+        updatePrefs { p -> p.copy(liveVersions = if (index == 0) p.liveVersions - key else (p.liveVersions + (key to v.key)).let { m -> if (m.size > 300) m.entries.drop(m.size - 300).associate { it.toPair() } else m }) }
+        channelVersionPicker = null
+        trail("version ${index + 1} of ${vs.size} chosen")
+        if (currentKey == key && vodPlaying == null && !streamParked) {
+            versionPlaying = index
+            versionsTried = mutableSetOf(index)
+            playerError = null
+            player.setMediaItem(liveItem(v.url))
+            player.prepare()
+            player.playWhenReady = true
+            watchVersionStart(key)
+            showNotice("Playing ${versionText(v).ifBlank { v.name }}", 2500)
+        } else channel(key)?.let { start(it) }
     }
 
     private fun playerFailed(error: PlaybackException) {
