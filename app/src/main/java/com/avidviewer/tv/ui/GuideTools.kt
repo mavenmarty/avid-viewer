@@ -65,6 +65,7 @@ fun LazyListScope.guideSettings(vm: AppViewModel, confirm: (title: String, messa
             "Your playlists' channels in one guide: categories with the same name are joined, and a channel in several playlists shows once. " +
                 "Your first playlist on avidviewer.app › Playlists (${vm.livePlaylists.first().name}) plays first; if it fails, the next one does.",
             p.oneLiveTv, compact = true) { vm.setOneLiveTv(!p.oneLiveTv) }
+        vm.liveLoadTimes?.let { Label("Last load: $it", size = 11.sp, color = C.Muted, modifier = Modifier.padding(top = 4.dp).testTag("live-load-times")) }
     }
     item {
         SettingBlock("Last downloaded", "Each playlist with live TV keeps its own guide.") {

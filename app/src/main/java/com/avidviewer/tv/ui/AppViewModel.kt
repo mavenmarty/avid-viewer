@@ -2853,13 +2853,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * common categories. Read and combined off the screen's thread; only the combined list stays in memory. Channels in
      * categories hidden for the playlist (on the TV or the website) or not allowed for a Kids profile are left out.
      */
+    // ---------------- load timings (Nov 29, 2026: "several minutes before playlist information is available") -------
+    /** The last One Live TV load, step by step (Settings › TV guide, and reports): where the time goes on this TV. */
+    var liveLoadTimes by mutableStateOf<String?>(null)
+    private val loadSteps = ArrayList<String>()
+    private var combinedTimes = 0
+    private fun step(what: String, startedAt: Long) {
+        val ms = android.os.SystemClock.elapsedRealtime() - startedAt
+        val t = if (ms >= 10_000) "${ms / 1000} s" else if (ms >= 1000) "%.1f s".format(ms / 1000.0) else "$ms ms"
+        synchronized(loadSteps) { loadSteps.add("$what $t") }
+        trail("load: $what $t")
+        liveLoadTimes = synchronized(loadSteps) { loadSteps.joinToString(" · ") } + " · combined $combinedTimes× since start"
+    }
+
     private suspend fun applyAcross(pls: List<Playlist>) {
         val combine = prefs.combineCopies
+        combinedTimes++
         val r = withContext(Dispatchers.Default) {
+            var t = android.os.SystemClock.elapsedRealtime()
             liveReady()
             val lists = pls.map { p -> live.channels(p.id).distinctBy { it.key } }
             val n = lists.sumOf { it.size }
-            com.avidviewer.tv.data.OneLive.build(lists, pls.map { it.name }, uhdScreen, combine) { pid, raw -> !isGroupHidden(pid, raw) } to n
+            step("read ${"%,d".format(n)} channels", t)
+            t = android.os.SystemClock.elapsedRealtime()
+            val built = com.avidviewer.tv.data.OneLive.build(lists, pls.map { it.name }, uhdScreen, combine) { pid, raw -> !isGroupHidden(pid, raw) }
+            step("combine", t)
+            built to n
         }
         val (m, n) = r
         rawChannels = emptyList(); rawCount = n
@@ -2874,14 +2893,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val pls = livePlaylists
         viewModelScope.launch {
             busy = true
+            synchronized(loadSteps) { loadSteps.clear() }
+            val t0 = android.os.SystemClock.elapsedRealtime()
             for (p in pls) skippedGroups = skippedGroups + (p.id to withContext(Dispatchers.IO) { store.loadSkippedGroups(p.id) })
             val counts = withContext(Dispatchers.IO) { liveReady(); pls.map { live.channelCount(it.id) } }
-            if (counts.any { it > 0 }) applyAcross(pls)
+            step("open", t0)
+            if (counts.any { it > 0 }) { applyAcross(pls); step("channels on screen after", t0) }
             val toLoad = pls.filterIndexed { i, _ -> refresh || download || counts[i] == 0 }
             for (p in toLoad) {
                 status = "Loading channels from ${p.name}…"
                 try {
+                    val td = android.os.SystemClock.elapsedRealtime()
                     downloadLive(p)
+                    step("download ${p.name}", td)
                     otherLive.remove(p.id)
                     if (!p.isXtream && p.vodOn) {
                         otherVod.remove(p.id)
@@ -2892,18 +2916,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             if (toLoad.isNotEmpty()) { applyAcross(pls); status = "Loaded ${"%,d".format(channels.size)} channels from ${pls.size} playlists." }
+            val tg = android.os.SystemClock.elapsedRealtime()
             val loaded = withContext(Dispatchers.IO) { pls.associate { it.id to (guideWindow(it.id, shownGuideIds(it.id)) to live.guideSavedAt(it.id)) } }
+            step("guides read", tg)
             guides = loaded.mapValues { it.value.first }
             pls.firstOrNull()?.let { guide = guides[it.id].orEmpty() }
             refreshGuideEnd()
             for (p in pls) {
                 val (g, savedAt) = loaded[p.id] ?: continue
                 val stale = System.currentTimeMillis() - savedAt > guideMs()
-                if (refresh || download || g.isEmpty()) refreshGuide(p)
+                if (refresh || download || g.isEmpty()) { val tr = android.os.SystemClock.elapsedRealtime(); refreshGuide(p); step("guide download ${p.name}", tr) }
                 else if (stale) { if (quietStartDone.isCompleted) refreshGuide(p) else viewModelScope.launch { afterQuietStart(); inTurn("guide of ${p.name}") { refreshGuide(p) } } }
             }
             ensureFavoriteData()
             busy = false
+            step("all done after", t0)
             refreshSuggestions()
             syncAllPlaylists(force = false)
         }
