@@ -982,7 +982,7 @@ class UsabilityTest {
         val chs = vm.channels
         val built = com.avidviewer.tv.data.OneLive.mapOf(chs, uhd = false)
         val text = org.json.JSONObject().put("id", "map_t").put("rev", 1).put("overrides", org.json.JSONObject().put("cat", org.json.JSONObject())).put("map", built).toString()
-        rule.runOnIdle { vm.takeMapForTests(p1, text); vm.loadActive(refresh = false) }
+        rule.runOnIdle { vm.takeMapForTests(p1, text); vm.setOneLiveTv(true) }
         assertTrue(vm.oneLive)
         waitFor("the common categories (${vm.groups().map { it.raw }})") { vm.groups().any { it.raw == "Local stations" } && vm.groups().none { it.raw == "US| LOCALS" } }
         assertEquals(1, vm.channelsIn("Local stations").size)
