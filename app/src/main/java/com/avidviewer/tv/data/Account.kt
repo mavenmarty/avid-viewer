@@ -148,9 +148,16 @@ object AccountApi {
         catch (e: Exception) { null }
     }
 
-    /** Uploads the map this TV built for [id]. */
-    fun uploadMap(token: String, id: String, map: JSONObject, appVersion: String, base: String = BASE): Boolean =
-        runCatching { call(base, "/api/tv/maps/build", JSONObject().put("id", id).put("map", map), token, appVersion).first == 200 }.getOrDefault(false)
+    /** Uploads the map this TV built for [id]; null when it was taken, else why not. */
+    fun uploadMap(token: String, id: String, map: JSONObject, appVersion: String, base: String = BASE): String? = try {
+        val (code, o) = call(base, "/api/tv/maps/build", JSONObject().put("id", id).put("map", map), token, appVersion)
+        if (code == 200) null else "avidviewer.app answered $code: ${o.optString("error")}"
+    } catch (e: Exception) { e.message ?: "couldn't send it" }
+
+    /** Tells the website why building map [id] failed here. */
+    fun mapBuildFailed(token: String, id: String, error: String, appVersion: String, base: String = BASE) {
+        runCatching { call(base, "/api/tv/maps/build", JSONObject().put("id", id).put("error", error.take(300)), token, appVersion) }
+    }
 
     fun verifyFix(token: String, id: String, answer: String, appVersion: String, base: String = BASE): Boolean =
         runCatching { call(base, "/api/tv/reports/verify", JSONObject().put("id", id).put("answer", answer).put("version", appVersion), token, appVersion).first in listOf(200, 404) }.getOrDefault(false)
