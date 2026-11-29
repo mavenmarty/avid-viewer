@@ -39,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -564,6 +565,10 @@ fun ChannelOptionsDialog(vm: AppViewModel) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Label(listOf(vm.groupName(vm.selectedGroup ?: c.group), if (pos >= 0) "${pos + 1} of ${list.size}" else "", vm.playlistName(c)).filter { it.isNotBlank() }.joinToString(" · "), size = 13.sp, color = C.Soft, lines = 2)
+                val versions = vm.versionsOfChannel(key)
+                // Nov 29, 2026 (owner): choose which version plays, like Movies and Series.
+                if (versions.size > 1) OptionRow("⇄  Versions (${versions.size})   now: " + vm.versionText(versions[vm.versionNowPlaying(key) ?: vm.preferredVersion(key)]),
+                    Modifier.testTag("channel-versions")) { vm.channelMenu = null; vm.channelVersionPicker = key }
                 OptionRow("＋  Add to List…" + if (inLists.isNotBlank()) "   (in $inLists)" else "") { vm.channelMenu = null; vm.listPickerKey = key }
                 if (isListGroup(vm.selectedGroup)) OptionRow("−  Remove from ${vm.groupName(vm.selectedGroup!!).removePrefix("★ ").removePrefix("☰ ")}") { vm.toggleInList(vm.selectedGroup!!, key); vm.channelMenu = null }
                 OptionRow("✎  Rename") { renaming = true }
@@ -574,6 +579,49 @@ fun ChannelOptionsDialog(vm: AppViewModel) {
         },
         confirmButton = { TvButton("Done", primary = true) { vm.channelMenu = null } },
     )
+}
+
+/**
+ * Menu › Versions on a channel (Nov 29, 2026): its copies from every playlist, best first. Choosing one plays it in the
+ * preview (or full screen) and keeps it as the channel's version; if it fails, the others are tried as usual.
+ */
+@Composable
+fun ChannelVersionDialog(vm: AppViewModel) {
+    val key = vm.channelVersionPicker ?: return
+    val c = vm.channel(key) ?: run { vm.channelVersionPicker = null; return }
+    val versions = vm.versionsOfChannel(key)
+    val playing = vm.versionNowPlaying(key)
+    val chosen = vm.preferredVersion(key)
+    val first = remember { FocusRequester() }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { vm.channelVersionPicker = null },
+        containerColor = C.Surface,
+        title = { Text("Versions of “${vm.channelName(c)}”", color = C.Text, fontWeight = FontWeight.Bold) },
+        text = {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(versions.size, key = { versions[it].key }) { i ->
+                    val v = versions[i]
+                    val here = i == (playing ?: chosen)
+                    Focusable(
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("channel-version-" + v.key).then(if (here) Modifier.focusRequester(first) else Modifier),
+                        color = if (here) C.Surface2 else C.Bg,
+                        onClick = { vm.chooseChannelVersion(key, i) },
+                    ) {
+                        Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Label(com.avidviewer.tv.data.ChannelMerge.versionLabel(v).takeIf { it != v.name } ?: "—", size = 13.sp, weight = FontWeight.Bold, color = C.AccentFocus, modifier = Modifier.width(56.dp))
+                            Column(Modifier.weight(1f)) {
+                                Label(v.name, size = 13.sp, color = C.Text)
+                                Label(listOf(vm.playlistName(v), vm.rawGroupOf(v)).filter { it.isNotBlank() }.joinToString(" · "), size = 11.sp, color = C.Muted)
+                            }
+                            Label(when { i == playing -> "▶ Playing"; i == chosen && chosen > 0 -> "✓ Your choice"; i == 0 -> "Best"; else -> "Choose ›" }, size = 12.sp, color = C.Accent, weight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TvButton("Close") { vm.channelVersionPicker = null } },
+    )
+    LaunchedEffect(key) { focusWhenReady(vm) { runCatching { first.requestFocus() }.isSuccess } }
 }
 
 /**
@@ -588,7 +636,11 @@ private fun DetailsPanel(vm: AppViewModel, c: com.avidviewer.tv.data.Channel?, c
     Column(modifier.clip(RoundedCornerShape(10.dp)).background(C.Surface).padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Label(listOfNotNull(number?.toString(), c?.let { vm.channelName(it) }).joinToString(" · ").ifBlank { "No channel" }, size = 13.sp, color = C.Text, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
-            if (vm.livePlaylists.size > 1) c?.let { Label(vm.playlistName(it), size = 11.sp, color = C.Muted) }
+            if (vm.livePlaylists.size > 1) c?.let {
+                val n = vm.versionsOfChannel(it.key).size
+                val shown = vm.versionsOfChannel(it.key).getOrNull(vm.versionNowPlaying(it.key) ?: vm.preferredVersion(it.key)) ?: it
+                Label(vm.playlistName(shown) + if (n > 1) " · ⇄ $n versions (Menu)" else "", size = 11.sp, color = C.Muted)
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Label(p?.title ?: "No guide information", size = 18.sp, color = C.Text, weight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
@@ -749,8 +801,8 @@ fun SortDialog(title: String, note: String, modes: List<String>, current: String
 }
 
 @Composable
-fun OptionRow(label: String, onClick: () -> Unit) {
-    Focusable(Modifier.fillMaxWidth().height(44.dp), color = C.Surface2, focusedColor = C.FocusRaised, onClick = onClick) {
+fun OptionRow(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Focusable(Modifier.fillMaxWidth().height(44.dp).then(modifier), color = C.Surface2, focusedColor = C.FocusRaised, onClick = onClick) {
         Label(label, size = 15.sp, color = C.Text, weight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 14.dp))
     }
 }

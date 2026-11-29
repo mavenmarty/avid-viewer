@@ -946,6 +946,24 @@ class UsabilityTest {
         // None left: the error shows.
         rule.runOnIdle { vm.playerFailedForTests(androidx.media3.common.PlaybackException("refused", null, androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)) }
         assertTrue(vm.playerError != null)
+        // Nov 29, 2026 (owner): a version is chosen from the channel's Menu in the guide, and kept for the channel.
+        rule.runOnIdle { vm.channelMenu = "$pid:e2" }
+        rule.onNodeWithTag("channel-versions").performClick()
+        rule.onNodeWithTag("channel-version-$pid:e3").performClick()
+        rule.waitForIdle()
+        assertEquals(2, vm.versionPlaying)
+        assertEquals("$pid:e3", vm.prefs.liveVersions["$pid:e2"])
+        assertNull(vm.channelVersionPicker)
+        rule.runOnIdle { vm.selectChannel("$pid:n1", PlayContext.GROUP); vm.selectChannel("$pid:n1", PlayContext.GROUP) }
+        rule.runOnIdle { vm.selectChannel("$pid:e2", PlayContext.GROUP); vm.selectChannel("$pid:e2", PlayContext.GROUP) }
+        waitFor("ESPN again") { vm.currentKey == "$pid:e2" }
+        assertEquals("the chosen version plays first", 2, vm.versionPlaying)
+        // It fails: the others are tried, best first.
+        rule.runOnIdle { vm.playerFailedForTests(androidx.media3.common.PlaybackException("refused", null, androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)) }
+        assertEquals(0, vm.versionPlaying)
+        // Choosing the best version again clears the choice.
+        rule.runOnIdle { vm.chooseChannelVersion("$pid:e2", 0) }
+        assertNull(vm.prefs.liveVersions["$pid:e2"])
         // Off: every copy is its own channel again.
         rule.runOnIdle { vm.setCombineCopies(false) }
         assertEquals(listOf("ESPN HD", "US| ESPN FHD", "ESPN SD", "CNN"), vm.channelsIn("Copies").map { it.name })
