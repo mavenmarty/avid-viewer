@@ -3639,12 +3639,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------- playback ----------------
     fun preview(key: String?) {
         val c = channel(key) ?: return
-        if (currentKey == key && player.playbackState != Player.STATE_IDLE && player.mediaItemCount > 0 && playerError == null) return
+        if (isCopy(key)) { if (!isPreviewing(key)) startCopy(key!!); return }
+        if (currentKey == c.key && player.playbackState != Player.STATE_IDLE && player.mediaItemCount > 0 && playerError == null) return
         start(c)
     }
 
     /** True when [key] is the channel already playing in the preview. */
-    fun isPreviewing(key: String?) = key != null && currentKey == key && vodPlaying == null && player.mediaItemCount > 0 && playerError == null
+    // Nov 29, 2026: a copy (Sports lists each copy) plays as its combined channel, with that copy's version.
+    fun isPreviewing(key: String?) = key != null && currentKey != null && vodPlaying == null &&
+        (currentKey == key || (isCopy(key) && currentKey == shownAs[key] && versionPlaying == copyIndex(key))) &&
+        player.mediaItemCount > 0 && playerError == null
+
+    /** [key] is a copy shown as another channel (One Live TV, Show each channel once). */
+    private fun isCopy(key: String?) = key != null && shownAs[key]?.let { it != key } == true
+    private fun copyIndex(key: String?): Int = shownAs[key]?.let { channelVersions[it] }?.indexOfFirst { it.key == key } ?: -1
+
+    /** Plays copy [key]: its combined channel, on that copy's version (the others are still tried if it fails). */
+    private fun startCopy(key: String) {
+        val c = channel(key) ?: return
+        val i = copyIndex(key)
+        start(c)
+        val v = channelVersions[c.key]?.getOrNull(i) ?: return
+        if (i <= 0 || versionPlaying == i) return
+        versionPlaying = i
+        versionsTried = mutableSetOf(i)
+        player.setMediaItem(liveItem(v.url))
+        player.prepare()
+        player.playWhenReady = true
+        watchVersionStart(c.key)
+    }
 
     /** First OK on a channel plays it in the preview window; OK again on the same channel goes full screen. */
     fun selectChannel(key: String?, ctx: PlayContext) {
@@ -3661,7 +3684,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (ctx == PlayContext.GROUP && !isListGroup(selectedGroup)) selectedGroup = c.group
         if (screen != Screen.PLAYER) lastScreen = screen
-        if (currentKey != key || player.mediaItemCount == 0 || playerError != null) start(c)
+        if (isCopy(key)) { if (!isPreviewing(key) || player.mediaItemCount == 0 || playerError != null) startCopy(key!!) }
+        else if (currentKey != c.key || player.mediaItemCount == 0 || playerError != null) start(c)
         screen = Screen.PLAYER
         flashOsd(contextLabel())
     }

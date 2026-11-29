@@ -964,6 +964,14 @@ class UsabilityTest {
         // Choosing the best version again clears the choice.
         rule.runOnIdle { vm.chooseChannelVersion("$pid:e2", 0) }
         assertNull(vm.prefs.liveVersions["$pid:e2"])
+        // Nov 29, 2026 (owner): Sports lists each copy; OK on a copy previews it, OK again goes full screen.
+        rule.runOnIdle { vm.selectChannel("$pid:n1", PlayContext.GROUP); vm.selectChannel("$pid:n1", PlayContext.GROUP); vm.navBack() }
+        rule.runOnIdle { vm.selectChannel("$pid:e3", PlayContext.GROUP) }
+        waitFor("the copy's channel previewing") { vm.isPreviewing("$pid:e3") }
+        assertEquals("that copy's version plays", vm.channelVersions["$pid:e2"]!!.indexOfFirst { it.key == "$pid:e3" }, vm.versionPlaying)
+        rule.runOnIdle { vm.selectChannel("$pid:e3", PlayContext.GROUP) }
+        assertEquals(Screen.PLAYER, vm.screen)
+        rule.runOnIdle { vm.navBack() }
         // Off: every copy is its own channel again.
         rule.runOnIdle { vm.setCombineCopies(false) }
         assertEquals(listOf("ESPN HD", "US| ESPN FHD", "ESPN SD", "CNN"), vm.channelsIn("Copies").map { it.name })
