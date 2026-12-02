@@ -1538,11 +1538,36 @@ class UsabilityTest {
             assertEquals("nothing plays on Continue watching", 0, rule.runOnIdle { vm.player.mediaItemCount })
             rule.runOnIdle { vm.navSelect(Screen.GUIDE) }
             waitFor("the guide's preview starts") { vm.player.mediaItemCount > 0 }
-            // Nothing to continue: Live TV, as before.
+            // Dec 2, 2026 (owner): with nothing to continue too, from the start.
             restartWith { st -> st.saveResume(emptyMap()); st.saveLive(org.json.JSONObject(), st.profileId) }
             Thread.sleep(500)
-            assertEquals(Screen.GUIDE, vm.screen)
+            assertEquals(Screen.CONTINUE, vm.screen)
+            assertEquals("nothing plays", 0, rule.runOnIdle { vm.player.mediaItemCount })
         } finally { OPEN_ON_CONTINUE_IN_TESTS = false }
+    }
+
+    /** Dec 2, 2026 (owner): Live TV, Movies and Series open on My List when it has something; no channel numbers. */
+    @Test
+    fun liveTvMoviesAndSeriesOpenOnMyListAndChannelsHaveNoNumbers() {
+        val ch = rule.runOnIdle { vm.channels.first { it.group != vm.channels.first().group } }
+        rule.runOnIdle { vm.toggleFavorite(ch.key); vm.selectedGroup = vm.channels.first().group; vm.navSelect(Screen.SETTINGS) }
+        settle()
+        rule.runOnIdle { vm.navSelect(Screen.GUIDE) }
+        settle()
+        assertEquals(FAV_GROUP, rule.runOnIdle { vm.selectedGroup })
+        val n = rule.runOnIdle { vm.numbers()[ch.key] }
+        if (n != null) assertTrue("no number on the channel's row", rule.onAllNodes(androidx.compose.ui.test.hasText("$n")).fetchSemanticsNodes().isEmpty())
+        // Movies: My List when it has a movie, All when it has none.
+        rule.runOnIdle { vm.navSelect(Screen.MOVIES) }
+        settle()
+        assertEquals("All", rule.runOnIdle { vm.vodCategory["movie"] })
+        waitFor("movies") { vm.vodItems("movie").isNotEmpty() }
+        val movie = rule.runOnIdle { vm.vodItems("movie").first() }
+        rule.runOnIdle { vm.toggleMyList(movie); vm.navSelect(Screen.GUIDE) }
+        settle()
+        rule.runOnIdle { vm.navSelect(Screen.MOVIES) }
+        settle()
+        assertEquals("My List", rule.runOnIdle { vm.vodCategory["movie"] })
     }
 
     /** 1.15.0: with 2+ profiles, the info bar over video shows the profile in use; with one, it doesn't. */

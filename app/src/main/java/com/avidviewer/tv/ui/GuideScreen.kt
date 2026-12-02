@@ -92,7 +92,6 @@ fun GuideScreen(vm: AppViewModel) {
     }
     @Suppress("UNUSED_VARIABLE") val favTick = vm.favDataTick // redraw when other playlists' favorites load
     val list = vm.channelsIn(vm.selectedGroup).distinctBy { it.key }
-    val numbers = vm.numbers()
     val half = HALF_MS
     // Nov 15: the guide fills the screen (full layout: 2 hours across the whole width; with the category list
     // showing: 2.5 hours). Minutes are as wide as the room allows, measured from the timeline row.
@@ -357,7 +356,7 @@ fun GuideScreen(vm: AppViewModel) {
                 if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp && e.nativeKeyEvent.repeatCount == 0 && list.size > 1) { aim[0] = list.lastIndex; wrapTo(list.lastIndex); true } else false
             }, onOpen = { vm.openFullScreen(vm.currentKey, PlayContext.GROUP) })
             val fc = vm.channel(focusProg?.first ?: vm.currentKey)
-            DetailsPanel(vm, fc, focusProg?.second, numbers[fc?.key], Modifier.weight(1f).fillMaxHeight())
+            DetailsPanel(vm, fc, focusProg?.second, null, Modifier.weight(1f).fillMaxHeight())
         }
         // Search lives in the category list now (🔍 Search, under ＋ New list); results replace the guide.
         if (vm.guideQuery.isNotBlank()) Label("Results for “${vm.guideQuery}”  ·  clear it with ✕ in the category list", size = 13.sp, color = C.Soft, weight = FontWeight.Bold)
@@ -422,7 +421,8 @@ fun GuideScreen(vm: AppViewModel) {
                             onMenu = { if (!isMoving) vm.channelMenu = c.key },
                             onClick = { if (isMoving) vm.movingChannel = null else vm.selectChannel(c.key, PlayContext.GROUP) },
                         ) {
-                            Label(if (isMoving) "⇅" else "${numbers[c.key] ?: ""}", size = 12.sp, color = if (isMoving) C.Accent else C.Muted, modifier = Modifier.width(30.dp).padding(start = 6.dp))
+                            // Dec 2, 2026 (owner): no channel numbers (they mean nothing once playlists are mixed); the arrow shows while moving.
+                            if (isMoving) Label("⇅", size = 12.sp, color = C.Accent, modifier = Modifier.width(30.dp).padding(start = 6.dp)) else Spacer(Modifier.width(10.dp))
                             ChannelBadge(vm.channelName(c), c.logo, 28.dp)
                             Label(
                                 vm.channelName(c) + (if (vm.isFavorite(c.key)) " ★" else "") + if (vm.failedRecently(c.key)) "  ⚠ didn't play" else "",

@@ -45,7 +45,6 @@ fun LiveScreen(vm: AppViewModel) {
         EmptyState(vm, "No channels yet", "Add your provider on the Playlists screen.")
         return
     }
-    val numbers = vm.numbers()
     val list0 = vm.channelsIn(vm.selectedGroup)
     val rowFocus = remember(list0.size, vm.selectedGroup) { List(list0.size) { FocusRequester() } }
     val listState = rememberLazyListState()
@@ -66,7 +65,7 @@ fun LiveScreen(vm: AppViewModel) {
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             itemsIndexed(list, key = { _, c -> c.key }) { i, c ->
-                ChannelRow(vm, c, numbers[c.key], selected = c.key == vm.currentKey, modifier = Modifier.focusRequester(rowFocus.getOrElse(i) { FocusRequester() }),
+                ChannelRow(vm, c, null, selected = c.key == vm.currentKey, modifier = Modifier.focusRequester(rowFocus.getOrElse(i) { FocusRequester() }),
                     onFocus = {},
                     onClick = { vm.selectChannel(c.key, PlayContext.GROUP) })
             }
@@ -124,7 +123,7 @@ private fun PreviewPane(vm: AppViewModel, modifier: Modifier) {
             }
         }
         if (c != null) {
-            Label("${vm.numbers()[c.key] ?: ""} · ${vm.channelName(c)}", size = 12.sp)
+            Label(vm.channelName(c), size = 12.sp)
             Label(now?.title ?: "No guide information", size = 18.sp, color = C.Text, weight = FontWeight.Bold, lines = 2)
             now?.let {
                 Label("${vm.fmtTime(it.start)} – ${vm.fmtTime(it.end)}" + (it.subtitle?.let { s -> " · $s" } ?: ""), size = 12.sp)
