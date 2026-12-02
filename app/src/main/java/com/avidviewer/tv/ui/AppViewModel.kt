@@ -136,6 +136,9 @@ const val LIVE_CARD = false
 /** Tests: whether a new view model opens on Continue watching at launch like on a TV. */
 @Volatile internal var OPEN_ON_CONTINUE_IN_TESTS = false
 
+/** Dec 2, 2026 (owner): the app opens on Continue watching (in tests only when [OPEN_ON_CONTINUE_IN_TESTS]). */
+internal fun opensOnContinue() = android.os.Build.FINGERPRINT != "robolectric" || OPEN_ON_CONTINUE_IN_TESTS
+
 const val FAV_GROUP = "\u2605favorites"
 /**
  * Nov 26, 2026: Continue watching (main menu) › Live TV: the last [RECENT_MAX] live channels this profile watched, on
@@ -285,7 +288,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         choosingProfile = false; splashProfile = null
         // Start like at launch, on this profile's last channel.
-        screen = Screen.GUIDE; navMode = NavMode.GROUPS; vodDetail = null
+        if (opensOnContinue()) { screen = Screen.CONTINUE; navMode = NavMode.COLLAPSED; entryFocusFor = Screen.CONTINUE; previewDeferred = true; cwFocusTick++ }
+        else { screen = Screen.GUIDE; navMode = NavMode.GROUPS }
+        vodDetail = null
         currentKey = null; selectedGroup = null; startupPreviewDone = false
         status = "Watching as ${target.name}"
         // One Live TV combines again for this profile (its hidden categories and Kids rules decide what's left out).
@@ -421,8 +426,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var guide by mutableStateOf<Map<String, List<Program>>>(emptyMap()); private set
     var history by mutableStateOf(store.loadHistory()); private set
 
-    var screen by mutableStateOf(Screen.GUIDE)
-    var navMode by mutableStateOf(NavMode.GROUPS)
+    var screen by mutableStateOf(if (opensOnContinue()) Screen.CONTINUE else Screen.GUIDE)
+    var navMode by mutableStateOf(if (opensOnContinue()) NavMode.COLLAPSED else NavMode.GROUPS)
     var expandedPlaylist by mutableStateOf<String?>(null)
     var playlistGroups by mutableStateOf<Map<String, List<GroupInfo>>>(emptyMap()); private set
     var lastScreen by mutableStateOf(Screen.GUIDE)
@@ -3043,8 +3048,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             startupPreviewDone = true
             // Nov 26, 2026 (owner): the app opens on Continue watching when it has something in it (nothing plays
             // then: the guide's preview starts when Live TV is opened).
-            val toContinue = openOnContinue && screen == Screen.GUIDE && lastKeyAt == 0L && !choosingProfile && continueHasAny()
-            if (toContinue) { screen = Screen.CONTINUE; navMode = NavMode.COLLAPSED; entryFocusFor = Screen.CONTINUE; cwFocusTick++ }
+            // Dec 2, 2026 (owner): always, from the moment it starts (not only when the playlists are in and Continue
+            // has something): the guide's preview waits while the viewer is still there.
+            val toContinue = screen == Screen.CONTINUE
+            if (toContinue) cwFocusTick++
             // At launch: the last channel watched, else the first favorite, else the first channel.
             val shownHere = shownChannel(prefs.lastChannel, list, gs)
             if (shownHere != null) {
@@ -4276,7 +4283,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         (!profile.kids && (liveState().optJSONArray("recent")?.length() ?: 0) > 0)
 
     /** The app opened on Continue watching, so the guide's start-up preview waits until Live TV is opened. */
-    private var previewDeferred = false
+    private var previewDeferred = opensOnContinue()
 
     /** A title page opened from Continue watching: Back from it returns there. */
     var detailFrom: Screen? = null
@@ -4314,8 +4321,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         detailFrom = Screen.CONTINUE
     }
 
-    /** Open on Continue watching at launch (in tests only when [OPEN_ON_CONTINUE_IN_TESTS]: they start on Live TV). */
-    internal var openOnContinue = android.os.Build.FINGERPRINT != "robolectric" || OPEN_ON_CONTINUE_IN_TESTS
 
     /** For tests: a place part-way through [key], saved now. */
     internal fun resumeForTests(key: String, ms: Long) {
@@ -5968,7 +5973,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- left navigation ----------------
     /** Set when a screen is picked in the left menu; that screen's first item takes the highlight once. */
-    var entryFocusFor by mutableStateOf<Screen?>(null)
+    var entryFocusFor by mutableStateOf<Screen?>(if (opensOnContinue()) Screen.CONTINUE else null)
     /** When the last remote button was pressed (so a late automatic highlight never overrides the viewer). */
     var lastKeyAt = 0L
     /** The last key pressed (Android key code). */
@@ -5989,7 +5994,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (s == Screen.DISCOVER) { ensureVod(); openDiscover(); navMode = NavMode.COLLAPSED; return }
-        if (s == Screen.MOVIES || s == Screen.SERIES) { closeVodDetail(returnFocus = false); ensureVod() }
+        if (s == Screen.MOVIES || s == Screen.SERIES) {
+            closeVodDetail(returnFocus = false); ensureVod()
+            // Dec 2, 2026 (owner): Movies and Series open on My List when it has titles of that kind.
+            val kind = if (s == Screen.SERIES) "series" else "movie"
+            if (prefs.myList.any { if (kind == "series") it.kind == "series" else it.kind != "series" }) vodCategory = vodCategory + (kind to "My List")
+        }
         if (s == Screen.SPORTS) openSportsScreen() else {
             when (s) {
                 Screen.SETTINGS -> { settingsSection = "playlists"; screen = s }
@@ -6000,6 +6010,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         navMode = NavMode.COLLAPSED
         if (s == Screen.LIVE || s == Screen.GUIDE) {
+            // Dec 2, 2026 (owner): Live TV opens on My List when it has channels.
+            if (favoriteChannels().isNotEmpty() && selectedGroup != FAV_GROUP) { selectedGroup = FAV_GROUP; guideFocusTick++ }
             expandedPlaylist = activePlaylist()?.id
             loadPlaylistGroups(expandedPlaylist)
         }

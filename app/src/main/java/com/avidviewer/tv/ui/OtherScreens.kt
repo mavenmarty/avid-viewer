@@ -80,7 +80,6 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun FavoritesScreen(vm: AppViewModel) {
     val favs = vm.favoriteChannels()
-    val numbers = vm.numbers()
     LaunchedEffect(vm.prefs.favorites) { vm.loadOtherFavorites() }
     val other = vm.otherFavorites
     val myList = vm.prefs.myList
@@ -95,7 +94,7 @@ fun FavoritesScreen(vm: AppViewModel) {
                 item { SectionTitle("Channels · ${vm.activePlaylist()?.name ?: ""}", Modifier.padding(start = 4.dp, top = 4.dp)) }
                 item { Label("In full screen, Up/Down and CH+/CH− move through this list.", size = 12.sp, modifier = Modifier.padding(start = 4.dp)) }
                 items(favs, key = { it.key }) { c ->
-                    ChannelRow(vm, c, numbers[c.key], selected = false, onFocus = {}, onClick = { vm.openFullScreen(c.key, PlayContext.FAVORITES) })
+                    ChannelRow(vm, c, null, selected = false, onFocus = {}, onClick = { vm.openFullScreen(c.key, PlayContext.FAVORITES) })
                 }
             }
             other.groupBy { it.first }.forEach { (pl, list) ->
