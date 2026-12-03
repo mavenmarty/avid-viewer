@@ -120,4 +120,18 @@ class ChannelKeysTest {
         }
     }
 
+    /** Dec 3, 2026: an event slot sharing a channel's stream doesn't renumber the channel (shared maps missed it). */
+    @Test
+    fun aChannelKeepsItsKeyWhateverEventsShareItsStream() {
+        val url = "http://host/live/u/p/1578947.ts"
+        val a = com.avidviewer.tv.data.ChannelKeys.Namer("p:u")
+        val withEvent = listOf(a.next(url, event = true), a.next(url))
+        val b = com.avidviewer.tv.data.ChannelKeys.Namer("p:u")
+        val without = b.next(url)
+        org.junit.Assert.assertEquals("p:us1578947", withEvent[1])
+        org.junit.Assert.assertEquals(without, withEvent[1])
+        org.junit.Assert.assertEquals("p:us1578947~e1", withEvent[0])
+        val c = com.avidviewer.tv.data.ChannelKeys.Namer("p:u")
+        org.junit.Assert.assertEquals(listOf("p:us1", "p:us1~2"), listOf(c.next("http://h/live/u/p/1.ts"), c.next("http://h/live/u/p/1.ts")))
+    }
 }

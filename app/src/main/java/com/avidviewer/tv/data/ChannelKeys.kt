@@ -23,11 +23,24 @@ object ChannelKeys {
         return "h" + d.take(6).joinToString("") { "%02x".format(it) }
     }
 
-    /** Gives each address its key; the same address twice gets ~2, ~3… */
+    /**
+     * Gives each address its key; the same address twice gets ~2, ~3…
+     *
+     * Dec 3, 2026: an event slot ("UC Davis @ North Dakota State") often plays a channel's own stream. Numbered in one
+     * row with the channels, its coming and going renumbered the channel ("ABC (WDAY)" was ~2 while the game was
+     * listed, plain without it), so shared channel maps and saved choices missed it. Event slots ([event]) are
+     * numbered on their own (~e2, ~e3…), and a channel keeps its key whatever events share its stream.
+     */
     class Namer(private val prefix: String) {
         private val seen = HashMap<String, Int>()
-        fun next(url: String): String {
+        private val seenEvents = HashMap<String, Int>()
+        fun next(url: String, event: Boolean = false): String {
             val t = token(url)
+            if (event) {
+                val n = (seenEvents[t] ?: 0) + 1
+                seenEvents[t] = n
+                return prefix + t + "~e$n"
+            }
             val n = (seen[t] ?: 0) + 1
             seen[t] = n
             return prefix + t + if (n > 1) "~$n" else ""
