@@ -48,6 +48,7 @@ import com.avidviewer.tv.ui.holdSteps
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.Before
@@ -277,6 +278,23 @@ class UsabilityTest {
     }
 
     /** FOCUS-02: closing a dialog (Done, Cancel, Save or Back) puts the highlight back on what opened it. */
+    /** Dec 3, 2026 (owner): holding OK on a channel opens its options and nothing in them is chosen by that hold. */
+    @Test
+    fun holdingOkOpensAChannelsOptionsWithoutChoosingOne() {
+        rule.runOnIdle { vm.chooseGroup(TestData.P1, "KIDS") }
+        settle()
+        rule.onAllNodes(androidx.compose.ui.test.hasText("KIDS Channel 3 with", substring = true) and androidx.compose.ui.test.hasClickAction()).onFirst().requestFocus()
+        settle()
+        hold(Key.DirectionCenter, 14)
+        waitFor("channel options") { vm.channelMenu != null }
+        Thread.sleep(400)
+        assertNotNull("still open", vm.channelMenu)
+        assertNull("no list picker opened by the hold", vm.listPickerKey)
+        // The next OK works on the option highlighted.
+        press(listOf(Key.Back))
+        waitFor("closed") { vm.channelMenu == null }
+    }
+
     @Test
     fun theHighlightComesBackToTheChannelAfterItsMenuAndRename() {
         rule.runOnIdle { vm.chooseGroup(TestData.P1, "KIDS") }

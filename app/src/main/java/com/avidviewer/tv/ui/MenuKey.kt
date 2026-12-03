@@ -29,8 +29,14 @@ object MenuKey {
     /** A Menu press arrived: this remote has the button, so the tip isn't needed. */
     fun sawMenu() { if (hasMenu) return; hasMenu = true; store?.edit()?.putBoolean("saw-menu", true)?.apply() }
 
-    /** Options were opened by holding OK. */
-    fun heldOk() { if (held >= TIPS) return; held++; store?.edit()?.putInt("held-ok", held)?.apply() }
+    /**
+     * Options were opened by holding OK. Dec 3, 2026 (owner): the rest of that press (the remote's repeats and the
+     * release) is used up, or it chose the first option of what just opened (Add to List) by itself.
+     */
+    fun heldOk() { swallowOk = true; if (held >= TIPS) return; held++; store?.edit()?.putInt("held-ok", held)?.apply() }
+
+    /** Set by [heldOk] until OK is let go (see MainActivity.dispatchKeyEvent). */
+    @Volatile var swallowOk = false
 
     /** Whether to show the "Hold OK for options" tip. */
     val showTip: Boolean get() = !hasMenu && held < TIPS

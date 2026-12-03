@@ -42,6 +42,13 @@ class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         // Nov 21, 2026: the start-up screen gives the TV a head start; remote keys wait until it closes.
         if (vm.startSplash) return true
+        // A held OK that opened options: its repeats and release go nowhere (Dec 3, 2026).
+        if (com.avidviewer.tv.ui.MenuKey.swallowOk && (event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
+                event.keyCode == android.view.KeyEvent.KEYCODE_ENTER || event.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+            if (event.action == android.view.KeyEvent.ACTION_UP) { com.avidviewer.tv.ui.MenuKey.swallowOk = false; return true }
+            if (event.repeatCount > 0) return true
+            com.avidviewer.tv.ui.MenuKey.swallowOk = false // a new press (the release was missed): it goes through
+        }
         // #22: a key that makes Compose follow a focus link to something not on screen threw "FocusRequester is not
         // initialized" and closed the app. Now it's noted for crash reports and the press is used up instead.
         val handled = try { super.dispatchKeyEvent(event) } catch (e: IllegalStateException) {
