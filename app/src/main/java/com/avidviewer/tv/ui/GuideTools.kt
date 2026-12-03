@@ -62,9 +62,10 @@ fun LazyListScope.guideSettings(vm: AppViewModel, confirm: (title: String, messa
     // Dec 3, 2026: one playlist with a shared map can use One Live TV too (its switch used to be hidden then).
     if (vm.oneLiveOffered) item {
         // Nov 28, 2026 (owner): Live TV like Movies and Series, the playlist doesn't matter.
-        SettingSwitch("One Live TV for all playlists",
-            "Your playlists' channels in one guide: categories with the same name are joined, and a channel in several playlists shows once. " +
-                "Your first playlist on avidviewer.app › Playlists (${vm.livePlaylists.first().name}) plays first; if it fails, the next one does.",
+        SettingSwitch(if (vm.livePlaylists.size > 1) "One Live TV for all playlists" else "One Live TV",
+            if (vm.livePlaylists.size > 1) "Your playlists' channels in one guide: categories with the same name are joined, and a channel in several playlists shows once. " +
+                "Your first playlist on avidviewer.app › Playlists (${vm.livePlaylists.first().name}) plays first; if it fails, the next one does."
+            else "${vm.livePlaylists.first().name} in common categories (sports by sport, locals together), each channel once with its other versions under Menu › Versions, and your account's channel map when it has one.",
             p.oneLiveTv, compact = true) { vm.setOneLiveTv(!p.oneLiveTv) }
         vm.liveLoadTimes?.let { Label("Last load: $it", size = 11.sp, color = C.Muted, modifier = Modifier.padding(top = 4.dp).testTag("live-load-times")) }
     }

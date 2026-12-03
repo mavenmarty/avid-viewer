@@ -1377,7 +1377,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * One Live TV (Nov 28, 2026, owner): with two or more live playlists, Live TV shows them as one: categories with the
      * same name joined, copies of a channel combined (the primary playlist's first), and no playlist step.
      */
-    val oneLive: Boolean get() = prefs.oneLiveTv && (livePlaylists.size > 1 || livePlaylists.any { it.id in mappedPids() })
+    // Dec 3, 2026 (owner): One Live TV with any number of live playlists, one too (most of the merging and mapping
+    // happens within one playlist).
+    val oneLive: Boolean get() = prefs.oneLiveTv && livePlaylists.isNotEmpty()
 
     // ---------------- shared channel maps (Nov 29, 2026) ----------------
     /** The shared maps the account's playlists use (from the last check-in), by this TV's playlist id. */
@@ -1386,8 +1388,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return refs.mapNotNull { r -> playlists.firstOrNull { it.remoteId == r.pl || it.id == r.pl }?.let { it.id to r } }.toMap()
     }
     private fun mappedPids(): Set<String> = mapRefs().keys
-    /** Dec 3, 2026: the One Live TV switch is offered with several live playlists, or one with a shared map. */
-    val oneLiveOffered: Boolean get() = livePlaylists.size > 1 || livePlaylists.any { it.id in mappedPids() }
+    /** Dec 3, 2026 (owner): the One Live TV switch is offered whenever there's a live playlist. */
+    val oneLiveOffered: Boolean get() = livePlaylists.isNotEmpty()
     private fun mapFile(id: String) = java.io.File(java.io.File(getApplication<android.app.Application>().filesDir, "maps").apply { mkdirs() }, id.replace(Regex("[^A-Za-z0-9_]"), "_") + ".json")
     private val loadedMaps = java.util.concurrent.ConcurrentHashMap<String, com.avidviewer.tv.data.OneLive.ChannelMap>()
     /** The saved maps for [pids] (read from the TV's storage once, then kept). */

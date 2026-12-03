@@ -888,6 +888,8 @@ class UsabilityTest {
         rule.runOnIdle { vm.navBack() }
         // Off: every copy is its own channel again.
         rule.runOnIdle { vm.setCombineCopies(false) }
+        // Dec 3, 2026: combining (or not) is worked out in the background now.
+        waitFor("every copy shown (${vm.channelsIn("Copies").map { it.name }})") { vm.channelsIn("Copies").size == 4 }
         assertEquals(listOf("ESPN HD", "US| ESPN FHD", "ESPN SD", "CNN"), vm.channelsIn("Copies").map { it.name })
         rule.runOnIdle { vm.setCombineCopies(true) }
     }
@@ -901,7 +903,7 @@ class UsabilityTest {
         val p1 = TestData.P1
         restartWith { st -> st.savePlaylists(st.loadPlaylists().filter { it.id == p1 }) }
         assertFalse(vm.oneLive)
-        assertFalse("no switch for one playlist without a map", vm.oneLiveOffered)
+        assertTrue("Dec 3, 2026 (owner): the switch for one playlist too", vm.oneLiveOffered)
         val chs = vm.channels
         val built = com.avidviewer.tv.data.OneLive.mapOf(chs, uhd = false)
         val text = org.json.JSONObject().put("id", "map_t").put("rev", 1).put("overrides", org.json.JSONObject().put("cat", org.json.JSONObject())).put("map", built).toString()
