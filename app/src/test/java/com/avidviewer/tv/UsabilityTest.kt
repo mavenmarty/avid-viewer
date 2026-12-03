@@ -862,6 +862,10 @@ class UsabilityTest {
         }
         assertEquals(listOf("US| ESPN FHD", "CNN"), vm.channelsIn("Copies").map { it.name })
         assertEquals(listOf("$pid:e2", "$pid:e1", "$pid:e3"), vm.channelVersions["$pid:e2"]!!.map { it.key })
+        // Dec 3, 2026 (owner): a rename of a copy that isn't the one shown still names the channel.
+        rule.runOnIdle { vm.updatePrefs { it.copy(channelNames = it.channelNames + ("$pid:e1" to "My ESPN")) } }
+        assertEquals("My ESPN", rule.runOnIdle { vm.channelName(vm.channel("$pid:e2")!!) })
+        rule.runOnIdle { vm.updatePrefs { it.copy(channelNames = it.channelNames - "$pid:e1") } }
         assertTrue("a favorite on a copy is the channel's", vm.isFavorite("$pid:e2"))
         assertEquals(1, vm.channelsIn(FAV_GROUP).count { it.key == "$pid:e2" })
         assertEquals("$pid:e2", vm.channel("$pid:e3")?.key)
