@@ -44,16 +44,23 @@ object ChannelMerge {
         repeat(3) { s = s.replace(PREFIX, "") }
         s = s.replace(BRACKETED_QUALITY, " ").replace(QUALITY, " ")
         s = s.lowercase().replace('&', '+')
-        s = s.replace(Regex("[^\\p{L}\\p{N}+\\[\\]()]+"), " ").replace(Regex("\\s+"), " ").trim()
+        s = s.replace(NOT_WORD, " ").replace(SPACES, " ").trim()
         // Brackets left empty by a removed tag ("ESPN ()").
-        s = s.replace(Regex("[\\[(]\\s*[\\])]"), "").trim()
+        s = s.replace(EMPTY_BRACKETS, "").trim()
         return s
     }
+
+    // Dec 3, 2026 (crash AVR-ea0d75ae): built once. Building them for every channel froze the screen for 10 s or more.
+    private val NOT_WORD = Regex("[^\\p{L}\\p{N}+\\[\\]()]+")
+    private val SPACES = Regex("\\s+")
+    private val EMPTY_BRACKETS = Regex("[\\[(]\\s*[\\])]")
+    private val TAGS = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+    private fun tag(t: String) = TAGS.getOrPut(t) { Regex("(?<![a-z0-9])" + Regex.escape(t) + "(?![a-z0-9])") }
 
     /** How good a copy is for this TV: FHD 3, HD 2, untagged 1, SD 0; 4K first on a 4K TV, else last. */
     fun quality(name: String, uhd: Boolean): Int {
         val n = name.lowercase()
-        fun has(vararg t: String) = t.any { Regex("(?<![a-z0-9])" + Regex.escape(it) + "(?![a-z0-9])").containsMatchIn(n) }
+        fun has(vararg t: String) = t.any { n.contains(it) && tag(it).containsMatchIn(n) }
         return when {
             has("4k", "uhd", "2160p", "2160", "8k") -> if (uhd) 4 else -1
             has("fhd", "1080p", "1080i", "1080") -> 3

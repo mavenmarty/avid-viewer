@@ -22,24 +22,12 @@ on:
 
 permissions:
   contents: write
-  actions: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Retrace beta 9 (temporary)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run download 46894309181 -R ${{ github.repository }} -n mapping-1.32.0 -D /tmp/m9
-          M=$(ls /tmp/m9/*mapping.txt)
-          for c in Z3.K a4.L5 a4.h9 a4.a6 u.j j r; do grep -E "^[^ ].* -> $c:$" "$M" | head -2; done
-          awk -v want="Z3.K" '/^[^ ]/{on = ($0 ~ " -> " want ":$")} on' "$M" | grep -E " b\(|-> b$| b$" | head -20
-          awk -v want="a4.L5" '/^[^ ]/{on = ($0 ~ " -> " want ":$")} on' "$M" | grep -E " -> q0$" | head -10
-          awk -v want="a4.h9" '/^[^ ]/{on = ($0 ~ " -> " want ":$")} on' "$M" | grep -E " -> b$" | head -10
-          exit 1
 
       - name: Restore signing key
         id: key
