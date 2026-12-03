@@ -6048,8 +6048,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (s == Screen.LIVE || s == Screen.GUIDE) {
             // Dec 2, 2026 (owner): Live TV opens on My List when it has channels.
             // Dec 3, 2026 (owner): with My List highlighted in the category list, not the playlist level above it.
+            // (Only the category list asks for the highlight: the guide asking too made the two take it from each other.)
             if (favoriteChannels().isNotEmpty()) {
-                if (selectedGroup != FAV_GROUP) { selectedGroup = FAV_GROUP; guideFocusTick++ }
+                selectedGroup = FAV_GROUP
                 navMode = NavMode.GROUPS; inGroupNav = true; navFocusKey = FAV_GROUP
             }
             expandedPlaylist = activePlaylist()?.id

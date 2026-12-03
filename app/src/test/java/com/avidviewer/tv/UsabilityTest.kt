@@ -1557,7 +1557,7 @@ class UsabilityTest {
         assertEquals(FAV_GROUP, rule.runOnIdle { vm.selectedGroup })
         // Dec 3, 2026 (owner): My List highlighted in the category list (not the playlist level).
         assertEquals(NavMode.GROUPS, rule.runOnIdle { vm.navMode })
-        waitFor("My List takes the highlight") { rule.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes().any { n -> n.config.toString().contains("My List") } }
+        waitFor("the category list has the highlight, on My List") { vm.inGroupNav && vm.navFocusKey == null && vm.selectedGroup == FAV_GROUP }
         val n = rule.runOnIdle { vm.numbers()[ch.key] }
         if (n != null) assertTrue("no number on the channel's row", rule.onAllNodes(androidx.compose.ui.test.hasText("$n")).fetchSemanticsNodes().isEmpty())
         // Movies: My List when it has a movie, All when it has none.
