@@ -3030,7 +3030,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         raw.startsWith(LIST_PREFIX) -> "☰ " + (userList(raw)?.name ?: "List")
         else -> prefs.groupNames[raw] ?: raw
     }
-    fun channelName(c: Channel) = prefs.channelNames[c.key] ?: c.name
+    /**
+     * A channel's name: your rename, else the provider's. Dec 3, 2026 (owner): a rename belongs to the copy that was
+     * renamed; when copies are combined (One Live TV, Combine copies) another copy may be the one shown, so a rename
+     * of any of its versions counts (it looked as if renames had been cleared).
+     */
+    fun channelName(c: Channel): String = prefs.channelNames[c.key]
+        ?: (channelVersions[shownAs[c.key] ?: c.key])?.firstNotNullOfOrNull { prefs.channelNames[it.key] }
+        ?: c.name
 
     fun groups(includeHidden: Boolean = false): List<GroupInfo> =
         (if (includeHidden) groupsAllMemo else groupsMemo).get(channels, prefs, activePlaylist()?.id) { computeGroups(includeHidden) }
