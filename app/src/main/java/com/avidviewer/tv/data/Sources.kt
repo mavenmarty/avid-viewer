@@ -254,7 +254,7 @@ object M3u {
                             n++
                             onLive(
                                 Channel(
-                                    key = liveKeys.next(url),
+                                    key = liveKeys.next(url, ChannelMerge.isEvent(pnd.first, pnd.third.orEmpty())),
                                     name = pnd.first,
                                     group = pnd.third?.ifBlank { null } ?: "Uncategorized",
                                     logo = pnd.second["tvg-logo"]?.ifBlank { null },
