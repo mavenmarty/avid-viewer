@@ -1386,6 +1386,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return refs.mapNotNull { r -> playlists.firstOrNull { it.remoteId == r.pl || it.id == r.pl }?.let { it.id to r } }.toMap()
     }
     private fun mappedPids(): Set<String> = mapRefs().keys
+    /** Dec 3, 2026: the One Live TV switch is offered with several live playlists, or one with a shared map. */
+    val oneLiveOffered: Boolean get() = livePlaylists.size > 1 || livePlaylists.any { it.id in mappedPids() }
     private fun mapFile(id: String) = java.io.File(java.io.File(getApplication<android.app.Application>().filesDir, "maps").apply { mkdirs() }, id.replace(Regex("[^A-Za-z0-9_]"), "_") + ".json")
     private val loadedMaps = java.util.concurrent.ConcurrentHashMap<String, com.avidviewer.tv.data.OneLive.ChannelMap>()
     /** The saved maps for [pids] (read from the TV's storage once, then kept). */

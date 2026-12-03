@@ -901,11 +901,13 @@ class UsabilityTest {
         val p1 = TestData.P1
         restartWith { st -> st.savePlaylists(st.loadPlaylists().filter { it.id == p1 }) }
         assertFalse(vm.oneLive)
+        assertFalse("no switch for one playlist without a map", vm.oneLiveOffered)
         val chs = vm.channels
         val built = com.avidviewer.tv.data.OneLive.mapOf(chs, uhd = false)
         val text = org.json.JSONObject().put("id", "map_t").put("rev", 1).put("overrides", org.json.JSONObject().put("cat", org.json.JSONObject())).put("map", built).toString()
         rule.runOnIdle { vm.takeMapForTests(p1, text); vm.setOneLiveTv(true) }
         assertTrue(vm.oneLive)
+        assertTrue("Dec 3, 2026: one playlist with a shared map offers the switch", vm.oneLiveOffered)
         waitFor("the common categories (${vm.groups().map { it.raw }})") { vm.groups().any { it.raw == "Local stations" } && vm.groups().none { it.raw == "US| LOCALS" } }
         assertEquals(1, vm.channelsIn("Local stations").size)
         assertTrue(vm.liveLoadTimes.orEmpty(), vm.liveLoadTimes.orEmpty().contains("combine"))
