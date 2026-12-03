@@ -524,6 +524,15 @@ class UsabilityTest {
 
     // ---------------------------------------------------------------- linking
 
+    private fun linkForTest(site: FakeAvidSite, token: String = "TVTOKEN_abcdefghijklmnopqrstuvwxyz") {
+        rule.runOnIdle {
+            vm.accountApi = site.base
+            vm.account.save(com.avidviewer.tv.data.AccountApi.Linked(token, "viewer@example.com", "Living room", "d1"))
+            vm.checkAccount()
+        }
+        waitFor("linked") { vm.accountEmail == "viewer@example.com" }
+    }
+
     /** Linking from the welcome screen says what's next (add playlists on the website) and offers no backups. */
     @Test
     fun linkingFromTheWelcomeScreenPointsToTheWebsiteAndOffersNoBackups() {
