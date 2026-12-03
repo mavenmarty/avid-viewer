@@ -464,7 +464,9 @@ fun PlaylistsScreen(vm: AppViewModel) {
                 ) {
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Label(p.name, size = 15.sp, color = if (p.enabled) C.Text else C.Muted, weight = FontWeight.SemiBold)
-                        Label(playlistState(p, false), size = 12.sp, color = if (p.enabled) C.Accent else C.Muted)
+                        // Dec 2, 2026 (owner): the card's yellow line is the last update (the content types are under Details).
+                        val line = if (p.enabled && p.liveOn) updatedText(vm.loadInfo(p.id), short = true).first else playlistState(p, false)
+                        Label(line, size = 12.sp, color = if (p.enabled) C.Accent else C.Muted, modifier = Modifier.testTag("pl-updated-" + p.id))
                     }
                     if (on) Glyph("›", C.Accent, 20.sp, Modifier.padding(end = 10.dp))
                 }
@@ -480,9 +482,6 @@ fun PlaylistsScreen(vm: AppViewModel) {
                         Label(selP.name, size = 17.sp, color = C.Text, weight = FontWeight.Bold, lines = 2)
                         Label(if (selP.isXtream) "Xtream Codes" else "M3U link", size = 12.sp)
                         vm.expiries[selP.id]?.let { at -> Label(expiryText(at), size = 12.sp, color = if (at - System.currentTimeMillis() < 30 * 86_400_000L) C.Accent else C.Soft, modifier = Modifier.testTag("pl-expiry")) }
-                        val li = vm.loadInfo(selP.id)
-                        val (lt, warn) = updatedText(li)
-                        Label(lt, size = 12.sp, color = if (warn) C.Accent else C.Soft, lines = 2, modifier = Modifier.testTag("pl-updated"))
                     }
                 }
                 item { TvButton("✎  Edit", modifier = Modifier.fillMaxWidth(), selected = editing) { editing = true; sources = false } }
@@ -582,6 +581,7 @@ private fun PlaylistDetails(p: com.avidviewer.tv.data.Playlist, active: Boolean,
         }
         DetailLine("TV guide", p.epgUrl.ifBlank { if (p.isXtream) "From your login" else "From the playlist, if it lists one" })
         DetailLine("Status", playlistState(p, active).ifBlank { "On" })
+        DetailLine("Loads", listOfNotNull(if (p.liveOn) "Live TV" else null, if (p.vodOn) "Movies & series" else null).joinToString(" · ").ifEmpty { "Nothing" })
         if (expiresAt != null) DetailLine("Subscription", expiryText(expiresAt))
         DetailLine("Last update", updatedText(loadInfo).first)
         Label("Choose Edit to change these details.", size = 12.sp, modifier = Modifier.padding(top = 6.dp))
@@ -1723,7 +1723,7 @@ private fun LinkToAddPane(vm: AppViewModel) {
 
 /** "Subscription ends December 3, 2026" / "Subscription ended …", from the provider (Nov 21, 2026). */
 /** Dec 2, 2026 (owner): when a playlist's channels were last updated on this device (and whether that's a problem). */
-fun updatedText(li: AppViewModel.LoadInfo?): Pair<String, Boolean> {
+fun updatedText(li: AppViewModel.LoadInfo?, short: Boolean = false): Pair<String, Boolean> {
     fun whenText(t: Long): String {
         val z = java.time.ZoneId.systemDefault()
         val d = java.time.Instant.ofEpochMilli(t).atZone(z)
@@ -1731,8 +1731,10 @@ fun updatedText(li: AppViewModel.LoadInfo?): Pair<String, Boolean> {
         val day = when (d.toLocalDate()) { today -> "today"; today.minusDays(1) -> "yesterday"; else -> d.format(java.time.format.DateTimeFormatter.ofPattern("MMM d")) }
         return day + " " + d.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))
     }
-    if (li == null || (li.at == null && li.startedAt == null)) return "Not updated on this device yet" to true
-    if (li.running) return "Updating now… (started ${whenText(li.startedAt!!)})" to false
+    if (li == null || (li.at == null && li.startedAt == null)) return (if (short) "Not updated yet" else "Not updated on this device yet") to true
+    if (li.running) return (if (short) "Updating now…" else "Updating now… (started ${whenText(li.startedAt!!)})") to false
+    if (short && li.startedAt != null && (li.at == null || li.startedAt > li.at)) return "Last update didn't finish" to true
+    if (short) return (li.at?.let { if (li.ok) "Updated ${whenText(it)}" else "Update failed ${whenText(it)}" } ?: "Not updated yet") to (!li.ok)
     val last = li.at?.let { if (li.ok) "Updated ${whenText(it)} · ${"%,d".format(li.channels)} channels" else "Update failed ${whenText(it)}" }
     if (li.startedAt != null && (li.at == null || li.startedAt > li.at)) return ("Last update didn't finish (started ${whenText(li.startedAt)})" + (last?.let { ". Before that: $it" } ?: "")) to true
     return (last ?: "Not updated on this device yet") to (!li.ok)

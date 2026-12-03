@@ -26,4 +26,11 @@ class PlaylistUpdatedTest {
         assertTrue(updatedText(AppViewModel.LoadInfo(null, false, 0, now - 1000, running = true)).first.startsWith("Updating now"))
         assertTrue(updatedText(AppViewModel.LoadInfo(now, false, 0, now - 1000, running = false)).first.startsWith("Update failed"))
     }
+
+    @Test
+    fun theCardShowsAShortLine() {
+        assertTrue(updatedText(AppViewModel.LoadInfo(now, true, 5, now - 1000, running = false), short = true).first.startsWith("Updated today"))
+        assertEquals("Last update didn't finish", updatedText(AppViewModel.LoadInfo(now - 99_000, true, 5, now, running = false), short = true).first)
+        assertEquals("Not updated yet", updatedText(null, short = true).first)
+    }
 }
