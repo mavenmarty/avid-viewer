@@ -2795,6 +2795,22 @@ class UsabilityTest {
         waitFor("the page shows the French copy") { vm.vodDetail?.key == "$p1:dupfr" && vm.versionPicker == null }
     }
 
+    /** Dec 3, 2026 (owner): a remote without Menu (Google TV) holds OK in full screen for Picture & sound; a short OK still shows the info. */
+    @Test
+    fun holdingOkInFullScreenOpensPictureAndSound() {
+        val key = "${TestData.P1}:c1-3"
+        rule.runOnIdle { vm.openFullScreen(key, PlayContext.GROUP) }
+        waitFor("full screen") { vm.screen == Screen.PLAYER && vm.currentKey == key }
+        press(listOf(Key.DirectionCenter))
+        Thread.sleep(300)
+        assertFalse("a short OK doesn't open the panel", vm.avPanel)
+        hold(Key.DirectionCenter, 12)
+        waitFor("the panel opens on Screen format (focus: ${focused()})") { vm.avPanel && focused().contains("Screen format") }
+        assertEquals("still the same channel", key, vm.currentKey)
+        press(listOf(Key.Back))
+        waitFor("panel closed, still full screen") { !vm.avPanel && vm.screen == Screen.PLAYER }
+    }
+
     /** Nov 12: Menu in full screen opens Picture & sound (screen format, audio, captions, Add to List). */
     @Test
     fun menuInFullScreenOpensPictureAndSound() {

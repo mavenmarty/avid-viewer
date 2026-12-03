@@ -46,7 +46,7 @@ import kotlinx.coroutines.delay
  *  Up / Channel Up     -> previous channel in the current group (or Favorites), wrapping to the bottom
  *  Down / Channel Down -> next channel, wrapping to the top
  *  OK                  -> show the info bar
- *  Menu                -> Picture & sound (screen format, audio track, captions; Add to List)
+ *  Menu or hold OK     -> Picture & sound (screen format, audio track, captions; Add to List)
  *  Back                -> return to the screen you came from
  */
 @Composable
@@ -54,6 +54,9 @@ fun PlayerScreen(vm: AppViewModel) {
     val focus = remember { FocusRequester() }
     var showInfo by remember { mutableStateOf(true) }
     var infoTick by remember { mutableIntStateOf(0) }
+    // Dec 3, 2026 (owner): remotes without a Menu button (Google TV) hold OK for Picture & sound. OK then acts when
+    // it's let go, so a hold doesn't also pause or show the info bar.
+    val okHeld = remember { booleanArrayOf(false, false) } // [down, opened by holding]
     // Nov 22, 2026 (owner): once an episode counts as watched (95 %, or it ended), ▶ Next episode is offered; OK starts it.
     var nextUp by remember { mutableStateOf<com.avidviewer.tv.data.Episode?>(null) }
     LaunchedEffect(vm.vodPlaying?.key) {
@@ -86,6 +89,28 @@ fun PlayerScreen(vm: AppViewModel) {
                 true
             }
             .onKeyEvent {
+                val ok = it.key == Key.DirectionCenter || it.key == Key.Enter || it.key == Key.NumPadEnter
+                if (ok && !vm.avPanel) {
+                    if (it.type == KeyEventType.KeyDown) {
+                        val n = it.nativeKeyEvent
+                        if (n.repeatCount == 0) { okHeld[0] = true; okHeld[1] = false }
+                        else if (okHeld[0] && !okHeld[1] && (n.isLongPress || n.repeatCount >= 8)) {
+                            okHeld[1] = true; MenuKey.heldOk(); vm.avPanel = true; infoTick++
+                        }
+                        return@onKeyEvent true
+                    }
+                    if (it.type == KeyEventType.KeyUp) {
+                        val short = okHeld[0] && !okHeld[1]
+                        okHeld[0] = false; okHeld[1] = false
+                        if (!short) return@onKeyEvent true
+                        // A short press: what OK always did.
+                        if (vm.vodPlaying != null) {
+                            if (nextUp != null) vm.playNextEpisode() else if (vm.player.isPlaying) vm.player.pause() else vm.player.play()
+                        }
+                        infoTick++
+                        return@onKeyEvent true
+                    }
+                }
                 if (it.type != KeyEventType.KeyDown) return@onKeyEvent false
                 // The panel's own rows take the keys; nothing here may change channel underneath it.
                 if (vm.avPanel) return@onKeyEvent it.key == Key.Menu && run { vm.avPanel = false; true }
@@ -174,7 +199,7 @@ private fun VodBar(vm: AppViewModel, modifier: Modifier) {
             Spacer(Modifier.width(10.dp))
             Label(if (dur > 0) t(dur) else "--:--", size = 12.sp)
         }
-        Label((if (vm.paused) "Paused · " else if (!vm.playing) "Loading… · " else "") + "OK: play/pause · ◀ back 10s · ▶ forward 30s · Back: exit", size = 12.sp)
+        Label((if (vm.paused) "Paused · " else if (!vm.playing) "Loading… · " else "") + "OK: play/pause · ◀ back 10s · ▶ forward 30s · ${MenuKey.short}: picture & sound · Back: exit", size = 12.sp)
     }
 }
 
