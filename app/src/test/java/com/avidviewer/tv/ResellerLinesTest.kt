@@ -59,7 +59,7 @@ class ResellerLinesTest {
         TestData.seed(app)
         val store = Store(app)
         store.savePlaylists(playlists.toList())
-        store.savePrefs(com.avidviewer.tv.data.Prefs(activePlaylist = playlists.first().id, autoUpdateCheck = false))
+        store.savePrefs(com.avidviewer.tv.data.Prefs(activePlaylist = playlists.first().id, autoUpdateCheck = false, oneLiveTv = false))
     }
 
     /** An Xtream provider: News (7), Adult (8), Sports (9). Records each request's query. */
