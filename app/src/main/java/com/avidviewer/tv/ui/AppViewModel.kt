@@ -6047,7 +6047,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         navMode = NavMode.COLLAPSED
         if (s == Screen.LIVE || s == Screen.GUIDE) {
             // Dec 2, 2026 (owner): Live TV opens on My List when it has channels.
-            if (favoriteChannels().isNotEmpty() && selectedGroup != FAV_GROUP) { selectedGroup = FAV_GROUP; guideFocusTick++ }
+            // Dec 3, 2026 (owner): with My List highlighted in the category list, not the playlist level above it.
+            if (favoriteChannels().isNotEmpty()) {
+                if (selectedGroup != FAV_GROUP) { selectedGroup = FAV_GROUP; guideFocusTick++ }
+                navMode = NavMode.GROUPS; inGroupNav = true; navFocusKey = FAV_GROUP
+            }
             expandedPlaylist = activePlaylist()?.id
             loadPlaylistGroups(expandedPlaylist)
         }
