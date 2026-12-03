@@ -49,7 +49,7 @@ The first time you open Avid Viewer, and every time it starts while there are no
 
 - **A device is linked to an account before it gets playlists.** The welcome screen shows the steps to link it; playlists are added on the website, not with the remote.
 - **Link to your account** (right side): the device shows its own 8-character code and a QR code. Scan the QR code with your phone: it opens first-time setup at **avidviewer.app/start**, and the device is linked as soon as you've signed in or made an account (see [Set up with your phone](#set-up-with-your-phone)). Or go to avidviewer.app/link, type the code and choose **Add this device**. A new code replaces one that runs out (10 minutes).
-- **Linked:** the screen says **This device is linked** and shows your email. Next, add your playlist on your phone (setup asks for it next); it arrives within a minute while Avid Viewer is open. To copy another device's settings, use **Restore from your account** later in Settings › Updates & about (see [Backup & restore](#backup--restore)).
+- **Linked:** the screen says **This device is linked** and shows your email. Next, add your playlist on your phone (setup asks for it next); it arrives within a minute while Avid Viewer is open.
 
 Once a playlist has been added, the app opens on the TV Guide instead.
 
@@ -88,7 +88,7 @@ While Avid Viewer is open, a device picks up changes within a minute: a playlist
 
 **Getting around the website:** **Sign up / Sign in** is the yellow button at the top right of every page; once you're signed in it shows your name and opens your account. The top row (the site's sections and that button) stays at the top of the screen as you scroll, so you can jump to another section from anywhere.
 
-**The website's tabs:** Playlists · Profiles · Devices (profiles on each device, rename, remove, Add a device) · Backups (each device's backup, Show PIN, how to restore) · Reports (crash reports, playback logs and problems sent from your devices, and what's happening to each; see [Reports](#reports)) · Account (troubleshooting, passkeys, locked logins, signed-in browsers, privacy, delete account).
+**The website's tabs:** Playlists · Profiles · Devices (profiles on each device, rename, remove, Add a device) · Reports (crash reports, playback logs and problems sent from your devices, and what's happening to each; see [Reports](#reports)) · Account (troubleshooting, passkeys, locked logins, signed-in browsers, privacy, delete account).
 
 **Up to 4 devices per account.** The Devices page shows how many are linked (for example **3 of 4 devices linked**). With 4, **Add a device** is greyed out; remove one you no longer use first (devices not seen for a week are marked **Away**). If you enter a new device's code on a full account, **avidviewer.app/link** lists your devices with **Remove** next to each: remove one, then choose **Add this device**. The device's code keeps working while you choose, and the device itself says **That account already has 4 devices, the most it can have**.
 
@@ -527,7 +527,7 @@ What stays private:
 - **PIN**: type the 4 digits with the remote's number keys or the on-screen pad. A profile's own PIN or any parent's PIN opens it. After 5 wrong PINs in a row the app says "Too many tries. Wait a minute."
 - **Forgot a PIN?** Change it at avidviewer.app/profiles (or, on a device that isn't linked, from a parent's profile); the old PIN isn't needed.
 
-Profiles are included in backups (see [Backup & restore](#backup--restore)).
+Profiles are kept in your account, so a newly linked device gets them.
 
 ### TV guide
 
@@ -634,49 +634,26 @@ Everything here stays on the device; nothing is uploaded or backed up to the clo
 - **Playback log**: a summary ("Playback log: 3 freezes (longest 12 s), 1 error today") and the latest problems, each with its likely cause. Channels and titles appear as short codes ("Live channel 4F2A", "Title 9C01"), never by name. **Send playback log** sends it to avidviewer.app; **Clear log** asks first. **Send it automatically** (on by default) sends it at most once a day, and only when there were freezes or errors since the last send.
 - **Report a bug**: scan the **QR code** with your phone's camera. It opens **Report a problem** on avidviewer.app for this device, with no sign-in needed: say what happened and the steps that lead to it, and send. The device's details (app version, model, Android and Fire OS versions, and the last crash's error) are sent with it and listed here too; no playlists, logins or provider addresses. On a linked device, follow it afterwards at avidviewer.app › Reports. If avidviewer.app can't be reached, the block says so and tries again by itself every 30 seconds.
 - **User guide and Control4 driver**: two QR codes to scan with a phone. **User guide** opens this guide on avidviewer.app (always the latest version); **Control4 mini driver** downloads `um_avid_viewer.c4z` (see [Control4](#12-control4)).
-- **Moving through this section:** opening it (OK on Updates & about) highlights **Report a bug** first; **Down** moves to the QR codes, then to Backup & restore and App updates. Blocks without buttons (Report a bug and the QR codes) take the highlight themselves, with a ring around the whole block, so the page scrolls each one fully into view.
+- **Moving through this section:** opening it (OK on Updates & about) highlights **Report a bug** first; **Down** moves to the QR codes, then to App updates. Blocks without buttons (Report a bug and the QR codes) take the highlight themselves, with a ring around the whole block, so the page scrolls each one fully into view.
 - **Credits**: TMDB, JustWatch, Open-Meteo and ESPN.
 
 ### Account
 
-A device is linked to an Avid Viewer account at avidviewer.app, which is also where its backups are kept (see below).
+A device is linked to an Avid Viewer account at avidviewer.app, which keeps your playlists, profiles and lists for every device.
 
 - **Making an account:** at **avidviewer.app/signin**, enter your email for a one-time sign-in link, or use a passkey you've added. There are no passwords. Your account page (**avidviewer.app/account**) lists your devices, their backups, passkeys and signed-in browsers, your watch-history choice, and **Delete account**.
 - **Linking is required.** A device that isn't linked shows **Link this device to keep watching** over the whole app, with its code and QR code, and nothing plays until it's linked. There's no Not now: **Back** or **Exit Avid Viewer** closes the app. It closes by itself once the device is linked. A device removed from its account, or signed out, shows it again; a linked device that's offline keeps working.
 - **Up to 4 devices** per account. If the account is full, the link screen says so; remove a device at avidviewer.app/devices, then choose **Add this device** again (the code keeps working). See [Set up with your phone](#set-up-with-your-phone).
 - **Link this device** (Settings › Account, or the code on the welcome screen): the device shows an 8-character code and a QR code. Scan the QR code with your phone (the code is filled in for you), or open **avidviewer.app/link** (**Add a device** on your Account page) and type the code. Sign in if asked, check the device it found, give it a name, and choose **Add this device**. The device notices within a few seconds and shows **Linked to** your email. The code works for 10 minutes; **Cancel** stops waiting.
-- **Linked:** Settings › Account shows the account and this device's name. **Sign out of this device** (asks first) unlinks it and forgets its backup PIN; playlists and settings on the device stay, but the device asks to be linked again before it can be used.
+- **Linked:** Settings › Account shows the account and this device's name. **Sign out of this device** (asks first) unlinks it; playlists and settings on the device stay, but the device asks to be linked again before it can be used.
 - **Your devices** on avidviewer.app/account shows each linked device's name, model, app version and when it last checked in, with **Rename** and **Remove**. A removed device unlinks itself the next time it checks in (a minute after the app starts, then every 10 minutes while it's open); its backup stays in your account for 30 days.
 - **Troubleshooting** (avidviewer.app/account): for each device and playlist, how its last channel download went ("6,201 channels · 2 h ago", or **Login not accepted**, **Subscription expired**, **Couldn't reach the server**, **No channels came back**) and when the subscription ends, if the provider says. **Reload channels now** has every device download its channels again; for some subscriptions, **Check my subscription** asks the devices to check it again. Devices do this at their next check-in, within about 10 minutes while they're on.
 - **Profiles on this device** (Settings › Account): the account's profiles on this device and their playlists, with **Check for changes now**.
-- **What's shared:** linking sends the device's name, model and Avid Viewer version, and a public key, so the website can send it playlists only it can open; also its profiles (names, Kids, Parent, PINs as salted hashes) the first time, the category and channel names of your account's playlists, and while something plays, which playlist and profile (for Watching now). For Troubleshooting, each playlist's name, how many channels its last download brought (or what went wrong) and its subscription end date, never channel names, addresses or logins. Your settings go to your account only in a backup, locked with your backup PIN. Where each profile stopped (movies, episodes and the last live channel) is sent locked with a key only your TVs and your passkey have; the website and its admins can't read it. Watching now shows only the playlist, device and profile, never the channel or title.
+- **What's shared:** linking sends the device's name, model and Avid Viewer version, and a public key, so the website can send it playlists only it can open; also its profiles (names, Kids, Parent, PINs as salted hashes) the first time, the category and channel names of your account's playlists, and while something plays, which playlist and profile (for Watching now). For Troubleshooting, each playlist's name, how many channels its last download brought (or what went wrong) and its subscription end date, never channel names, addresses or logins. Where each profile stopped (movies, episodes and the last live channel) is sent locked with a key only your TVs and your passkey have; the website and its admins can't read it. Watching now shows only the playlist, device and profile, never the channel or title.
 
-#### Backup & restore
+#### Moving to a new device
 
-Backups are kept in your **avidviewer.app account**, so only a device linked to your account can back up or restore. On a device that isn't linked, this section shows **Link this device** (see [Account](#account)).
-
-A backup holds your playlists (with their logins), ★ Favorites and your lists, renamed and re-ordered channels and categories, hidden items, Sports leagues and options, location, the TMDB key, all other settings, watch history and resume points, and every profile with its own favorites, lists, hidden items and history (profile PINs are stored only as one-way hashes). After a restore the app opens on the owner's profile. Channels, guides and movie catalogs aren't included; they download again after a restore.
-
-**One backup per device.** Each linked device keeps one backup in your account, its most recent; every new backup replaces the last one.
-
-**Back up**
-
-1. Choose **Back up now**. The first time, choose a **backup PIN** (4 or more digits, entered twice), then **Back up**. Because the backup holds your provider logins, it's locked with this PIN before it leaves the device.
-2. The device remembers the PIN, so later backups don't ask again. **Change PIN** sets a new one (and backs up with it).
-3. **Back up every day** (on by default) backs up once a day, only when something changed. Turn it off to back up only when you choose Back up now.
-4. **Last backup** shows when this device last backed up.
-
-**Restore, or copy another device's setup**
-
-1. Choose **Restore from your account**. It lists every backup in your account, newest first: **This device**, your other devices, and removed devices.
-2. Choose one. The confirmation shows which device it's from, when it was made and which playlists it holds. Restoring replaces the playlists and settings on this device and can't be undone.
-3. Enter that backup's PIN. A wrong PIN is refused and nothing changes. After a restore, channels and guides start downloading again, and this device backs up with the same PIN from then on (if it didn't have one).
-
-**Setting up a new device:** link it from its welcome screen (scan the QR code, or type the code at **avidviewer.app/link**, **Add a device** on your Account page). Its playlists, profiles, favorites and lists come from your account. To copy another device's own settings too (picture & sound, guide sources, display), choose **Restore from your account** here and pick that device's backup.
-
-**Forgot the PIN?** Sign in at **avidviewer.app/account**, find the backup under **Backups** and choose **Show PIN**. For your security it's shown only after a sign-in in the last hour, or a passkey sign-in.
-
-**On the website:** **Backups** on your Account page lists each device's backup with its date, size and number of playlists; **Delete** removes one. A device removed from your account keeps its backup for **30 days** (so a replacement can restore it), then it's deleted. Deleting your account deletes all backups.
+There are no backups to make or restore: your account keeps your playlists, profiles, each profile's lists, My List and what it can see, and watch history. Link the new device from its welcome screen (scan the QR code, or type the code at **avidviewer.app/link**, **Add a device**), and it gets them. Settings that belong to one device, such as its picture and sound options, start fresh. Backups were retired in 1.32.
 
 ## 10. Privacy
 
@@ -684,7 +661,6 @@ A backup holds your playlists (with their logins), ★ Favorites and your lists,
 
 - All your data stays on the device. Android cloud backup and device-to-device transfer are turned off.
 - Provider passwords and the TMDB key are encrypted with the Android Keystore.
-- Backups are encrypted on the device with your backup PIN before they're sent to your account, because they contain provider logins. The website keeps the PIN separately, encrypted, so you can look it up on your Account page.
 - Profile PINs are stored only as salted one-way hashes, never as the digits.
 - The **playback log** (freezes and errors) never records what you watch: each channel or title is a short code made from a random number kept on your TV, which can't be turned back into a name. It is sent to avidviewer.app at most once a day when there were problems, or when you choose Send playback log. Turn off **Send it automatically** in Settings › Updates & about to send it only by hand. Addresses, logins and IP addresses are removed first.
 - Crash details leave the TV only when you choose **Report issue**. They go to avidviewer.app, with web addresses, server and host names, IP addresses, user names, passwords and tokens removed first. Nothing is emailed. Reports from a linked device show on its account's Reports page; only you and the Avid Viewer team can see them.
@@ -755,17 +731,9 @@ The next time it starts, the app says **Avid Viewer closed unexpectedly**:
 
 You only need a browser for this once: after the passkey is made, you sign in with it and don't need email links.
 
-### Backup questions
-
-**Backup & restore only says Link this device.** Backups live in your avidviewer.app account. Link the device in Settings › Account, then back up.
-
-**I forgot my backup PIN.** Sign in at avidviewer.app/account and choose **Show PIN** next to the backup. If it asks you to sign in again, that's because the PIN is shown only after a recent sign-in.
-
-**An `.avbak` backup file or a network-share backup.** These can't be restored any more. Once the device is linked to your account, it makes a new backup in your account the next day (or choose Back up now).
-
 ### Reliability
 
-Every build runs automated usability tests before it's released: the real app screens on a TV-sized screen, driven by simulated remote presses. They cover every screen and Settings section, re-ordering, List Editor bulk actions, search, hold-to-scroll, backups (including a real network share) and a 600-press random-key crash hunt. A failing test stops the release.
+Every build runs automated usability tests before it's released: the real app screens on a TV-sized screen, driven by simulated remote presses. They cover every screen and Settings section, re-ordering, List Editor bulk actions, search, hold-to-scroll and a 600-press random-key crash hunt. A failing test stops the release.
 
 ## 12. Control4
 
@@ -828,7 +796,7 @@ Optional services that work alongside Avid Viewer. None of them is required; eac
 
 **Good to know**
 
-- **Several TVs:** the same key works on all your TVs. Enter it on each one, or restore a backup, which includes it. Keep it to your household: it's linked to your TMDB account, and a misused key can be turned off, which stops Discover on every TV that uses it.
+- **Several TVs:** the same key works on all your TVs. Enter it on each one. Keep it to your household: it's linked to your TMDB account, and a misused key can be turned off, which stops Discover on every TV that uses it.
 - **How much it's used:** Avid Viewer contacts TMDB only while Discover is open: roughly 100–150 requests when you go through all four tabs, and a tab refreshes after 6 hours. TMDB limits requests per home connection (about 50 a second), not per key, with no daily cap.
 - **My streaming services** (Settings › Discover) tells Discover which services you subscribe to, so "New" and "where to watch" favour them.
 
@@ -1455,7 +1423,7 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 
 **Release notes**
 
-- **Backups in your account.** Backups now go to your avidviewer.app account instead of a file or a network share, so only a device linked to your account can back up or restore. Each device keeps one backup there, its most recent. See [Backup & restore](#backup--restore).
+- **Backups in your account.** Backups now go to your avidviewer.app account instead of a file or a network share, so only a device linked to your account can back up or restore. Each device keeps one backup there, its most recent. (Backups were retired in 1.32: see [Moving to a new device](#moving-to-a-new-device).)
 - **Back up every day, or now.** Choose a backup PIN at the first **Back up now**; the device remembers it and backs up once a day when something changed. Forgot the PIN? **Show PIN** on your Account page.
 - **Copy another device's setup.** **Restore from your account** lists every device's backup. On a new device, **Sign in to your account** on the welcome screen links it and offers those backups.
 - **Account is first in Settings.** It sits just above Playlists; Settings still opens on Playlists.

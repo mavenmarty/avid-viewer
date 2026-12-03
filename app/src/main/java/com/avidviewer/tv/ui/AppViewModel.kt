@@ -4998,7 +4998,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val key = currentKey ?: return
         if (player.mediaItemCount == 0 || !player.playWhenReady || playerError != null) return
         if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) return
-        if (pendingRestore != null) return
         if (nowUptime - maxOf(lastKeyAt, idleFrom) < idleFullScreenMs) return
         trail("menus idle: full screen")
         openFullScreen(key, if (screen == Screen.SPORTS) PlayContext.SPORTS else PlayContext.GROUP)
