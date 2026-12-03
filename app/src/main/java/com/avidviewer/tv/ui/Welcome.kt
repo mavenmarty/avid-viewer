@@ -34,7 +34,7 @@ import com.avidviewer.tv.R
 /**
  * The first screen of a new install: shown at start while there are no playlists. Avid Viewer comes with no channels,
  * and a device must be linked to an account before it gets playlists (licensing), so it shows this device's link code
- * and, once linked, where to add playlists. Restoring a backup is in Settings › Updates & about.
+ * and, once linked, where to add playlists.
  */
 @Composable
 fun WelcomeScreen(vm: AppViewModel) {
@@ -124,7 +124,7 @@ fun LinkReminderDialog(vm: AppViewModel) {
         title = { androidx.compose.material3.Text("Link this device to your account", color = C.Text, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Label("Avid Viewer devices are tied to an account. Your playlists keep working; once linked, you manage them, profiles and backups at avidviewer.app.", size = 14.sp, color = C.Soft, lines = Int.MAX_VALUE)
+                Label("Avid Viewer devices are tied to an account. Your playlists keep working; once linked, you manage them and profiles at avidviewer.app.", size = 14.sp, color = C.Soft, lines = Int.MAX_VALUE)
                 val code = vm.linkCode
                 if (code != null) LinkCodePanel(vm, code)
                 else Label(vm.accountStatus ?: "Getting a code…", size = 14.sp, color = C.Soft, lines = Int.MAX_VALUE)
@@ -177,7 +177,7 @@ fun LinkRequiredScreen(vm: AppViewModel) {
             Row(Modifier.padding(horizontal = 72.dp), horizontalArrangement = Arrangement.spacedBy(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     Label("Link this device to keep watching", size = 40.sp, color = C.Text, weight = FontWeight.Bold, lines = 3)
-                    Label("Avid Viewer now works with an avidviewer.app account. Link this device once: your playlists, favorites and settings on it stay as they are, and you manage them, profiles and backups at avidviewer.app.", size = 18.sp, color = C.Soft, lines = Int.MAX_VALUE)
+                    Label("Avid Viewer now works with an avidviewer.app account. Link this device once: your playlists, favorites and settings on it stay as they are, and you manage them and profiles at avidviewer.app.", size = 18.sp, color = C.Soft, lines = Int.MAX_VALUE)
                     Label("1. On your phone or computer, scan the QR code, or go to avidviewer.app/link.", size = 18.sp, color = C.Text, lines = 3)
                     Label("2. Sign in (or make a free account) and approve this device.", size = 18.sp, color = C.Text, lines = 3)
                     Label("This screen closes by itself once it's linked.", size = 15.sp, color = C.Muted, lines = 2)

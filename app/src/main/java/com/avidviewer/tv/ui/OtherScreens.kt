@@ -901,7 +901,6 @@ fun SettingsScreen(vm: AppViewModel) {
                             }
                             item { BugReportBlock(vm) }
                             item { GuideAndDriverBlock() }
-                            item { BackupBlock(vm) }
                             item {
                                 SettingBlock("App updates", "Installed: version ${vm.installed.second}" + (vm.update?.let { " · version ${it.versionName} available" } ?: "")) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1056,7 +1055,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.accountSettings(vm: A
     val code = vm.linkCode
     when {
         email != null -> item {
-            SettingBlock("Linked to $email", "This device is \"${vm.accountTvName}\" on your account. Rename or remove it at avidviewer.app/account. Backups of this device go to your account (Settings › Updates & about › Backup & restore).") {
+            SettingBlock("Linked to $email", "This device is \"${vm.accountTvName}\" on your account. Rename or remove it at avidviewer.app/account.") {
                 TvButton("Sign out of this device", modifier = Modifier.testTag("account-signout")) {
                     ask(Confirm("Sign out of this device?", "It will no longer be linked to $email. Playlists, favorites and settings on this device stay as they are.", "Sign out") { vm.signOutOfAccount() })
                 }
@@ -1064,7 +1063,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.accountSettings(vm: A
         }
         code != null -> item { LinkCodePanel(vm, code) }
         else -> item {
-            SettingBlock("Link this device to your account", "Sign in at avidviewer.app to manage your playlists, profiles and devices in one place. Linking lets this device get playlists and profiles from your account, back up to it and restore another device's backup. Linking itself shares only this device's name, model and app version.") {
+            SettingBlock("Link this device to your account", "Sign in at avidviewer.app to manage your playlists, profiles and devices in one place. Linking lets this device get playlists and profiles from your account. Linking itself shares only this device's name, model and app version.") {
                 TvButton("Link this device", primary = true, modifier = Modifier.testTag("account-link")) { vm.startLinking() }
             }
         }
@@ -1591,121 +1590,6 @@ private fun EditorRow(title: String, sub: String?, hidden: Boolean, selected: Bo
         }
         Label(if (hidden) "Hidden" else "Shown", size = 12.sp, color = if (hidden) C.Muted else C.Accent, weight = FontWeight.Bold, modifier = Modifier.padding(end = 10.dp))
     }
-}
-
-/** Settings › Updates & about › Backup & restore: backups live in the avidviewer.app account (1.12.0). */
-@Composable
-private fun BackupBlock(vm: AppViewModel) {
-    var choosingPin by remember { mutableStateOf(false) }
-    if (vm.accountEmail == null) {
-        SettingBlock(
-            "Backup & restore",
-            "Backups are kept in your avidviewer.app account, so a reinstalled app or a new device can get everything back. Link this device to your account to back up or restore.",
-        ) {
-            TvButton("Link this device", primary = true, modifier = Modifier.testTag("backup-link")) { vm.settingsSection = "account"; vm.startLinking() }
-        }
-        if (vm.pendingRestore != null) RestorePinDialog(vm)
-        return
-    }
-    val fmt = remember { java.text.SimpleDateFormat("MMM d, yyyy h:mm a", java.util.Locale.getDefault()) }
-    SettingBlock(
-        "Backup & restore",
-        "Backs up your playlists (with their logins), favorites, lists, names, order, hidden items, profiles, Sports categories, location and settings to your account, ${vm.accountEmail}. " +
-            "Each device keeps one backup there, its most recent, locked with a backup PIN. Restore it on this device, or copy it to a new one. Channels, guides and movies download again on their own.",
-    ) {
-        Label(
-            if (vm.lastBackupAt > 0) "Last backup: " + fmt.format(vm.lastBackupAt) else "This device hasn't backed up yet.",
-            size = 13.sp, color = C.Text, modifier = Modifier.testTag("backup-last"),
-        )
-        if (vm.backupFailedAt > vm.lastBackupAt) Label(
-            "The last backup didn't go through (" + fmt.format(vm.backupFailedAt) + "): " + (vm.backupFailure ?: "unknown reason") + ".",
-            size = 13.sp, color = C.Accent, lines = 3, modifier = Modifier.testTag("backup-failed"),
-        )
-        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TvButton(if (vm.backupBusy) "Working…" else "Back up now", primary = true, busy = vm.backupBusy, modifier = Modifier.testTag("backup-now")) {
-                if (!vm.backupBusy) { if (vm.backupPinSet) vm.backUp() else choosingPin = true }
-            }
-            TvButton("Restore from your account", modifier = Modifier.testTag("backup-restore")) { if (!vm.backupBusy) vm.loadCloudBackups() }
-            if (vm.backupPinSet) TvButton("Change PIN", modifier = Modifier.testTag("backup-pin")) { choosingPin = true }
-        }
-        if (vm.backupPinSet) SettingSwitch(
-            "Back up every day", "Once a day, only when something changed. Turn off to back up only when you choose Back up now.",
-            vm.autoBackup, compact = true,
-        ) { vm.changeAutoBackup(!vm.autoBackup) }
-        vm.backupStatus?.let { Label(it, size = 12.sp, color = C.Soft, lines = Int.MAX_VALUE, modifier = Modifier.testTag("backup-status")) }
-        vm.cloudBackups?.takeIf { it.isNotEmpty() }?.let { list ->
-            Label("Backups in your account — choose one to restore on this device:", size = 12.sp, lines = Int.MAX_VALUE)
-            list.take(10).forEach { b ->
-                val who = when { b.thisTv -> "This device"; b.removed -> "${b.name} (removed)"; else -> b.name }
-                val pls = b.playlists?.let { n -> "  ·  $n playlist" + if (n == 1) "" else "s" } ?: ""
-                TvButton("$who  ·  ${fmt.format(b.createdAt)}$pls", modifier = Modifier.testTag("cloud-backup")) { vm.chooseCloudBackup(b) }
-            }
-            TvButton("Close") { vm.closeCloudBackups() }
-        }
-    }
-    if (choosingPin) BackupPinDialog(vm) { choosingPin = false }
-    if (vm.pendingRestore != null) RestorePinDialog(vm)
-}
-
-/** Choose (or change) the backup PIN, entered twice; then backs up. */
-@Composable
-private fun BackupPinDialog(vm: AppViewModel, close: () -> Unit) {
-    var pin by remember { mutableStateOf("") }
-    var again by remember { mutableStateOf("") }
-    var problem by remember { mutableStateOf<String?>(null) }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = close,
-        containerColor = C.Surface,
-        title = { Text(if (vm.backupPinSet) "Choose a new backup PIN" else "Choose a backup PIN", color = C.Text, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Label("The backup holds your provider logins, so it's locked with this PIN. You'll enter it to restore. " +
-                    "This device remembers it for the daily backups, and if you forget it, sign in at avidviewer.app/account and choose Show PIN.", size = 13.sp, color = C.Soft, lines = Int.MAX_VALUE)
-                TvField("PIN (4 or more digits)", pin, password = true, modifier = Modifier.fillMaxWidth()) { pin = it.filter { c -> c.isDigit() }.take(12) }
-                TvField("Enter the PIN again", again, password = true, modifier = Modifier.fillMaxWidth()) { again = it.filter { c -> c.isDigit() }.take(12) }
-                problem?.let { Label(it, size = 12.sp, color = C.AccentFocus, lines = Int.MAX_VALUE) }
-            }
-        },
-        confirmButton = {
-            TvButton("Back up", primary = true, modifier = Modifier.testTag("backup-pin-save")) {
-                problem = when {
-                    pin.length < 4 -> "Use at least 4 digits."
-                    pin != again -> "The two PINs don't match."
-                    else -> null
-                }
-                if (problem == null) { vm.backUp(newPin = pin); close() }
-            }
-        },
-        dismissButton = { TvButton("Cancel") { close() } },
-    )
-}
-
-/** Enter the backup's PIN and confirm replacing what's on this device. */
-@Composable
-internal fun RestorePinDialog(vm: AppViewModel) {
-    var pin by remember { mutableStateOf("") }
-    var wrong by remember { mutableStateOf<String?>(null) }
-    val cancel = remember { FocusRequester() }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = { vm.cancelRestore() },
-        containerColor = C.Surface,
-        title = { Text("Restore this backup?", color = C.Text, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Label(vm.pendingRestoreInfo, size = 13.sp, color = C.Text, lines = Int.MAX_VALUE)
-                Label("Restoring replaces the playlists and settings on this device with the ones in the backup. This can't be undone.", size = 13.sp, color = C.Soft, lines = Int.MAX_VALUE)
-                TvField("Backup PIN", pin, password = true, modifier = Modifier.fillMaxWidth().testTag("restore-pin")) { pin = it.filter { c -> c.isDigit() }.take(12) }
-                Label("Forgot it? Sign in at avidviewer.app/account and choose Show PIN next to the backup.", size = 12.sp, color = C.Muted, lines = Int.MAX_VALUE)
-                wrong?.let { Label(it, size = 12.sp, color = C.AccentFocus, lines = Int.MAX_VALUE) }
-            }
-        },
-        confirmButton = {
-            TvButton(if (vm.backupBusy) "Restoring…" else "Restore", primary = true, busy = vm.backupBusy) {
-                if (!vm.backupBusy) vm.restore(pin) { ok -> if (!ok) wrong = vm.backupStatus ?: "That PIN doesn't open this backup." }
-            }
-        },
-        dismissButton = { TvButton("Cancel", modifier = Modifier.focusRequester(cancel)) { vm.cancelRestore() } },
-    )
 }
 
 /**

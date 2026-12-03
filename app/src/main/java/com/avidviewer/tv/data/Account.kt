@@ -54,12 +54,6 @@ object AccountApi {
     data class MapRef(val pl: String, val id: String, val rev: Long, val build: Boolean)
     /** A problem this device's person reported ([text], their words), fixed in [fixedIn]: "Is it fixed?" */
     data class FixCheck(val id: String, val text: String, val fixedIn: String)
-    /** One TV's backup in the account (each TV keeps only its most recent). */
-    data class CloudBackup(
-        val deviceId: String, val name: String, val model: String, val appVersion: String, val createdAt: Long,
-        val size: Int, val playlists: Int?, val removed: Boolean, val thisTv: Boolean,
-    )
-
     /** This TV's name (the one in Fire TV / Android settings when there is one), model and app version. */
     fun info(context: Context, appVersion: String): Info {
         val named = runCatching { android.provider.Settings.Global.getString(context.contentResolver, "device_name") }.getOrNull()
@@ -207,32 +201,6 @@ object AccountApi {
         if (code != 200) failed(code, o)
     }
 
-    /** Sends this TV's backup, replacing the one it sent before, with its PIN (kept so the Account page can show it). */
-    fun uploadBackup(token: String, data: String, pin: String, base: String = BASE) {
-        val (code, o) = call(base, "/api/tv/backup", JSONObject().put("data", data).put("pin", pin), token)
-        if (code != 200) failed(code, o)
-    }
-
-    /** The account's backups, newest first. */
-    fun listBackups(token: String, base: String = BASE): List<CloudBackup> {
-        val (code, o) = call(base, "/api/tv/backups", null, token)
-        if (code != 200) failed(code, o)
-        val a = o.optJSONArray("backups") ?: return emptyList()
-        return List(a.length()) {
-            val b = a.getJSONObject(it)
-            CloudBackup(b.optString("deviceId"), b.optString("name", "Device"), b.optString("model"), b.optString("appVersion"),
-                b.optLong("createdAt"), b.optInt("size"), if (b.isNull("playlists")) null else b.optInt("playlists"),
-                b.optBoolean("removed"), b.optBoolean("thisTv"))
-        }
-    }
-
-    /** One backup's file text (still locked with its PIN). */
-    fun downloadBackup(token: String, deviceId: String, base: String = BASE): String {
-        val (code, o) = call(base, "/api/tv/backup?device=" + java.net.URLEncoder.encode(deviceId, "UTF-8"), null, token)
-        if (code != 200) failed(code, o)
-        return o.optString("data").ifBlank { throw Problem("That backup came back empty.") }
-    }
-
     // ---- playlists from avidviewer.app/playlists (1.14.0) ----
     /** A playlist the account wants added, changed or removed here. [payload] is sealed for this device (or null). */
     data class InboxItem(val playlistId: String, val action: String, val version: Int, val name: String, val type: String,
@@ -357,31 +325,8 @@ class AccountStore(context: Context) {
 
     val deviceId: String get() = prefs.getString("deviceId", "").orEmpty()
 
-    /** The backup PIN for cloud backups, set once on this TV (encrypted like the token). */
-    var backupPin: String?
-        get() = prefs.getString("backupPin", null)?.let { stored ->
-            if (TESTS && stored.startsWith("test:")) stored.removePrefix("test:") else runCatching { Crypto.decrypt(stored) }.getOrNull()
-        }?.takeIf { it.isNotBlank() }
-        set(v) {
-            if (v == null) { prefs.edit().remove("backupPin").remove("backupPrint").apply(); return }
-            val enc = runCatching { Crypto.encrypt(v) }.getOrElse { if (TESTS) "test:$v" else throw it }
-            // A new PIN means the next backup must be sent again, locked with it.
-            prefs.edit().putString("backupPin", enc).remove("backupPrint").apply()
-        }
-    /** Fingerprint of what was last sent, so an unchanged TV isn't backed up again. */
-    var backupPrint: String
-        get() = prefs.getString("backupPrint", "").orEmpty()
-        set(v) { prefs.edit().putString("backupPrint", v).apply() }
-    var lastBackupAt: Long
-        get() = prefs.getLong("lastBackupAt", 0L)
-        set(v) { prefs.edit().putLong("lastBackupAt", v).apply() }
-    /** Dec 3, 2026 (#54): the last backup that failed (manual or daily) and why, until one succeeds. */
-    var backupFailedAt: Long
-        get() = prefs.getLong("backupFailedAt", 0L)
-        set(v) { prefs.edit().putLong("backupFailedAt", v).apply() }
-    var backupFailure: String?
-        get() = prefs.getString("backupFailure", null)
-        set(v) { prefs.edit().putString("backupFailure", v).apply() }
+    /** Dec 3, 2026 (#54): backups are retired; forgets the PIN and backup times earlier versions kept. */
+    fun forgetBackups() { if (prefs.contains("backupPin") || prefs.contains("lastBackupAt") || prefs.contains("autoBackup")) prefs.edit().remove("backupPin").remove("backupPrint").remove("lastBackupAt").remove("autoBackup").apply() }
     /** 1.16.1: when "Link this device" was last put off with Not now (devices with playlists that aren't linked). */
     var linkReminderAt: Long
         get() = prefs.getLong("linkReminderAt", 0L)
@@ -390,10 +335,6 @@ class AccountStore(context: Context) {
     var hidesRepaired: Boolean
         get() = prefs.getBoolean("hidesRepaired", false)
         set(v) { prefs.edit().putBoolean("hidesRepaired", v).apply() }
-    /** The automatic daily backup (on once a PIN is set; can be turned off). */
-    var autoBackup: Boolean
-        get() = prefs.getBoolean("autoBackup", true)
-        set(v) { prefs.edit().putBoolean("autoBackup", v).apply() }
 
     /** This device's key for playlists from avidviewer.app (made once; the private half encrypted like the token). */
     fun deviceKey(): DeviceKey.Pair? = runCatching {

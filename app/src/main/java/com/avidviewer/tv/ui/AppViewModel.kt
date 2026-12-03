@@ -684,7 +684,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Settings › Account › Sign out of this TV: forgets the link here and tells the account (best effort). */
     fun signOutOfAccount() {
         val token = account.token
-        account.clear(); backupPinSet = false; lastBackupAt = 0L; cloudBackups = null; accountEmail = null; accountTvName = ""; linkCode = null; noteBeta(null)
+        account.clear(); accountEmail = null; accountTvName = ""; linkCode = null; noteBeta(null)
         accountStatus = "This device is no longer linked to an account. Its playlists and settings stay."
         if (token != null) viewModelScope.launch(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.signOut(token, accountApi) }
     }
@@ -697,7 +697,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val me = runCatching { withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.me(token, accountInfo().appVersion, accountApi) } }
             me.onSuccess { m ->
                 if (m == null) {
-                    account.clear(); backupPinSet = false; lastBackupAt = 0L; cloudBackups = null; accountEmail = null; accountTvName = ""; noteBeta(null)
+                    account.clear(); accountEmail = null; accountTvName = ""; noteBeta(null)
                     accountStatus = "This device was removed from your account on avidviewer.app. Link it again any time."
                 } else {
                     account.update(m); accountEmail = m.email; accountTvName = m.name; noteBeta(m)
@@ -905,7 +905,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * The welcome screen: shown at start while the app has no playlists. It links the device to an account; playlists
-     * are then added at avidviewer.app. Restoring a backup is in Settings › Updates & about, not here.
+     * are then added at avidviewer.app.
      */
     var showWelcome by mutableStateOf(false)
 
@@ -913,180 +913,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var watchStart = 0L
     private var watchKey: String? = null
 
-    // ---------------- backup & restore: in the avidviewer.app account (1.12.0) ----------------
-    // Only a linked TV backs up or restores. Each TV keeps one backup in the account, its most recent; the PIN is
-    // chosen at the first backup, remembered here (encrypted) for the daily ones, and shown on the Account page.
-    var backupStatus by mutableStateOf<String?>(null); private set
-    var backupBusy by mutableStateOf(false); private set
-    var backupPinSet by mutableStateOf(account.backupPin != null); private set
-    var lastBackupAt by mutableStateOf(account.lastBackupAt); private set
-    /** Dec 3, 2026 (#54): the last failed backup and why (shown under Last backup until one succeeds). */
-    var backupFailedAt by mutableStateOf(account.backupFailedAt); private set
-    var backupFailure by mutableStateOf(account.backupFailure); private set
-    var autoBackup by mutableStateOf(account.autoBackup); private set
-    /** The account's backups, after Restore from your account. */
-    var cloudBackups by mutableStateOf<List<com.avidviewer.tv.data.AccountApi.CloudBackup>?>(null); private set
-    /** A backup chosen for restoring, waiting for its PIN. */
-    var pendingRestore by mutableStateOf<String?>(null); private set
-    var pendingRestoreInfo by mutableStateOf(""); private set
-    private var lastBackupCheck = 0L
-
-    private fun backupContents() = com.avidviewer.tv.data.Backup.Contents(
-        playlists,
-        // The owner's settings and history, whichever profile is in use; the others go in profileFiles.
-        if (profile.isOwner) prefs else store.loadPrefs(Profile.OWNER),
-        tmdbKey(),
-        if (profile.isOwner) history else store.loadHistory(Profile.OWNER),
-        if (profile.isOwner) resume else store.loadResume(Profile.OWNER),
-        System.currentTimeMillis(), installed.second, "", backupRefs(),
-        profiles = profiles.copy(active = Profile.OWNER).toJson(),
-        profileFiles = store.exportProfileFiles(),
-    )
-
-    /**
-     * Back up now (or the daily automatic backup, [auto]). [newPin] sets or changes the PIN first; without a PIN
-     * the screen asks for one. The automatic backup skips sending when nothing changed since the last one.
-     */
-    fun backUp(newPin: String? = null, auto: Boolean = false) {
-        val token = account.token ?: run { if (!auto) backupStatus = "Link this device to your account first (Settings › Account)."; return }
-        if (newPin != null) {
-            if (newPin.length < 4 || newPin.any { !it.isDigit() }) { backupStatus = "Choose a PIN of at least 4 digits."; return }
-            account.backupPin = newPin; backupPinSet = true
-        }
-        val pin = account.backupPin ?: return
-        if (backupBusy) return
-        viewModelScope.launch {
-            if (!auto) { backupBusy = true; backupStatus = "Backing up to your account…" }
-            val result = runCatching {
-                withContext(Dispatchers.Default) {
-                    val c = backupContents()
-                    val print = com.avidviewer.tv.data.Backup.fingerprint(c)
-                    if (auto && print == account.backupPrint) null
-                    else Pair(com.avidviewer.tv.data.Backup.write(c, pin), print)
-                }?.also { (text, _) -> withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.uploadBackup(token, text, pin, accountApi) } }
-            }
-            backupBusy = false
-            result.onSuccess { sent ->
-                if (sent != null) {
-                    account.backupPrint = sent.second
-                    val now = System.currentTimeMillis()
-                    account.lastBackupAt = now; lastBackupAt = now
-                    account.backupFailedAt = 0L; backupFailedAt = 0L; account.backupFailure = null; backupFailure = null
-                    trail(if (auto) "auto backup sent" else "backup sent")
-                }
-                if (!auto) backupStatus = "Backed up to your account. If you forget the PIN, it's on avidviewer.app/account."
-            }.onFailure {
-                // Dec 3, 2026 (#54): a failure is kept and shown (the daily backup used to fail without a word).
-                val why = it.message?.takeIf { m -> m.isNotBlank() } ?: "the website didn't answer"
-                val now = System.currentTimeMillis()
-                account.backupFailedAt = now; backupFailedAt = now; account.backupFailure = why; backupFailure = why
-                if (!auto) backupStatus = "Couldn't back up: $why"
-                trail((if (auto) "auto backup failed: " else "backup failed: ") + why.take(80))
-            }
-        }
-    }
-
-    fun changeAutoBackup(on: Boolean) { account.autoBackup = on; autoBackup = on }
-
-    /** From the ticker: once a day, and two minutes after start, back up if something changed. */
-    internal fun autoBackupIfDue(now: Long) {
-        if (!account.linked || !autoBackup || account.backupPin == null || backupBusy) return
-        if (now - startedAt < 2 * 60_000L) return
-        if (lastBackupCheck != 0L && now - lastBackupCheck < 24 * 60 * 60 * 1000L) return
-        if (lastBackupCheck == 0L && now - account.lastBackupAt < 24 * 60 * 60 * 1000L) { lastBackupCheck = account.lastBackupAt; return }
-        lastBackupCheck = now
-        backUp(auto = true)
-    }
-
-    /** Restore from your account: lists every TV's backup, so a new TV can copy another's setup. */
-    fun loadCloudBackups() {
-        val token = account.token ?: run { backupStatus = "Link this device to your account first (Settings › Account)."; return }
-        viewModelScope.launch {
-            backupBusy = true; backupStatus = "Looking for backups in your account…"
-            runCatching { withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.listBackups(token, accountApi) } }
-                .onSuccess { cloudBackups = it; backupStatus = if (it.isEmpty()) "There are no backups in your account yet. Choose Back up now on a linked device to make one." else null }
-                .onFailure { backupStatus = it.message }
-            backupBusy = false
-        }
-    }
-
-    fun closeCloudBackups() { cloudBackups = null }
-
-    fun chooseCloudBackup(b: com.avidviewer.tv.data.AccountApi.CloudBackup) {
-        val token = account.token ?: return
-        viewModelScope.launch {
-            backupBusy = true
-            runCatching { withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.downloadBackup(token, b.deviceId, accountApi) } }
-                .onSuccess { offerRestore(it, from = if (b.thisTv) "This device" else b.name) }
-                .onFailure { backupStatus = it.message }
-            backupBusy = false
-        }
-    }
-
-    internal fun offerRestore(text: String, from: String? = null) {
-        runCatching { com.avidviewer.tv.data.Backup.peek(text) }.onSuccess { (created, ver, names) ->
-            pendingRestore = text
-            pendingRestoreInfo = (if (from != null) "$from · made " else "Made ") + SimpleDateFormat("MMM d, yyyy h:mm a", Locale.getDefault()).format(created) +
-                (if (ver.isNotBlank()) " with version $ver" else "") +
-                " · " + (if (names.isEmpty()) "no playlists" else names.joinToString(", "))
-        }.onFailure { backupStatus = it.message ?: "That file isn't an Avid Viewer backup." }
-    }
-
-    fun cancelRestore() { pendingRestore = null }
-
-    /** Replaces playlists and settings with the backup's, then downloads channels and guides again. */
-    fun restore(pin: String, done: (Boolean) -> Unit) {
-        val text = pendingRestore ?: return
-        viewModelScope.launch {
-            backupBusy = true
-            val c = try {
-                withContext(Dispatchers.Default) { com.avidviewer.tv.data.Backup.read(text, pin) }
-            } catch (e: Exception) {
-                backupBusy = false; backupStatus = e.message; done(false); return@launch
-            }
-            // A restore comes back as the owner; the backup's profiles replace these (older backups have none).
-            if (!profile.isOwner) {
-                player.stop(); store.profileId = Profile.OWNER
-                profiles = profiles.copy(active = Profile.OWNER).also { store.saveProfiles(it) }
-                prefs = store.loadPrefs(); watched = LinkedHashSet(store.loadWatched())
-            }
-            c.profiles?.let { j ->
-                val set = ProfileSet.fromJson(j).copy(active = Profile.OWNER)
-                withContext(Dispatchers.IO) { store.saveProfiles(set); c.profileFiles?.let { store.importProfileFiles(it) } }
-                profiles = set
-            }
-            withContext(Dispatchers.IO) {
-                store.savePlaylists(c.playlists)
-                store.saveHistory(c.history)
-                store.saveResume(c.resume)
-            }
-            playlists = c.playlists
-            history = c.history
-            resume = c.resume
-            updatePrefs {
-                c.prefs.copy(
-                    tmdbKeyEnc = if (c.tmdbKey.isBlank()) "" else Crypto.encrypt(c.tmdbKey),
-                    smbPassEnc = "", // network-share backups ended in 1.12.0
-                )
-            }
-            otherLive.clear(); otherVod.clear(); playlistGroups = emptyMap()
-            vod = emptyList(); vodLoadedFor = null
-            withContext(Dispatchers.IO) { catalog.retainOnly(c.playlists.map { it.id }); live.retainOnly(c.playlists.map { it.id }) }
-            vodVersion++
-            // Point favorites, lists etc. at the right channels even if the provider's list has changed since the backup.
-            placeRestoredRefs(c.refs)
-            applyProfileVodLimits()
-            pendingRestore = null; cloudBackups = null
-            // A TV restored this way backs up with the same PIN from now on (if it didn't have one).
-            if (account.linked && account.backupPin == null) { account.backupPin = pin; backupPinSet = true }
-            backupBusy = false
-            backupStatus = "Restored ${c.playlists.size} playlist(s) and your settings. Channels and guides are downloading again now."
-            done(true)
-            reloadAfterActiveChange()
-            if (prefs.postalCode.isNotBlank()) refreshWeather()
-            syncAllPlaylists(force = false)
-        }
-    }
+    // Dec 3, 2026 (owner, #54): backups are retired. The account keeps playlists, profiles, lists and history, so a
+    // new or reset device gets them by linking. What earlier versions saved for backups here is forgotten once.
+    init { account.forgetBackups() }
 
     /** Details of the last crash, if the app closed unexpectedly (shown once at start and in Settings › About). */
     // Closed while on screen last time with nothing caught (the TV freed memory, a native crash): that counts too.
@@ -1333,7 +1162,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (prefs.autoUpdateCheck && lastUpdateCheck > 0 && now - lastUpdateCheck > 6 * 60 * 60 * 1000L) checkForUpdate(quiet = true)
                 // Linked to an account: check in a minute after start, then every 10 minutes (removed TVs unlink; Reload
                 // channels and Check my subscription on the website are picked up). Was every 6 hours before Nov 21, 2026.
-                autoBackupIfDue(now)
                 if (account.linked && now - lastAccountCheck > (if (lastAccountCheck == 0L) 60_000L else 10 * 60 * 1000L) && now - startedAt > 60_000L) checkAccount()
                 delay(15_000)
             }
@@ -2414,38 +2242,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (history.any { it.key in m }) { history = history.map { h -> m[h.key]?.let { h.copy(key = it) } ?: h }; store.saveHistory(history) }
         currentKey?.let { k -> m[k]?.let { currentKey = it } }
         favDataTick++
-    }
-
-    /** For a backup: what each saved choice points at, so a restore can find it in a changed list. */
-    internal fun backupRefs(): List<com.avidviewer.tv.data.ChannelKeys.Ref> {
-        val wanted = with(com.avidviewer.tv.data.ChannelKeys) { prefs.referencedKeys(resume, history) }
-        if (wanted.isEmpty()) return emptyList()
-        val out = ArrayList<com.avidviewer.tv.data.ChannelKeys.Ref>()
-        for (p in playlists) {
-            if (wanted.none { it.startsWith(p.id + ":") }) continue
-            val mine = wanted.filter { it.startsWith(p.id + ":") }
-            liveReady()
-            out.addAll(live.channelRefs(p.id, mine))
-            out.addAll(catalog.refs(p.id, mine))
-        }
-        return out
-    }
-
-    /** After a restore: match the backup's references against lists already on this device, keep the rest for the next download. */
-    private suspend fun placeRestoredRefs(refs: List<com.avidviewer.tv.data.ChannelKeys.Ref>) {
-        val m = HashMap<String, String>()
-        withContext(Dispatchers.IO) {
-            refs.groupBy { it.key.substringBefore(':') }.forEach { (pid, rs) ->
-                liveReady()
-                val hasChs = live.channelCount(pid) > 0
-                val hasVod = catalog.has(pid)
-                val (rv, rc) = rs.partition { it.isVod }
-                if (hasChs) m.putAll(live.remapChannels(pid, rc))
-                if (hasVod) m.putAll(catalog.remap(pid, rv))
-                store.saveKeyRefs(pid, (if (hasChs) emptyList() else rc) + (if (hasVod) emptyList() else rv))
-            }
-        }
-        applyKeyRemap(m)
     }
 
     // ---------------- guide sources, matching and refresh ----------------
