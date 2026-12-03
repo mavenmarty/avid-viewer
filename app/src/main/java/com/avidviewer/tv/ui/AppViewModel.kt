@@ -2037,8 +2037,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * keys. The old list stays if the download fails. Returns how many channels came in.
      */
     private suspend fun downloadLive(p: Playlist): Int {
-        // A cancelled download (the app moving on, a newer download) isn't a failed load: nothing is recorded.
-        val r = try { Result.success(downloadLiveNow(p)) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+        // Dec 2, 2026: the start is recorded too, so an update that never finishes (the app closed or ran out of
+        // memory part way) shows as "didn't finish" here and on the website, not as nothing at all.
+        noteLoadStart(p); busyLoading.add(p.id)
+        // A cancelled download (the app moving on, a newer download) isn't a failed load: nothing more is recorded.
+        val r = try { Result.success(downloadLiveNow(p)) } catch (e: kotlinx.coroutines.CancellationException) { busyLoading.remove(p.id); loadTick++; throw e } catch (e: Exception) { Result.failure(e) }
+        busyLoading.remove(p.id)
         noteLoad(p, r)
         return r.getOrThrow()
     }
@@ -2130,12 +2134,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         withContext(Dispatchers.IO) {
             synchronized(loadStatus) {
                 val loads = loadStatus.optJSONObject("loads") ?: JSONObject().also { loadStatus.put("loads", it) }
-                loads.put(p.id, JSONObject().put("ok", problem == null).put("channels", n).put("problem", problem ?: JSONObject.NULL).put("at", System.currentTimeMillis()))
+                val started = loads.optJSONObject(p.id)?.optLong("startedAt") ?: 0L
+                loads.put(p.id, JSONObject().put("ok", problem == null).put("channels", n).put("problem", problem ?: JSONObject.NULL).put("at", System.currentTimeMillis())
+                    .put("startedAt", started))
                 store.saveLoadStatus(loadStatus)
             }
         }
+        loadTick++
         reportLoadsLater()
     }
+
+    /** Counts changes to [loadStatus], so the Playlists screen shows the newest update times. */
+    var loadTick by mutableStateOf(0); private set
+
+    private suspend fun noteLoadStart(p: Playlist) {
+        withContext(Dispatchers.IO) {
+            synchronized(loadStatus) {
+                val loads = loadStatus.optJSONObject("loads") ?: JSONObject().also { loadStatus.put("loads", it) }
+                val o = loads.optJSONObject(p.id) ?: JSONObject().also { loads.put(p.id, it) }
+                o.put("startedAt", System.currentTimeMillis())
+                store.saveLoadStatus(loadStatus)
+            }
+        }
+        loadTick++
+        reportLoadsLater()
+    }
+
+    /** A playlist's last update, for Settings › Playlists: when, how many channels, whether it failed or didn't finish. */
+    data class LoadInfo(val at: Long?, val ok: Boolean, val channels: Int, val startedAt: Long?, val running: Boolean)
+    fun loadInfo(pid: String): LoadInfo? {
+        loadTick
+        val o = synchronized(loadStatus) { loadStatus.optJSONObject("loads")?.optJSONObject(pid) } ?: return null
+        val at = o.optLong("at").takeIf { it > 0 }
+        val started = o.optLong("startedAt").takeIf { it > 0 }
+        return LoadInfo(at, o.optBoolean("ok"), o.optInt("channels"), started, running = started != null && (at == null || started > at) && System.currentTimeMillis() - started < 15 * 60_000L && busyLoading.contains(pid))
+    }
+    /** Playlists downloading now (so an unfinished update in progress reads "Updating…"). */
+    private val busyLoading = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     private fun reportLoadsLater() {
         val token = account.token ?: return
@@ -2148,7 +2183,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 playlists.forEach { p ->
                     loads.optJSONObject(p.id)?.let { o ->
                         arr.put(JSONObject().put("localId", p.id).put("name", p.name).put("ok", o.optBoolean("ok")).put("channels", o.optInt("channels"))
-                            .put("problem", o.opt("problem") ?: JSONObject.NULL).put("at", o.optLong("at"))
+                            .put("problem", o.opt("problem") ?: JSONObject.NULL).put("at", o.optLong("at").takeIf { it > 0 } ?: JSONObject.NULL)
+                            .put("startedAt", o.optLong("startedAt").takeIf { it > 0 } ?: JSONObject.NULL)
                             .put("expiresAt", expiries[p.id] ?: JSONObject.NULL))
                     }
                 }
