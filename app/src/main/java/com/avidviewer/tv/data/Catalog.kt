@@ -719,8 +719,10 @@ class PagedTitles(private val catalog: Catalog, val query: Catalog.Query, privat
             pages[p] ?: if (onScreenThread) null else load(p)
         }
         if (onScreenThread) {
-            // Read ahead: the next page once within 30 titles of this one's end.
-            if (index - p * pageSize >= pageSize - 30) request(p + 1)
+            // Read ahead: the next page once past the middle of this one (Dec 3, 2026, #52: was the last 30 titles,
+            // too late when Down is held), and the one before when near its start.
+            if (index - p * pageSize >= pageSize / 2) request(p + 1)
+            if (index - p * pageSize < 20) request(p - 1)
             if (page == null) { request(p); return VodItem("loading:$index", "", query.group, "", null, "") }
         }
         // The catalog changed under this list (a refresh just finished): show an empty tile until the
