@@ -295,7 +295,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         status = "Watching as ${target.name}"
         // One Live TV combines again for this profile (its hidden categories and Kids rules decide what's left out).
         if (acrossShown && oneLive) viewModelScope.launch { applyAcross(livePlaylists) }
-        else if (channels.isNotEmpty()) applyChannels(channels)
+        else if (channels.isNotEmpty()) { val chs = channels; viewModelScope.launch { applyChannelsAsync(chs) } }
         ensureFavoriteData()
     }
 
@@ -1377,7 +1377,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * One Live TV (Nov 28, 2026, owner): with two or more live playlists, Live TV shows them as one: categories with the
      * same name joined, copies of a channel combined (the primary playlist's first), and no playlist step.
      */
-    val oneLive: Boolean get() = prefs.oneLiveTv && (livePlaylists.size > 1 || livePlaylists.any { it.id in mappedPids() })
+    // Dec 3, 2026 (owner): One Live TV with any number of live playlists, one too (most of the merging and mapping
+    // happens within one playlist).
+    val oneLive: Boolean get() = prefs.oneLiveTv && livePlaylists.isNotEmpty()
 
     // ---------------- shared channel maps (Nov 29, 2026) ----------------
     /** The shared maps the account's playlists use (from the last check-in), by this TV's playlist id. */
@@ -1386,8 +1388,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return refs.mapNotNull { r -> playlists.firstOrNull { it.remoteId == r.pl || it.id == r.pl }?.let { it.id to r } }.toMap()
     }
     private fun mappedPids(): Set<String> = mapRefs().keys
-    /** Dec 3, 2026: the One Live TV switch is offered with several live playlists, or one with a shared map. */
-    val oneLiveOffered: Boolean get() = livePlaylists.size > 1 || livePlaylists.any { it.id in mappedPids() }
+    /** Dec 3, 2026 (owner): the One Live TV switch is offered whenever there's a live playlist. */
+    val oneLiveOffered: Boolean get() = livePlaylists.isNotEmpty()
     private fun mapFile(id: String) = java.io.File(java.io.File(getApplication<android.app.Application>().filesDir, "maps").apply { mkdirs() }, id.replace(Regex("[^A-Za-z0-9_]"), "_") + ".json")
     private val loadedMaps = java.util.concurrent.ConcurrentHashMap<String, com.avidviewer.tv.data.OneLive.ChannelMap>()
     /** The saved maps for [pids] (read from the TV's storage once, then kept). */
@@ -1715,13 +1717,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val skippedNow = withContext(Dispatchers.IO) { store.loadSkippedGroups(p.id) }
             skippedGroups = skippedGroups + (p.id to skippedNow)
             val cached = if (p.liveOn) withContext(Dispatchers.IO) { liveReady(); live.channels(p.id) } else emptyList()
-            if (cached.isNotEmpty()) applyChannels(cached)
+            if (cached.isNotEmpty()) applyChannelsAsync(cached)
             if (p.liveOn && (refresh || download || cached.isEmpty())) {
                 status = "Loading channels from ${p.name}…"
                 try {
                     downloadLive(p)
                     val list = withContext(Dispatchers.IO) { live.channels(p.id) }
-                    applyChannels(list)
+                    applyChannelsAsync(list)
                     status = "Loaded ${list.size} channels."
                     otherLive.remove(p.id)
                     if (!p.isXtream && p.vodOn) {
@@ -2721,7 +2723,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Settings › TV guide › Show each channel once. */
     fun setCombineCopies(on: Boolean) {
         updatePrefs { it.copy(combineCopies = on) }
-        if (oneLive) loadActive(refresh = false) else applyChannels(rawChannels)
+        if (oneLive) loadActive(refresh = false) else viewModelScope.launch { applyChannelsAsync(rawChannels); favDataTick++ }
         favDataTick++
     }
 
@@ -2741,10 +2743,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun applyChannels(raw: List<Channel>) {
-        rawChannels = raw.distinctBy { it.key }
+        val distinct = raw.distinctBy { it.key }
+        showMerged(distinct, if (prefs.combineCopies) com.avidviewer.tv.data.ChannelMerge.merge(distinct, uhdScreen) else null)
+    }
+
+    /**
+     * Dec 3, 2026 (crash AVR-ea0d75ae): combining copies of 20,000 channels took over 10 s on the screen's thread
+     * (Combine copies, a playlist load), and Android closed the app as not responding. It's worked out in the
+     * background now; only showing the result happens on the screen's thread.
+     */
+    private suspend fun applyChannelsAsync(raw: List<Channel>) {
+        val combine = prefs.combineCopies
+        val (distinct, merged) = withContext(Dispatchers.Default) {
+            val d = raw.distinctBy { it.key }
+            d to (if (combine) com.avidviewer.tv.data.ChannelMerge.merge(d, uhdScreen) else null)
+        }
+        showMerged(distinct, merged)
+    }
+
+    private fun showMerged(distinct: List<Channel>, merged: com.avidviewer.tv.data.ChannelMerge.Result?) {
+        rawChannels = distinct
         rawCount = rawChannels.size
         rawGroups = emptyMap(); acrossShown = false; guideFrom = emptyMap(); guides = emptyMap()
-        val merged = if (prefs.combineCopies) com.avidviewer.tv.data.ChannelMerge.merge(rawChannels, uhdScreen) else null
         channelVersions = merged?.versions ?: emptyMap()
         shownAs = merged?.shownAs ?: emptyMap()
         val list = merged?.channels ?: rawChannels
@@ -4045,10 +4065,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Words providers add round a channel's name ("US|", "HD", "ᴿᴬᵂ 60fps"…) are ignored when names are matched. */
     private fun liveName(n: String): String = n.lowercase()
-        .replace(Regex("^[a-z]{2,3}\\s*[|:\\-]\\s*"), "")
-        .replace(Regex("[\\u1d00-\\u1dbf\\u2070-\\u209f\\u1d2c-\\u1d6a]+"), " ")
-        .replace(Regex("\\b(uhd|fhd|hd|sd|4k|8k|hevc|h265|raw|60fps|50fps|backup|vip)\\b"), " ")
-        .replace(Regex("[^a-z0-9]"), "")
+        .replace(LIVE_PREFIX_RX, "").replace(LIVE_SUPER_RX, " ").replace(LIVE_TAGS_RX, " ").replace(LIVE_NON_ALNUM_RX, "")
+    private val LIVE_PREFIX_RX = Regex("^[a-z]{2,3}\\s*[|:\\-]\\s*")
+    private val LIVE_SUPER_RX = Regex("[\\u1d00-\\u1dbf\\u2070-\\u209f\\u1d2c-\\u1d6a]+")
+    private val LIVE_TAGS_RX = Regex("\\b(uhd|fhd|hd|sd|4k|8k|hevc|h265|raw|60fps|50fps|backup|vip)\\b")
+    private val LIVE_NON_ALNUM_RX = Regex("[^a-z0-9]")
 
     /** This TV's copy of the channel in [o]: the same playlist and channel, else the same guide id, else the same name. */
     private fun liveMatch(o: org.json.JSONObject): Channel? {
@@ -5811,7 +5832,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         updatePrefs { it.copy(activePlaylist = p.id) }
         channels = chs; guide = g
         selectedGroup = null; currentKey = null
-        applyChannels(chs)
+        applyChannelsAsync(chs)
         rematchSports()
     }
 

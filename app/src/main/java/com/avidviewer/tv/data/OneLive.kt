@@ -121,7 +121,7 @@ object OneLive {
         flag(group)?.let { return it }
         val g = group.lowercase()
         for (part in g.split('|', ':', '-', '–', '»', '(', ')', '[', ']').map { it.trim() }) CODES[part]?.let { return it }
-        for ((w, c) in WORDS) if (Regex("(?<![a-z])" + Regex.escape(w) + "(?:s|n)?(?![a-z])").containsMatchIn(g)) return c
+        for ((w, c) in WORDS) if (g.contains(w) && wordRx(w).containsMatchIn(g)) return c
         if (callSign(name, group) != null) return "us"
         flag(name)?.let { return it }
         NAME_CODE.find(name)?.let { m -> CODES[(m.groupValues[1] + m.groupValues[2] + m.groupValues[3]).lowercase()]?.let { return it } }
@@ -153,9 +153,9 @@ object OneLive {
     fun nameKey(name: String): String {
         var s = ChannelMerge.key(COUNTRY_WORD.replace(name.trim(), ""))
         s = COUNTRY_WORD.replace(s, "")
-        s = s.replace(Regex("\\((?:h|d|s|b)\\)"), " ") // provider markers: (H), (D)
+        s = s.replace(MARKER, " ") // provider markers: (H), (D)
         s = s.replace(FEED, " ")
-        s = s.replace(Regex("[^\\p{L}\\p{N}+]"), "")
+        s = s.replace(NON_ALNUM, "")
         // One channel, several spellings (Nov 29, 2026: "SHO X BET" and "Show X BET").
         for ((from, to) in ALIASES) if (s.startsWith(from)) { s = to + s.removePrefix(from); break }
         return s
@@ -225,7 +225,14 @@ object OneLive {
     private val R_ALWAYS = rx("24/7|24-7|\\b247\\b|\\bnon-?stop|\\bmarathon|pluto|\\btubi\\b|\\bsamsung\\s*tv\\s*plus|\\bxumo|\\bfast\\s*channels?|\\broku\\s*channels?|prime\\s*channels?")
 
     /** A 24/7 category ("24/7 Channels", "AM | USA | 24/7"): its channels are never event slots. */
-    fun isAlwaysOnGroup(group: String) = Regex("24\\s*/\\s*7|24-7|\\b247\\b").containsMatchIn(group)
+    fun isAlwaysOnGroup(group: String) = ALWAYS_ON_GROUP.containsMatchIn(group)
+    // Dec 3, 2026: patterns built once (they were built for every channel: slow on a Fire TV with 20,000 channels).
+    private val ALWAYS_ON_GROUP = Regex("24\\s*/\\s*7|24-7|\\b247\\b")
+    private val CHANNELS_WORD = Regex("channels?\\b", RegexOption.IGNORE_CASE)
+    private val MARKER = Regex("\\((?:h|d|s|b)\\)")
+    private val NON_ALNUM = Regex("[^\\p{L}\\p{N}+]")
+    private val WORD_RX = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+    private fun wordRx(w: String) = WORD_RX.getOrPut(w) { Regex("(?<![a-z])" + Regex.escape(w) + "(?:s|n)?(?![a-z])") }
 
     /** The common category for a channel in [country] (the guide's [home] country or another). */
     fun category(name: String, group: String, country: String?, home: String?): String {
@@ -235,7 +242,7 @@ object OneLive {
         // A league's category ("USA NBA", "US | NFL Teams", "GERMAN BUNDESLIGA"): that sport, whatever the country; a
         // streaming service's ("AM | USA | PEACOCK"; not "Peacock Channels", which are always-on channels): that service.
         sport(group)?.let { return it }
-        service(group)?.takeIf { !Regex("channels?\\b", RegexOption.IGNORE_CASE).containsMatchIn(group) }?.let { return it }
+        service(group)?.takeIf { !CHANNELS_WORD.containsMatchIn(group) }?.let { return it }
         if (country != null && home != null && country != home) return COUNTRY_NAMES[country] ?: country.uppercase()
         if (callSign(name, group) != null || LOCAL_NAME.containsMatchIn(name)) return LOCALS
         if (R_SPANISH.containsMatchIn(both)) return SPANISH
