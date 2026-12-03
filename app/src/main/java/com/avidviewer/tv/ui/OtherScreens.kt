@@ -1617,6 +1617,10 @@ private fun BackupBlock(vm: AppViewModel) {
             if (vm.lastBackupAt > 0) "Last backup: " + fmt.format(vm.lastBackupAt) else "This device hasn't backed up yet.",
             size = 13.sp, color = C.Text, modifier = Modifier.testTag("backup-last"),
         )
+        if (vm.backupFailedAt > vm.lastBackupAt) Label(
+            "The last backup didn't go through (" + fmt.format(vm.backupFailedAt) + "): " + (vm.backupFailure ?: "unknown reason") + ".",
+            size = 13.sp, color = C.Accent, lines = 3, modifier = Modifier.testTag("backup-failed"),
+        )
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             TvButton(if (vm.backupBusy) "Working…" else "Back up now", primary = true, busy = vm.backupBusy, modifier = Modifier.testTag("backup-now")) {
                 if (!vm.backupBusy) { if (vm.backupPinSet) vm.backUp() else choosingPin = true }

@@ -375,6 +375,13 @@ class AccountStore(context: Context) {
     var lastBackupAt: Long
         get() = prefs.getLong("lastBackupAt", 0L)
         set(v) { prefs.edit().putLong("lastBackupAt", v).apply() }
+    /** Dec 3, 2026 (#54): the last backup that failed (manual or daily) and why, until one succeeds. */
+    var backupFailedAt: Long
+        get() = prefs.getLong("backupFailedAt", 0L)
+        set(v) { prefs.edit().putLong("backupFailedAt", v).apply() }
+    var backupFailure: String?
+        get() = prefs.getString("backupFailure", null)
+        set(v) { prefs.edit().putString("backupFailure", v).apply() }
     /** 1.16.1: when "Link this device" was last put off with Not now (devices with playlists that aren't linked). */
     var linkReminderAt: Long
         get() = prefs.getLong("linkReminderAt", 0L)

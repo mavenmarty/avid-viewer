@@ -248,7 +248,10 @@ fun VodScreen(vm: AppViewModel, kind: String) {
                     focusWhenReady(vm) { runCatching { posterFr.requestFocus() }.isSuccess }
                 }
                 val posters: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit = {
-                    itemsIndexed(items, key = { i, v -> "$i-${v.key}" }) { i, v ->
+                    // Dec 3, 2026 (#52): keyed by place only. A title not read yet is a blank tile ("loading:N"); when its
+                    // page arrived the key changed, the highlighted poster was replaced, and the highlight fell out to
+                    // the categories. Coming back to a title is by its key in the nav store, not this one.
+                    itemsIndexed(items, key = { i, _ -> "p$i" }) { i, v ->
                         Poster(vm, v, Modifier.then(if (v.key == backKey) Modifier.focusRequester(backFr) else Modifier)
                             .then(if (i == posterIdx) Modifier.focusRequester(posterFr) else Modifier)
                             // Left from the first column: the current category, not the one level with this poster.

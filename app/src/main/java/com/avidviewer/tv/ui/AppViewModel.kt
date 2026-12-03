@@ -920,6 +920,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var backupBusy by mutableStateOf(false); private set
     var backupPinSet by mutableStateOf(account.backupPin != null); private set
     var lastBackupAt by mutableStateOf(account.lastBackupAt); private set
+    /** Dec 3, 2026 (#54): the last failed backup and why (shown under Last backup until one succeeds). */
+    var backupFailedAt by mutableStateOf(account.backupFailedAt); private set
+    var backupFailure by mutableStateOf(account.backupFailure); private set
     var autoBackup by mutableStateOf(account.autoBackup); private set
     /** The account's backups, after Restore from your account. */
     var cloudBackups by mutableStateOf<List<com.avidviewer.tv.data.AccountApi.CloudBackup>?>(null); private set
@@ -968,10 +971,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     account.backupPrint = sent.second
                     val now = System.currentTimeMillis()
                     account.lastBackupAt = now; lastBackupAt = now
+                    account.backupFailedAt = 0L; backupFailedAt = 0L; account.backupFailure = null; backupFailure = null
                     trail(if (auto) "auto backup sent" else "backup sent")
                 }
                 if (!auto) backupStatus = "Backed up to your account. If you forget the PIN, it's on avidviewer.app/account."
-            }.onFailure { if (!auto) backupStatus = "Couldn't back up: ${it.message}" else trail("auto backup failed") }
+            }.onFailure {
+                // Dec 3, 2026 (#54): a failure is kept and shown (the daily backup used to fail without a word).
+                val why = it.message?.takeIf { m -> m.isNotBlank() } ?: "the website didn't answer"
+                val now = System.currentTimeMillis()
+                account.backupFailedAt = now; backupFailedAt = now; account.backupFailure = why; backupFailure = why
+                if (!auto) backupStatus = "Couldn't back up: $why"
+                trail((if (auto) "auto backup failed: " else "backup failed: ") + why.take(80))
+            }
         }
     }
 
