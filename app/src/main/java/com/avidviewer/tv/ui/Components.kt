@@ -107,6 +107,7 @@ fun Focusable(
 ) {
     var focused by remember { mutableStateOf(false) }
     val menuDown = remember { booleanArrayOf(false) }
+    val okHold = remember { booleanArrayOf(false, false) } // [OK down, options opened by holding it]
     // Registered so a removed item's highlight can go to its neighbour (FocusSpots).
     val spot = remember { FocusSpots.Spot() }
     val view = androidx.compose.ui.platform.LocalView.current
@@ -116,6 +117,24 @@ fun Focusable(
             .focusRequester(spot.requester)
             .onPlaced { spot.coords = it; spot.root = view.rootView; if (spot.focused) FocusSpots.focused(spot) }
             .onPreviewKeyEvent {
+                // Dec 3, 2026 (owner): holding OK opens options (remotes without Menu: Google TV). Seen from the
+                // remote's own repeats, not a timed long click (which didn't fire from a TV remote), and OK then
+                // acts when let go. Only items with options; others keep the usual OK.
+                val ok = it.key == Key.DirectionCenter || it.key == Key.Enter || it.key == Key.NumPadEnter
+                if (onMenu != null && ok) {
+                    val n = it.nativeKeyEvent
+                    if (it.type == KeyEventType.KeyDown) {
+                        if (n.repeatCount == 0) { okHold[0] = true; okHold[1] = false }
+                        else if (okHold[0] && !okHold[1] && (n.isLongPress || n.repeatCount >= 8)) { okHold[1] = true; MenuKey.heldOk(); onMenu() }
+                        return@onPreviewKeyEvent true
+                    }
+                    if (it.type == KeyEventType.KeyUp) {
+                        val short = okHold[0] && !okHold[1]
+                        okHold[0] = false; okHold[1] = false
+                        if (short) onClick()
+                        return@onPreviewKeyEvent true
+                    }
+                }
                 // Menu acts on release (so the same press doesn't reach what it opens). Its press is taken here
                 // too: left to the system it beeped as an unhandled key, and on 1.0.170 a tester saw only the beep
                 // (BUG-015 retest). A release without a press seen here (e.g. after a dialog closed) is ignored.
