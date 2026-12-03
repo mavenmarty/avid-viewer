@@ -1555,6 +1555,10 @@ class UsabilityTest {
         rule.runOnIdle { vm.navSelect(Screen.GUIDE) }
         settle()
         assertEquals(FAV_GROUP, rule.runOnIdle { vm.selectedGroup })
+        // Dec 3, 2026 (owner): the My List card has the highlight (not "All playlists").
+        waitFor("My List has the highlight") { vm.inPlaylistTree }
+        assertTrue("My List is focused", rule.onAllNodes(androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.hasAnyDescendant(androidx.compose.ui.test.hasText("My List", substring = true))).fetchSemanticsNodes().isNotEmpty() ||
+            rule.onAllNodes(androidx.compose.ui.test.isFocused() and androidx.compose.ui.test.hasText("My List", substring = true)).fetchSemanticsNodes().isNotEmpty())
         val n = rule.runOnIdle { vm.numbers()[ch.key] }
         if (n != null) assertTrue("no number on the channel's row", rule.onAllNodes(androidx.compose.ui.test.hasText("$n")).fetchSemanticsNodes().isEmpty())
         // Movies: My List when it has a movie, All when it has none.
