@@ -281,4 +281,58 @@ class ScreenshotTest {
             com.avidviewer.tv.data.EspnFeed.base = "http://127.0.0.1:9/espn/"
         }
     }
+
+    /**
+     * Dec 3, 2026: pictures for a one-page marketing sheet. Sample data only: made-up channels and titles with
+     * generated poster art (test resources/posters), never a real programme or provider.
+     */
+    @Test
+    fun marketingShots() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        TestData.seed(app)
+        fun art(name: String) = "file://" + File(javaClass.getResource("/posters/$name")!!.toURI()).absolutePath
+        val titles = listOf("Harbor Lights", "The Quiet Signal", "Northbound", "Salt & Cedar", "Glass Orchard", "Midnight Relay",
+            "Copper Valley", "Paper Kingdoms", "The Long Field", "Low Tide", "Ember Street", "Second Sunrise")
+        val blurbs = listOf("Two harbor families fight over the docks of a fading port town.", "A lone engineer picks up a signal from her own future.",
+            "Three siblings drive the length of the country to bury their father.", "A chef returns home to run the diner she swore she'd never touch.",
+            "An orchard that only blooms at night, and the town that guards it.", "A night-shift dispatcher hears a call that hasn't happened yet.")
+        vm = AppViewModel(app)
+        rule.setContent {
+            androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme(primary = com.avidviewer.tv.ui.C.Accent, background = com.avidviewer.tv.ui.C.Bg, surface = com.avidviewer.tv.ui.C.Surface)) { AppRoot(vm) }
+        }
+        waitFor { vm.channels.isNotEmpty() }
+        rule.runOnIdle { vm.setTheme("roast") }
+        // Continue watching: two live channels, movies and series part-way through, with artwork.
+        rule.runOnIdle { vm.navSelect(Screen.MOVIES) }
+        waitFor { vm.vodOf("movie").isNotEmpty() && vm.vodOf("series").isNotEmpty() }
+        val movies = vm.vodOf("movie").take(5); val series = vm.vodOf("series").take(5)
+        rule.runOnIdle {
+            (movies + series).forEachIndexed { i, v ->
+                vm.putArtForTests(v, com.avidviewer.tv.data.Art(art("b$i.jpg"), blurbs[i % blurbs.size], 7.2 + (i % 5) * 0.3, 900 + i * 77, listOf(18)))
+                vm.resumeForTests(v.key, 600_000L + i * 240_000L)
+            }
+        }
+        val pid = vm.profile.id; val now = System.currentTimeMillis()
+        val live = vm.channels.filter { !it.name.contains("Channel 3") }.take(4)
+        val arr = org.json.JSONArray()
+        live.forEachIndexed { i, c -> arr.put(org.json.JSONObject().put("key", c.key).put("pl", "").put("ch", c.key.substringAfter(':')).put("name", c.name).put("at", now - (i + 1) * 900_000L).put("tv", "Living room").put("dev", "here")) }
+        com.avidviewer.tv.data.Store(app).saveLive(org.json.JSONObject().put("recent", arr), pid)
+        rule.runOnIdle { vm.navSelect(Screen.CONTINUE) }
+        waitFor { vm.recent.isNotEmpty() && vm.continueTitles("movie").isNotEmpty() }
+        settle(2000)
+        shot("m-continue")
+        // Discover: new and trending, made-up titles.
+        rule.runOnIdle {
+            vm.tmdbKeyForTests = "sample"
+            vm.setDiscoverForTests("new", titles.mapIndexed { i, t ->
+                com.avidviewer.tv.data.Title(9000 + i, if (i % 3 == 2) "tv" else "movie", t, "2026", blurbs[i % blurbs.size], art("p$i.jpg"), art("b$i.jpg"), 7.0 + (i % 6) * 0.3, listOf(18), "2026-11-0${1 + i % 9}", 1200 + i * 41)
+            })
+            vm.navSelect(Screen.DISCOVER)
+        }
+        settle(2500)
+        shot("m-discover")
+        rule.runOnIdle { vm.discoverDetail = vm.discoverLists["new"]!!.first() }
+        settle(2000)
+        shot("m-discover-title")
+    }
 }
