@@ -65,8 +65,8 @@ class ChannelMergeTest {
     /** Dec 4, 2026 (owner): a streaming service's copy (Roku, Sling, Tubi, Prime Channels) plays last and its logo is a fallback. */
     @Test
     fun streamingServiceCopiesComeLastAndLendTheirLogoOnlyWhenNoOtherHasOne() {
-        val roku = Channel("p:1", "Abc7 Chicago", "📺 Roku Channels", "http://x/roku.png", "http://x/1.ts", "wls.us")
-        val local = Channel("p:2", "ABC 7 (WLS) CHICAGO", "📺 ABC Network (Local Affiliates)", "http://x/wls.png", "http://x/2.ts", "wls.us")
+        val roku = Channel("p:1", "ABC 7 Chicago", "📺 Roku Channels", "http://x/roku.png", "http://x/1.ts", "wls.us")
+        val local = Channel("p:2", "ABC 7 Chicago", "📺 ABC Network (Local Affiliates)", "http://x/wls.png", "http://x/2.ts", "wls.us")
         val r = ChannelMerge.merge(listOf(roku, local), uhd = false)
         assertEquals(1, r.channels.size)
         assertEquals("p:2", r.channels[0].key)

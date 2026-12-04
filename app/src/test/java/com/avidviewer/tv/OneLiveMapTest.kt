@@ -69,10 +69,11 @@ class OneLiveMapTest {
     fun theMapsChannelNamesReachEveryCopy() {
         val map = OneLive.mapOf(first, uhd = false)
         fun id(i: Int) = first[i].key.substringAfter(':')
-        val ov = org.json.JSONObject()
-            .put("join", org.json.JSONObject().put(id(8), id(0)))
-            .put("name", org.json.JSONObject().put(id(0), "NBC 9 (KUSA) - Denver"))
-        val m = OneLive.ChannelMap.parse(org.json.JSONObject().put("id", "map_n").put("rev", 1).put("overrides", ov).put("map", map).toString())!!
+        fun parse(ov: org.json.JSONObject) = OneLive.ChannelMap.parse(org.json.JSONObject().put("id", "map_n").put("rev", 1).put("overrides", ov).put("map", map).toString())!!
+        // The name is given to the channel as shown (the one its copies are combined under).
+        val main = parse(org.json.JSONObject().put("join", org.json.JSONObject().put(id(8), id(0)))).shownId(id(0))
+        val m = parse(org.json.JSONObject().put("join", org.json.JSONObject().put(id(8), id(0)))
+            .put("name", org.json.JSONObject().put(main, "NBC 9 (KUSA) - Denver")))
         assertEquals("NBC 9 (KUSA) - Denver", m.nameOf(id(0)))
         assertEquals("a joined copy takes the name", "NBC 9 (KUSA) - Denver", m.nameOf(id(8)))
         assertEquals(null, m.nameOf(id(4)))
