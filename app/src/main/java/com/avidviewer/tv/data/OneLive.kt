@@ -461,9 +461,10 @@ object OneLive {
         val guideFrom = HashMap<String, Channel>()
         for (e in sorted) {
             val ordered = if (e.copies.size == 1) e.copies else
-                e.copies.sortedWith(compareBy<Int> { rank[it] }.thenByDescending { ChannelMerge.quality(all[it].name, uhd) }.thenBy { it })
+                e.copies.sortedWith(compareBy<Int> { rank[it] }.thenBy { if (ChannelMerge.isStreamingService(all[it].group)) 1 else 0 }
+                    .thenByDescending { ChannelMerge.quality(all[it].name, uhd) }.thenBy { it })
             val best = all[ordered.first()]
-            val logo = best.logo?.takeIf { it.isNotBlank() } ?: ordered.firstNotNullOfOrNull { all[it].logo?.takeIf { l -> l.isNotBlank() } }
+            val logo = ChannelMerge.logoOf(ordered.map { all[it] })
             val sameGuide = if (best.epgId.isNullOrBlank()) ordered.map { all[it] }.firstOrNull { !it.epgId.isNullOrBlank() && pidOf(it) == pidOf(best) }?.epgId else null
             val shown = if (best.group == e.group && logo == best.logo && sameGuide == null) best
                 else best.copy(group = e.group, logo = logo, epgId = sameGuide ?: best.epgId)

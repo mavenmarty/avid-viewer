@@ -11,6 +11,18 @@ package com.avidviewer.tv.data
  * change with what's on.
  */
 object ChannelMerge {
+    /**
+     * Dec 4, 2026 (owner): a provider's categories that repackage free streaming services (Roku, Sling, Tubi, Prime
+     * Channels and the like) come last among a channel's versions, and their logos are used only when no other copy
+     * has one: the network's own copies (the local affiliates, the TV guide) play first and have the station's logo.
+     */
+    private val STREAMING_SERVICE = Regex("""(?i)\b(roku|sling|tubi|prime channels|pluto|plex|xumo|samsung tv plus|lg channels)\b""")
+    fun isStreamingService(group: String?): Boolean = group != null && STREAMING_SERVICE.containsMatchIn(group)
+    /** The logo for a combined channel: the first copy's not from a streaming service's category, else any copy's. */
+    fun logoOf(ordered: List<Channel>): String? =
+        ordered.firstOrNull { !isStreamingService(it.group) && !it.logo.isNullOrBlank() }?.logo
+            ?: ordered.firstNotNullOfOrNull { it.logo?.takeIf { l -> l.isNotBlank() } }
+
     /** The result: the channels to show (one per copy set, in the list's order) and, for each, its versions best first. */
     class Result(val channels: List<Channel>, val versions: Map<String, List<Channel>>) {
         /** A version's key → the key of the channel it's shown as. */
@@ -104,11 +116,12 @@ object ChannelMerge {
             val members = sets[first] ?: continue
             if (find(first) != first) continue
             if (members.size == 1) { out.add(list[first]); continue }
-            val ordered = members.sortedWith(compareByDescending<Int> { quality(list[it].name, uhd) }.thenBy { it }).map { list[it] }
+            val ordered = members.sortedWith(compareBy<Int> { if (isStreamingService(list[it].group)) 1 else 0 }
+                .thenByDescending { quality(list[it].name, uhd) }.thenBy { it }).map { list[it] }
             val best = ordered.first()
             val shown = best.copy(
                 epgId = best.epgId?.takeIf { it.isNotBlank() } ?: ordered.firstNotNullOfOrNull { it.epgId?.takeIf { e -> e.isNotBlank() } },
-                logo = best.logo?.takeIf { it.isNotBlank() } ?: ordered.firstNotNullOfOrNull { it.logo?.takeIf { l -> l.isNotBlank() } },
+                logo = logoOf(ordered),
             )
             out.add(shown)
             versions[shown.key] = listOf(shown) + ordered.drop(1)
