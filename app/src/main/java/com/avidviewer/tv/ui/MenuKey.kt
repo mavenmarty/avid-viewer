@@ -33,7 +33,15 @@ object MenuKey {
      * Options were opened by holding OK. Dec 3, 2026 (owner): the rest of that press (the remote's repeats and the
      * release) is used up, or it chose the first option of what just opened (Add to List) by itself.
      */
-    fun heldOk() { swallowOk = true; if (held >= TIPS) return; held++; store?.edit()?.putInt("held-ok", held)?.apply() }
+    fun heldOk(swallow: Boolean = true) { if (swallow) swallowOk = true; if (held >= TIPS) return; held++; store?.edit()?.putInt("held-ok", held)?.apply() }
+
+    /**
+     * Dec 4, 2026 (owner): a hold is OK kept down for [HOLD_MS], timed from the press. Counting the remote's repeats
+     * (8, or the system's long-press flag) was too quick on a Fire TV remote: an ordinary press to watch a channel
+     * opened its options.
+     */
+    const val HOLD_MS = 800L
+    fun isHold(n: android.view.KeyEvent): Boolean = n.repeatCount > 0 && n.eventTime - n.downTime >= HOLD_MS
 
     /** Set by [heldOk] until OK is let go (see MainActivity.dispatchKeyEvent). */
     @Volatile var swallowOk = false

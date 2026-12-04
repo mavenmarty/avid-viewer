@@ -295,6 +295,19 @@ class UsabilityTest {
         waitFor("closed") { vm.channelMenu == null }
     }
 
+    /** Dec 4, 2026 (owner): an OK held a little long on a Fire TV remote (repeats begin) is still a press, not options. */
+    @Test
+    fun aSlightlyLongOkStillChoosesTheChannel() {
+        rule.runOnIdle { vm.chooseGroup(TestData.P1, "KIDS") }
+        settle()
+        rule.onAllNodes(androidx.compose.ui.test.hasText("KIDS Channel 3 with", substring = true) and androidx.compose.ui.test.hasClickAction()).onFirst().requestFocus()
+        settle()
+        val ch3 = vm.channels.first { it.group == "KIDS" && it.name.contains("KIDS Channel 3 with") }.key
+        hold(Key.DirectionCenter, 6) // about 0.65 s
+        waitFor("the channel was chosen (playing ${vm.currentKey})") { vm.currentKey == ch3 }
+        assertNull("no options from a slightly long press", vm.channelMenu)
+    }
+
     @Test
     fun theHighlightComesBackToTheChannelAfterItsMenuAndRename() {
         rule.runOnIdle { vm.chooseGroup(TestData.P1, "KIDS") }
@@ -2183,8 +2196,10 @@ class UsabilityTest {
         rule.runOnUiThread {
             val target = topWindowView() ?: rule.activity.window.decorView
             val t = android.os.SystemClock.uptimeMillis()
-            for (r in 0..repeats) target.dispatchKeyEvent(AndroidKeyEvent(t, t + r * 50L, AndroidKeyEvent.ACTION_DOWN, code, r))
-            target.dispatchKeyEvent(AndroidKeyEvent(t, t + repeats * 50L + 40, AndroidKeyEvent.ACTION_UP, code, 0))
+            // Like a remote: the first repeat about 400 ms after the press, then one every 50 ms.
+            fun at(r: Int) = if (r == 0) t else t + 400L + (r - 1) * 50L
+            for (r in 0..repeats) target.dispatchKeyEvent(AndroidKeyEvent(t, at(r), AndroidKeyEvent.ACTION_DOWN, code, r))
+            target.dispatchKeyEvent(AndroidKeyEvent(t, at(repeats) + 40, AndroidKeyEvent.ACTION_UP, code, 0))
         }
         settle()
     }

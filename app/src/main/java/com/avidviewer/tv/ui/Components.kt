@@ -125,13 +125,18 @@ fun Focusable(
                     val n = it.nativeKeyEvent
                     if (it.type == KeyEventType.KeyDown) {
                         if (n.repeatCount == 0) { okHold[0] = true; okHold[1] = false }
-                        else if (okHold[0] && !okHold[1] && (n.isLongPress || n.repeatCount >= 8)) { okHold[1] = true; MenuKey.heldOk(); onMenu() }
+                        else if (okHold[0] && !okHold[1] && MenuKey.isHold(n)) okHold[1] = true
                         return@onPreviewKeyEvent true
                     }
+                    // Dec 4, 2026 (owner): options open when the held OK is let go. Opened mid-hold, the options
+                    // window got the rest of the press and chose Add to List by itself (its keys don't pass through
+                    // MainActivity, so they couldn't be used up there).
                     if (it.type == KeyEventType.KeyUp) {
                         val short = okHold[0] && !okHold[1]
+                        val held = okHold[0] && okHold[1]
                         okHold[0] = false; okHold[1] = false
                         if (short) onClick()
+                        else if (held) { MenuKey.heldOk(swallow = false); onMenu() }
                         return@onPreviewKeyEvent true
                     }
                 }
