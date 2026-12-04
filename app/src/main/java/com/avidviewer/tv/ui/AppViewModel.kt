@@ -1219,7 +1219,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (android.os.Build.FINGERPRINT != "robolectric") viewModelScope.launch {
             delay(45_000)
             afterQuietStart()
-            while (true) { checkSeriesForNewEpisodes(); delay(6 * 3600_000L) }
+            // Dec 3, 2026 (owner): hourly (was every 6 hours, each series at most every 12: a new episode took up to 18 h).
+            while (true) { checkSeriesForNewEpisodes(); delay(3600_000L) }
         }
     }
 
@@ -4231,11 +4232,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * reads their episodes in the background, so a new episode or season puts them back. A few at a time.
      */
     private var checkingSeries = false
-    fun checkSeriesForNewEpisodes(limit: Int = 8) {
+    fun checkSeriesForNewEpisodes(limit: Int = 20) {
         if (checkingSeries) return
         val now = System.currentTimeMillis()
         val keys = (watched.mapNotNull { seriesOf(it) } + resume.keys.mapNotNull { seriesOf(it) } + prefs.myList.filter { it.kind == "series" }.map { it.key }).distinct()
-            .filter { now - (seriesLatest[it]?.checked ?: 0L) > 12 * 3600_000L }.take(limit)
+            .sortedBy { seriesLatest[it]?.checked ?: 0L } // the longest unchecked first
+            .filter { now - (seriesLatest[it]?.checked ?: 0L) > 3 * 3600_000L }.take(limit)
         if (keys.isEmpty()) return
         checkingSeries = true
         viewModelScope.launch {
@@ -5856,7 +5858,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun navSelect(target: Screen) {
         if (!screenAllowed(target) || (target == Screen.MANAGE && kidsMode)) return
         jumpedFrom = null; detailFrom = null
-        if (target == Screen.CONTINUE) { refreshRecent(); screen = Screen.CONTINUE; navMode = NavMode.COLLAPSED; entryFocusFor = Screen.CONTINUE; cwFocusKey = null; cwFocusTick++; return }
+        // Dec 3, 2026 (owner): opening Continue watching also looks for new episodes (series not checked in 3 hours).
+        if (target == Screen.CONTINUE) { refreshRecent(); if (android.os.Build.FINGERPRINT != "robolectric") checkSeriesForNewEpisodes(); screen = Screen.CONTINUE; navMode = NavMode.COLLAPSED; entryFocusFor = Screen.CONTINUE; cwFocusKey = null; cwFocusTick++; return }
         // Opened on Continue watching: the guide's preview starts when Live TV is first opened (only then: a stream
         // stopped because no video was on screen still waits for a channel to be picked).
         if ((target == Screen.GUIDE || target == Screen.LIVE) && previewDeferred) { previewDeferred = false; if (player.mediaItemCount == 0 && vodPlaying == null && currentKey != null) launchPreview(currentKey) }

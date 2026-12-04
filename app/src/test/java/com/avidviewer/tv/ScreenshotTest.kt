@@ -296,6 +296,19 @@ class ScreenshotTest {
         val blurbs = listOf("Two harbor families fight over the docks of a fading port town.", "A lone engineer picks up a signal from her own future.",
             "Three siblings drive the length of the country to bury their father.", "A chef returns home to run the diner she swore she'd never touch.",
             "An orchard that only blooms at night, and the town that guards it.", "A night-shift dispatcher hears a call that hasn't happened yet.")
+        // Made-up channels, programmes and titles (with generated posters) for these pictures only; no tip bubble.
+        app.getSharedPreferences("menu-key", android.content.Context.MODE_PRIVATE).edit().putBoolean("saw-menu", true).commit()
+        val st = com.avidviewer.tv.data.Store(app)
+        val chs = listOf("Harbor News 24" to "News", "Metro Sports 1" to "Sports", "Classic Movies" to "Movies", "Cartoon Corner" to "Kids", "Weather Now" to "News", "Coastline TV" to "Entertainment")
+            .mapIndexed { i, (n, g) -> com.avidviewer.tv.data.Channel("${TestData.P1}:mk$i", n, g, null, "http://127.0.0.1:9/mk$i.ts", "mk$i") }
+        st.saveChannels(TestData.P1, chs)
+        val shows = listOf("Morning Briefing", "Match Day Live", "Saturday Matinee", "Pip & Pals", "Storm Watch", "Island Kitchens")
+        val half = 30 * 60_000L; val t0 = (System.currentTimeMillis() / half) * half - half
+        st.saveGuide(TestData.P1, chs.mapIndexed { i, c -> c.epgId!! to (0 until 12).map { k -> com.avidviewer.tv.data.Program(t0 + k * half, t0 + (k + 1) * half, shows[(i + k) % shows.size], null, false) } }.toMap())
+        st.saveVod(TestData.P1, titles.mapIndexed { i, t ->
+            com.avidviewer.tv.data.VodItem("${TestData.P1}:mv$i", TestData.P1, if (i % 2 == 0) "movie" else "series", t, art("p$i.jpg"), "http://127.0.0.1:9/v$i.mp4",
+                seriesId = if (i % 2 == 0) null else "s$i", category = "Drama", added = i.toLong(), year = "2026")
+        })
         vm = AppViewModel(app)
         rule.setContent {
             androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme(primary = com.avidviewer.tv.ui.C.Accent, background = com.avidviewer.tv.ui.C.Bg, surface = com.avidviewer.tv.ui.C.Surface)) { AppRoot(vm) }
@@ -305,15 +318,15 @@ class ScreenshotTest {
         // Continue watching: two live channels, movies and series part-way through, with artwork.
         rule.runOnIdle { vm.navSelect(Screen.MOVIES) }
         waitFor { vm.vodOf("movie").isNotEmpty() && vm.vodOf("series").isNotEmpty() }
-        val movies = vm.vodOf("movie").take(5); val series = vm.vodOf("series").take(5)
+        val movies = vm.vodOf("movie").take(4); val series = vm.vodOf("series").take(4)
         rule.runOnIdle {
             (movies + series).forEachIndexed { i, v ->
-                vm.putArtForTests(v, com.avidviewer.tv.data.Art(art("b$i.jpg"), blurbs[i % blurbs.size], 7.2 + (i % 5) * 0.3, 900 + i * 77, listOf(18)))
+                vm.putArtForTests(v, com.avidviewer.tv.data.Art(art("b${titles.indexOf(v.name).coerceAtLeast(0)}.jpg"), blurbs[i % blurbs.size], 7.2 + (i % 5) * 0.3, 900 + i * 77, listOf(18)))
                 vm.resumeForTests(v.key, 600_000L + i * 240_000L)
             }
         }
         val pid = vm.profile.id; val now = System.currentTimeMillis()
-        val live = vm.channels.filter { !it.name.contains("Channel 3") }.take(4)
+        val live = vm.channels.take(4)
         val arr = org.json.JSONArray()
         live.forEachIndexed { i, c -> arr.put(org.json.JSONObject().put("key", c.key).put("pl", "").put("ch", c.key.substringAfter(':')).put("name", c.name).put("at", now - (i + 1) * 900_000L).put("tv", "Living room").put("dev", "here")) }
         com.avidviewer.tv.data.Store(app).saveLive(org.json.JSONObject().put("recent", arr), pid)
@@ -321,6 +334,9 @@ class ScreenshotTest {
         waitFor { vm.recent.isNotEmpty() && vm.continueTitles("movie").isNotEmpty() }
         settle(2000)
         shot("m-continue")
+        repeat(2) { key(androidx.compose.ui.input.key.Key.DirectionDown) }
+        settle(1500)
+        shot("m-continue-titles")
         // Discover: new and trending, made-up titles.
         rule.runOnIdle {
             vm.tmdbKeyForTests = "sample"
