@@ -2,6 +2,7 @@ package com.avidviewer.tv
 
 import com.avidviewer.tv.data.Channel
 import com.avidviewer.tv.data.ChannelMerge
+import com.avidviewer.tv.data.OneLive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -65,13 +66,14 @@ class ChannelMergeTest {
     /** Dec 4, 2026 (owner): a streaming service's copy (Roku, Sling, Tubi, Prime Channels) plays last and its logo is a fallback. */
     @Test
     fun streamingServiceCopiesComeLastAndLendTheirLogoOnlyWhenNoOtherHasOne() {
-        val roku = Channel("p:1", "ABC 7 Chicago", "📺 Roku Channels", "http://x/roku.png", "http://x/1.ts", "wls.us")
-        val local = Channel("p:2", "ABC 7 Chicago", "📺 ABC Network (Local Affiliates)", "http://x/wls.png", "http://x/2.ts", "wls.us")
-        val r = ChannelMerge.merge(listOf(roku, local), uhd = false)
+        assertEquals(true, ChannelMerge.isStreamingService("📺 Roku Channels"))
+        assertEquals(false, ChannelMerge.isStreamingService("📺 ABC Network (Local Affiliates)"))
+        val roku = Channel("p:1", "ABC 7 Chicago", "📺 Roku Channels", "http://x/roku.png", "http://x/1.ts", null)
+        val local = Channel("p:2", "ABC 7 Chicago", "📺 ABC Network (Local Affiliates)", "http://x/wls.png", "http://x/2.ts", null)
+        val r = OneLive.build(listOf(listOf(roku, local)), listOf("P"), uhd = false)
         assertEquals(1, r.channels.size)
         assertEquals("p:2", r.channels[0].key)
         assertEquals("http://x/wls.png", r.channels[0].logo)
-        val r2 = ChannelMerge.merge(listOf(roku, local.copy(logo = null)), uhd = false)
-        assertEquals("http://x/roku.png", r2.channels[0].logo)
+        assertEquals("http://x/roku.png", ChannelMerge.logoOf(listOf(roku, local.copy(logo = null))))
     }
 }
