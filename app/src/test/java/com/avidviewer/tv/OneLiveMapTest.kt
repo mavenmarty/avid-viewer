@@ -64,6 +64,20 @@ class OneLiveMapTest {
         assertEquals("Sports networks", r.channels.first { it.key == shown(0) }.group)
     }
 
+    /** Dec 4, 2026 (owner): a channel name from the map applies to the channel and to its copies. */
+    @Test
+    fun theMapsChannelNamesReachEveryCopy() {
+        val map = OneLive.mapOf(first, uhd = false)
+        fun id(i: Int) = first[i].key.substringAfter(':')
+        val ov = org.json.JSONObject()
+            .put("join", org.json.JSONObject().put(id(8), id(0)))
+            .put("name", org.json.JSONObject().put(id(0), "NBC 9 (KUSA) - Denver"))
+        val m = OneLive.ChannelMap.parse(org.json.JSONObject().put("id", "map_n").put("rev", 1).put("overrides", ov).put("map", map).toString())!!
+        assertEquals("NBC 9 (KUSA) - Denver", m.nameOf(id(0)))
+        assertEquals("a joined copy takes the name", "NBC 9 (KUSA) - Denver", m.nameOf(id(8)))
+        assertEquals(null, m.nameOf(id(4)))
+    }
+
     /** Nov 29, 2026: One Live TV starts on for a new setup; a TV set up before it opts in. */
     @Test
     fun oneLiveTvIsOnForNewSetupsAndOptInForExistingOnes() {

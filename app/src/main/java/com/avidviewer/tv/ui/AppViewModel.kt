@@ -1384,7 +1384,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- shared channel maps (Nov 29, 2026) ----------------
     /** The shared maps the account's playlists use (from the last check-in), by this TV's playlist id. */
+    private var mapRefsMemo: Triple<String, List<Any>, Map<String, com.avidviewer.tv.data.AccountApi.MapRef>>? = null
     private fun mapRefs(): Map<String, com.avidviewer.tv.data.AccountApi.MapRef> {
+        // Dec 4, 2026: kept until the account's maps or the playlists change (channel names ask for every channel).
+        val memo = mapRefsMemo
+        if (memo != null && memo.first == account.maps && memo.second === playlists) return memo.third
+        return mapRefsNow().also { mapRefsMemo = Triple(account.maps, playlists, it) }
+    }
+    private fun mapRefsNow(): Map<String, com.avidviewer.tv.data.AccountApi.MapRef> {
         val refs = runCatching { com.avidviewer.tv.data.AccountApi.mapRefsOf(org.json.JSONArray(account.maps)) }.getOrDefault(emptyList())
         return refs.mapNotNull { r -> playlists.firstOrNull { it.remoteId == r.pl || it.id == r.pl }?.let { it.id to r } }.toMap()
     }
@@ -3038,7 +3045,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun channelName(c: Channel): String = prefs.channelNames[c.key]
         ?: (channelVersions[shownAs[c.key] ?: c.key])?.firstNotNullOfOrNull { prefs.channelNames[it.key] }
+        ?: mapName(c)
+        ?: (channelVersions[shownAs[c.key] ?: c.key])?.firstNotNullOfOrNull { mapName(it) }
         ?: c.name
+
+    /**
+     * Dec 4, 2026 (owner): the name given in the playlist's shared channel map (Admin › Channel maps), the same for
+     * every account. Your own rename still comes first.
+     */
+    private fun mapName(c: Channel): String? {
+        val pid = c.key.substringBefore(':')
+        val ref = mapRefs()[pid] ?: return null
+        val map = loadedMaps[ref.id] ?: mapsFor(listOf(pid))[pid] ?: return null
+        return map.nameOf(c.key.substringAfter(':'))
+    }
 
     fun groups(includeHidden: Boolean = false): List<GroupInfo> =
         (if (includeHidden) groupsAllMemo else groupsMemo).get(channels, prefs, activePlaylist()?.id) { computeGroups(includeHidden) }

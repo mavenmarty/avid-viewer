@@ -278,7 +278,9 @@ object OneLive {
                      private val join: Map<String, String> = emptyMap(), private val split: Set<String> = emptySet(),
                      private val rename: Map<String, String> = emptyMap(),
                      /** The admin's category order (the guide shows these first, in this order). */
-                     val order: List<String> = emptyList()) {
+                     val order: List<String> = emptyList(),
+                     /** Dec 4, 2026 (owner): the admin's channel names (channel id → name), for every account. */
+                     private val names: Map<String, String> = emptyMap()) {
         val size get() = cat.size
         // Nov 29, 2026: the admin's fixes, applied as the website does (maps.js effective()): a split copy is its own
         // channel; a joined channel is shown as the one it joins; categories can be moved and renamed.
@@ -297,6 +299,8 @@ object OneLive {
             return x
         }
         private fun base(chId: String) = cat[chId]?.let { cats.getOrNull(it) }
+        /** The admin's name for the channel [chId] is shown as (or for [chId] itself), if any. */
+        fun nameOf(chId: String): String? = if (names.isEmpty()) null else names[shownId(chId)] ?: names[chId]
         /** The channel's category, null when the map doesn't have it (a channel added since it was built). */
         fun categoryOf(chId: String): String? {
             if (chId !in cat) return null
@@ -307,7 +311,7 @@ object OneLive {
 
         companion object {
             /**
-             * From the website's answer: {"id","rev","overrides":{"cat":{},"join":{},"split":{},"rename":{},"order":[]},
+             * From the website's answer: {"id","rev","overrides":{"cat":{},"join":{},"split":{},"rename":{},"order":[],"name":{}},
              * "map":{"cats":[],"ch":{id: n | [n, shownId]}}}.
              */
             fun parse(text: String): ChannelMap? = runCatching {
@@ -326,7 +330,7 @@ object OneLive {
                 fun strMap(name: String) = ov?.optJSONObject(name)?.let { j -> j.keys().asSequence().associateWith { j.optString(it) } }.orEmpty()
                 val split = ov?.optJSONObject("split")?.let { j -> j.keys().asSequence().filter { j.optBoolean(it) }.toSet() }.orEmpty()
                 val order = ov?.optJSONArray("order")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
-                ChannelMap(o.optString("id"), o.optLong("rev"), cats, cat, shown, strMap("cat"), strMap("join"), split, strMap("rename"), order)
+                ChannelMap(o.optString("id"), o.optLong("rev"), cats, cat, shown, strMap("cat"), strMap("join"), split, strMap("rename"), order, strMap("name").filterValues { it.isNotBlank() })
             }.getOrNull()
         }
     }
