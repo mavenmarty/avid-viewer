@@ -5074,6 +5074,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun tmdbKey(): String = tmdbKeyForTests ?: if (prefs.tmdbKeyEnc.isBlank()) "" else Crypto.decrypt(prefs.tmdbKeyEnc)
     /** Tests: a TMDB key without the device's key store. */
     internal var tmdbKeyForTests: String? = null
+    /** For the screenshot test: a Discover tab's titles (made-up sample titles). */
+    internal fun setDiscoverForTests(tab: String, titles: List<Title>) { discoverLists = discoverLists + (tab to titles); discoverLoadedAt[tab] = System.currentTimeMillis() }
 
     /** Country for release dates and streaming services, from the postal code (US by default). */
     fun region(): String = if (Regex("^[A-Za-z]\\d").containsMatchIn(prefs.postalCode)) "CA" else "US"
