@@ -43,7 +43,8 @@ class FakeEspn(private val byPath: Map<String, String>) : AutoCloseable {
         data class T(val abbr: String, val short: String, val loc: String, val color: String = "112233", val record: String = "1-0", val score: String = "0")
 
         /** One event in ESPN's shape. [nets]: name to market ("national", "home", "away"); [kind] TV or Streaming. */
-        fun event(id: String, start: Long, state: String, away: T, home: T, nets: List<Triple<String, String, String>>, detail: String = "", period: Int = 0, clock: String = ""): JSONObject {
+        fun event(id: String, start: Long, state: String, away: T, home: T, nets: List<Triple<String, String, String>>, detail: String = "", period: Int = 0, clock: String = "",
+                  venue: Triple<String, String, String> = Triple("Test Arena", "Testville", "MN")): JSONObject {
             fun team(t: T, side: String) = JSONObject().put("homeAway", side).put("score", t.score)
                 .put("team", JSONObject().put("abbreviation", t.abbr).put("shortDisplayName", t.short).put("name", t.short).put("location", t.loc)
                     .put("displayName", t.loc + " " + t.short).put("color", t.color).put("logo", "http://127.0.0.1:9/logo/${t.abbr}.png"))
@@ -54,7 +55,7 @@ class FakeEspn(private val byPath: Map<String, String>) : AutoCloseable {
             }
             val status = JSONObject().put("period", period).put("displayClock", clock).put("type", JSONObject().put("state", state).put("shortDetail", detail))
             val comp = JSONObject().put("date", iso(start)).put("status", status).put("geoBroadcasts", geo)
-                .put("venue", JSONObject().put("fullName", "Test Arena").put("address", JSONObject().put("city", "Testville").put("state", "MN")))
+                .put("venue", JSONObject().put("fullName", venue.first).put("address", JSONObject().put("city", venue.second).put("state", venue.third)))
                 .put("competitors", JSONArray().put(team(home, "home")).put(team(away, "away")))
             return JSONObject().put("id", id).put("date", iso(start)).put("competitions", JSONArray().put(comp))
         }
