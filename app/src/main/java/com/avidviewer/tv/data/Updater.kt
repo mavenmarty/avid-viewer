@@ -179,6 +179,9 @@ object Updater {
     fun install(ctx: Context, apk: File) {
         val installer = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        // Dec 4, 2026 (owner): Android 12 and later let an app update itself without the install screen (Google TV,
+        // newer Android TV). Fire TV (Android 11 and older) still asks, as before.
+        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         val id = installer.createSession(params)
         installer.openSession(id).use { session ->
             session.openWrite("avid-viewer", 0, apk.length()).use { os ->
@@ -191,6 +194,9 @@ object Updater {
         }
     }
 }
+
+/** True when updates install without Android's install screen (see [Updater.install]). */
+val installsWithoutAsking: Boolean get() = Build.VERSION.SDK_INT >= 31
 
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {

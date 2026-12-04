@@ -5478,7 +5478,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 downloading = false
                 updateFile = file
-                updateStatus = "Installing ${rel.versionName}…"
+                updateStatus = if (com.avidviewer.tv.data.installsWithoutAsking)
+                    "Installing ${rel.versionName}… Avid Viewer closes when it's done: open it again to use the new version."
+                else "Installing ${rel.versionName}…"
                 installAnswered = false
                 withContext(Dispatchers.IO) { Updater.install(ctx, file) }
                 // Some Fire TVs never answer the installer request: after a while, offer the system install screen.
