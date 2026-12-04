@@ -304,7 +304,20 @@ class ScreenshotTest {
         st.saveChannels(TestData.P1, chs)
         val shows = listOf("Morning Briefing", "Match Day Live", "Saturday Matinee", "Pip & Pals", "Storm Watch", "Island Kitchens")
         val half = 30 * 60_000L; val t0 = (System.currentTimeMillis() / half) * half - half
-        st.saveGuide(TestData.P1, chs.mapIndexed { i, c -> c.epgId!! to (0 until 12).map { k -> com.avidviewer.tv.data.Program(t0 + k * half, t0 + (k + 1) * half, shows[(i + k) % shows.size], null, false) } }.toMap())
+        // Dec 4, 2026: Metro Sports 1 carries made-up games, now and tonight, so Sports finds where to watch them.
+        val liveGame = "Harbor Hawks at Ridge Foxes"; val laterGame = "Bay City Comets at Lakeside Owls"
+        fun showAt(i: Int, k: Int) = if (i == 1 && k in 0..4) liveGame else if (i == 1 && k in 8..11) laterGame else shows[(i + k) % shows.size]
+        st.saveGuide(TestData.P1, chs.mapIndexed { i, c -> c.epgId!! to (0 until 12).map { k -> com.avidviewer.tv.data.Program(t0 + k * half, t0 + (k + 1) * half, showAt(i, k), null, false) } }.toMap())
+        val hawks = FakeEspn.Companion.T("HAR", "Hawks", "Harbor", "c8102e", "9-4-2", "3")
+        val foxes = FakeEspn.Companion.T("RDG", "Foxes", "Ridge", "1f5fa8", "8-6-1", "2")
+        val comets = FakeEspn.Companion.T("BAY", "Comets", "Bay City", "2a7d4f", "10-3-1")
+        val owls = FakeEspn.Companion.T("LAK", "Owls", "Lakeside", "6b3fa0", "6-7-2")
+        val net = listOf(Triple("Metro Sports", "national", "TV"))
+        val espn = FakeEspn(mapOf("hockey/nhl" to FakeEspn.board(
+            FakeEspn.event("901", t0 + 10 * 60_000L, "in", hawks, foxes, net, "8:12 - 2nd", period = 2, clock = "8:12", venue = Triple("Ridge Center", "Ridgeport", "MN")),
+            FakeEspn.event("902", t0 + 8 * half, "pre", comets, owls, net, venue = Triple("Lakeside Arena", "Lakeside", "WI")),
+        )))
+        com.avidviewer.tv.data.EspnFeed.base = espn.base
         st.saveVod(TestData.P1, titles.mapIndexed { i, t ->
             com.avidviewer.tv.data.VodItem("${TestData.P1}:mv$i", TestData.P1, if (i % 2 == 0) "movie" else "series", t, art("p$i.jpg"), "http://127.0.0.1:9/v$i.mp4",
                 seriesId = if (i % 2 == 0) null else "s$i", category = "Drama", added = i.toLong(), year = "2026")
@@ -350,5 +363,11 @@ class ScreenshotTest {
         rule.runOnIdle { vm.discoverDetail = vm.discoverLists["new"]!!.first() }
         settle(2000)
         shot("m-discover-title")
+        // Sports: today's games, the score, and the channel carrying each one.
+        rule.runOnIdle { vm.discoverDetail = null; vm.openSportsScreen() }
+        waitFor { vm.sportGames.any { it.channels.isNotEmpty() } }
+        settle(1500)
+        shot("m-sports")
+        espn.close()
     }
 }
