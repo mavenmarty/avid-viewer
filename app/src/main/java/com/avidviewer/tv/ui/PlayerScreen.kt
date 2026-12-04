@@ -94,7 +94,7 @@ fun PlayerScreen(vm: AppViewModel) {
                     if (it.type == KeyEventType.KeyDown) {
                         val n = it.nativeKeyEvent
                         if (n.repeatCount == 0) { okHeld[0] = true; okHeld[1] = false }
-                        else if (okHeld[0] && !okHeld[1] && (n.isLongPress || n.repeatCount >= 8)) {
+                        else if (okHeld[0] && !okHeld[1] && MenuKey.isHold(n)) {
                             okHeld[1] = true; MenuKey.heldOk(); vm.avPanel = true; infoTick++
                         }
                         return@onKeyEvent true
