@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main, next, ci-check]
+    branches: [main, next, ci-check, messages]
     # Documentation changes don't build or publish a new version.
     paths-ignore:
       - "docs/**"
