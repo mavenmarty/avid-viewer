@@ -1502,6 +1502,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val shownPlaylists: List<Playlist> get() = playlists.filter { isOn(it) }
     fun isOn(p: Playlist) = p.enabled && p.visibleTo(profile)
 
+    /**
+     * Dec 5, 2026 (owner): the playlists this profile may see, switched off ones included: what Settings › Playlists and
+     * Manage channels list. A playlist the account limited to other profiles isn't listed, opened or changed here (it's
+     * managed at avidviewer.app). Playlists added on this device are for every profile.
+     */
+    val profilePlaylists: List<Playlist> get() = playlists.filter { it.visibleTo(profile) }
+    private fun mayManage(id: String) = playlists.firstOrNull { it.id == id }?.visibleTo(profile) == true
+
     /** Playlist that feeds the TV Guide and Sports: switched on, with live TV on (any switched-on one as a last resort). */
     fun activePlaylist(): Playlist? =
         shownPlaylists.firstOrNull { it.id == prefs.activePlaylist && it.liveOn } ?: shownPlaylists.firstOrNull { it.liveOn }
@@ -1631,6 +1639,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Saves changes to a playlist. A blank [pass] keeps the current password. Logins are checked first. */
     fun updatePlaylist(id: String, name: String, type: String, server: String, user: String, pass: String, m3u: String, epg: String) {
+        if (!mayManage(id)) return
         val old = playlists.firstOrNull { it.id == id } ?: return
         val p = old.copy(
             name = name.ifBlank { old.name }, type = type, server = server.trim(), username = user.trim(),
@@ -1667,6 +1676,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Turns a whole playlist on or off. Its data and favorites are kept for when it's turned back on. */
     fun setPlaylistEnabled(id: String, on: Boolean) {
+        if (!mayManage(id)) return
         val p = playlists.firstOrNull { it.id == id } ?: return
         val wasActive = activePlaylist()?.id == id
         replacePlaylist(p.copy(enabled = on))
@@ -1681,6 +1691,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Chooses whether a playlist supplies live TV (with its guide) and movies & series. */
     fun setPlaylistContent(id: String, liveOn: Boolean, vodOn: Boolean) {
+        if (!mayManage(id)) return
         val p = playlists.firstOrNull { it.id == id } ?: return
         val liveTurnedOn = liveOn && !p.liveOn
         val wasActive = activePlaylist()?.id == id
@@ -2083,7 +2094,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (expiryReminder != null) return
         val shown = synchronized(loadStatus) { loadStatus.optJSONObject("expiryShown") }
         for (p in playlists) {
-            if (!p.enabled) continue
+            if (!isOn(p)) continue // Dec 5, 2026: not for playlists this profile can't see
             val stage = expiryStage(expiries[p.id] ?: continue, now) ?: continue
             val last = shown?.optInt(p.id, 0) ?: 0
             if (last == 0 || stage < last) { expiryReminder = p.id to stage; return }
@@ -2572,6 +2583,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun guideSavedAt(playlistId: String): Long = live.guideSavedAt(playlistId)
 
     private fun updateSources(playlistId: String, f: (Playlist) -> Playlist) {
+        if (!mayManage(playlistId)) return
         val p = playlists.firstOrNull { it.id == playlistId } ?: return
         replacePlaylist(f(p))
     }

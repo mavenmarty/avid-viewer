@@ -417,13 +417,15 @@ internal fun ConfirmDialog(c: Confirm, close: () -> Unit) {
  */
 @Composable
 fun PlaylistsScreen(vm: AppViewModel) {
-    var sel by remember { mutableStateOf(vm.activePlaylist()?.id ?: vm.playlists.firstOrNull()?.id ?: ADD_PLAYLIST) }
+    var sel by remember { mutableStateOf(vm.activePlaylist()?.id ?: vm.profilePlaylists.firstOrNull()?.id ?: ADD_PLAYLIST) }
     var editing by remember { mutableStateOf(false) }
     var sources by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<Confirm?>(null) }
     LaunchedEffect(sel) { sources = false }
+    // Dec 5, 2026: another profile chosen while here: start again from a playlist this one may see.
+    LaunchedEffect(vm.profile.id) { if (vm.profilePlaylists.none { it.id == sel }) { sel = vm.activePlaylist()?.id ?: vm.profilePlaylists.firstOrNull()?.id ?: ADD_PLAYLIST; editing = false; sources = false } }
     var formFocused by remember { mutableStateOf(false) }
-    val selP = vm.playlists.firstOrNull { it.id == sel }
+    val selP = vm.profilePlaylists.firstOrNull { it.id == sel }
     val adding = selP == null
     val active = vm.activePlaylist()?.id
     val seenSaves = remember { mutableStateOf(vm.playlistSaved) }
@@ -431,7 +433,7 @@ fun PlaylistsScreen(vm: AppViewModel) {
         if (vm.playlistSaved != seenSaves.value) {
             seenSaves.value = vm.playlistSaved
             editing = false
-            if (sel == ADD_PLAYLIST) sel = vm.prefs.activePlaylist ?: vm.playlists.lastOrNull()?.id ?: ADD_PLAYLIST
+            if (sel == ADD_PLAYLIST) sel = vm.prefs.activePlaylist ?: vm.profilePlaylists.lastOrNull()?.id ?: ADD_PLAYLIST
         }
     }
 
@@ -455,7 +457,7 @@ fun PlaylistsScreen(vm: AppViewModel) {
                     Label("Add playlist", size = 15.sp, color = C.Text, weight = FontWeight.SemiBold)
                 }
             }
-            items(vm.playlists, key = { "pl-" + it.id }) { p ->
+            items(vm.profilePlaylists, key = { "pl-" + it.id }) { p ->
                 val on = p.id == sel
                 Focusable(
                     modifier = Modifier.fillMaxWidth().height(58.dp).activePath(on),
@@ -470,7 +472,7 @@ fun PlaylistsScreen(vm: AppViewModel) {
                     if (on) Glyph("›", C.Accent, 20.sp, Modifier.padding(end = 10.dp))
                 }
             }
-            if (vm.playlists.isEmpty()) item { Label("No playlists yet. Avid Viewer doesn't include any channels; add your provider.", size = 12.sp, lines = Int.MAX_VALUE) }
+            if (vm.profilePlaylists.isEmpty()) item { Label("No playlists yet. Avid Viewer doesn't include any channels; add your provider.", size = 12.sp, lines = Int.MAX_VALUE) }
         }
 
         // 2. Actions and switches for the chosen playlist
@@ -502,7 +504,7 @@ fun PlaylistsScreen(vm: AppViewModel) {
                             "Remove",
                         ) {
                             vm.removePlaylist(selP.id)
-                            sel = vm.playlists.firstOrNull()?.id ?: ADD_PLAYLIST
+                            sel = vm.profilePlaylists.firstOrNull()?.id ?: ADD_PLAYLIST
                             editing = false
                         }
                     }
@@ -947,7 +949,7 @@ fun SettingsScreen(vm: AppViewModel) {
 }
 
 private fun sectionSummary(vm: AppViewModel, id: String): String? = when (id) {
-    "playlists" -> "${vm.playlists.size} added" + (vm.playlists.count { !it.enabled }.takeIf { it > 0 }?.let { " · $it off" } ?: "")
+    "playlists" -> "${vm.profilePlaylists.size} added" + (vm.profilePlaylists.count { !it.enabled }.takeIf { it > 0 }?.let { " · $it off" } ?: "")
     "channels" -> (vm.prefs.hiddenGroups.size + vm.prefs.hiddenChannels.size).let { if (it == 0) "Nothing hidden" else "$it hidden" }
     "guide" -> "Every ${vm.prefs.guideRefreshHours} h" + (vm.epgMatchCount().takeIf { it > 0 }?.let { " · $it matched" } ?: "")
     "location" -> vm.prefs.postalCode.ifBlank { null }?.let { "$it · ${vm.prefs.placeName.substringBefore(',')}" } ?: "Not set"
@@ -1453,12 +1455,13 @@ private fun EditorColumns(vm: AppViewModel, tab: LeTab, modifier: Modifier) {
     val kind = if (tab == LeTab.SERIES) "series" else "movie"
     // Live channels of every playlist (hidden ones included), loaded once per visit.
     var liveData by remember { mutableStateOf<Map<String, List<com.avidviewer.tv.data.Channel>>>(emptyMap()) }
-    LaunchedEffect(live, vm.playlists, vm.channels) {
-        if (live) liveData = vm.playlists.filter { it.liveOn }.associate { it.id to vm.editorChannels(it.id) }
+    LaunchedEffect(live, vm.playlists, vm.channels, vm.profile.id) {
+        if (live) liveData = vm.profilePlaylists.filter { it.liveOn }.associate { it.id to vm.editorChannels(it.id) }
         else vm.ensureVod()
     }
     // Sections: one per playlist, with its categories.
-    val sections: List<Pair<com.avidviewer.tv.data.Playlist, List<LeCat>>> = vm.playlists.map { p ->
+    // Dec 5, 2026: only playlists this profile may see.
+    val sections: List<Pair<com.avidviewer.tv.data.Playlist, List<LeCat>>> = vm.profilePlaylists.map { p ->
         p to if (live) {
             liveData[p.id]?.let { chs -> vm.editorGroups(chs, p.id).map { (raw, n) -> LeCat("L|${p.id}|$raw", p.id, raw, vm.groupName(raw), n) } } ?: emptyList()
         } else {
