@@ -1173,6 +1173,7 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 **Release notes**
 
 - **Subscription end dates.** When your provider says when a playlist's subscription ends, Settings › Playlists shows it, and reminders open 30, 14 and 2 days before (each once, closed with OK). A subscription that has ended shows **Service has expired** when you choose one of its channels or titles; once it's renewed with your provider, it plays again.
+- **What's new messages.** When something new reaches your service (8K movies on demand, say), a short message opens once on each linked device, the next time the app starts or checks in. Close it with OK or Back, or use its button (**Go to Movies**, for example) to go straight there.
 - **Hidden categories aren't downloaded.** Live categories that every profile hides are left out of the channel download when they make up much of a big playlist, so loading channels is lighter on smaller devices. They stay in the List Editor, and showing one downloads it.
 - **Troubleshooting on your account page.** avidviewer.app/account shows how each device's last channel download went and when each subscription ends, with **Reload channels now**.
 - **Event channels get listings from their names.** Pay-per-view and event channels with no guide show the event (or "No event scheduled") from the channel's name, in the guide, Live TV and the info bar.

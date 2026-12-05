@@ -188,6 +188,11 @@ fun AppRoot(vm: AppViewModel) {
         if (!vm.linkRequired && !vm.showWelcome && !vm.choosingProfile) {
             vm.expiredNotice?.let { pid -> ExpiryDialog(vm, pid, expired = true) }
             if (vm.expiredNotice == null && vm.screen != Screen.PLAYER) vm.expiryReminder?.let { (pid, _) -> ExpiryDialog(vm, pid, expired = false) }
+            // Dec 5, 2026: a message from avidviewer.app (new features), after the expiry notices and never over full screen
+            // or the update question.
+            val updateAsking = vm.update != null && vm.updatePromptAllowed && !vm.updatePromptDismissed
+            if (vm.expiredNotice == null && vm.expiryReminder == null && !updateAsking && !vm.startSplash && vm.screen != Screen.PLAYER)
+                vm.announcement?.let { AnnouncementDialog(vm, it) }
         }
         // New version found: ask before updating (never interrupts full-screen viewing).
         val rel = vm.update
@@ -363,6 +368,39 @@ private fun ExpiryDialog(vm: AppViewModel, pid: String, expired: Boolean) {
             }
         },
         confirmButton = { TvButton("OK", primary = true, modifier = Modifier.testTag("expiry-ok")) { close() } },
+    )
+}
+
+/**
+ * A message from avidviewer.app's admin view ("New: 8K movies on demand"), Dec 5, 2026. Looks like the expiry notice:
+ * OK or Back closes it; with a button ("Go to Movies") Close is next to it. Shown once on this device.
+ */
+@Composable
+private fun AnnouncementDialog(vm: AppViewModel, a: com.avidviewer.tv.data.AccountApi.Announcement) {
+    val target = vm.announcementScreen(a)
+    val name = when (target) {
+        Screen.MOVIES -> "Movies"; Screen.SERIES -> "Series"; Screen.GUIDE -> "Live TV"; Screen.SPORTS -> "Sports"
+        Screen.DISCOVER -> "Discover"; Screen.SEARCH -> "Search"; else -> null
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { vm.dismissAnnouncement(open = false) },
+        containerColor = C.Surface,
+        modifier = Modifier.testTag("announcement-dialog"),
+        title = { Text(a.title, color = C.Text, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                a.body.split(Regex("\\n\\s*\\n")).map { it.trim() }.filter { it.isNotEmpty() }.forEach { para ->
+                    Label(para, size = 14.sp, color = C.Soft, lines = Int.MAX_VALUE)
+                }
+            }
+        },
+        confirmButton = {
+            if (target != null && name != null) TvButton("Go to $name", primary = true, modifier = Modifier.testTag("announcement-open")) { vm.dismissAnnouncement(open = true) }
+            else TvButton("OK", primary = true, modifier = Modifier.testTag("announcement-ok")) { vm.dismissAnnouncement(open = false) }
+        },
+        dismissButton = if (target != null && name != null) {
+            { TvButton("Close", modifier = Modifier.testTag("announcement-close")) { vm.dismissAnnouncement(open = false) } }
+        } else null,
     )
 }
 

@@ -40,7 +40,27 @@ object AccountApi {
         /** Nov 26, 2026: the postal code set on the website ("" = removed there) and when; null when never set there. */
         val postalCode: String? = null,
         val postalAt: Long = 0L,
+        /** Dec 5, 2026: messages from avidviewer.app/admin this device hasn't shown yet, oldest first. */
+        val announcements: List<Announcement> = emptyList(),
     )
+
+    /**
+     * Dec 5, 2026: a message sent from the admin view ("New: 8K movies on demand"), shown once on this device like
+     * "Service expires soon". [action]: the screen its button opens (movies, series, live, sports, discover, search),
+     * or null for OK only.
+     */
+    data class Announcement(val id: String, val title: String, val body: String, val action: String? = null) {
+        fun json(): JSONObject = JSONObject().put("id", id).put("title", title).put("body", body).put("action", action ?: JSONObject.NULL)
+        companion object {
+            fun from(o: JSONObject?): Announcement? {
+                o ?: return null
+                val id = o.optString("id"); val title = o.optString("title").trim()
+                if (id.isBlank() || title.isBlank()) return null
+                return Announcement(id, title, o.optString("body").trim(), o.optString("action").takeIf { it.isNotBlank() && it != "null" })
+            }
+            fun list(a: JSONArray?): List<Announcement> = a?.let { (0 until it.length()).mapNotNull { i -> from(it.optJSONObject(i)) } }.orEmpty()
+        }
+    }
     /** One TV's backup in the account (each TV keeps only its most recent). */
     data class CloudBackup(
         val deviceId: String, val name: String, val model: String, val appVersion: String, val createdAt: Long,
@@ -111,7 +131,7 @@ object AccountApi {
                 val postal = o.optJSONObject("postal")
                 Me(o.optString("email"), o.optString("name"), b?.optBoolean("in") == true, b?.optString("tag")?.takeIf { it.isNotBlank() && it != "null" }, o.optBoolean("sendLog"),
                     hosts, renew, o.optBoolean("reloadChannels"), o.optBoolean("checkSubscription"),
-                    postal?.optString("code")?.trim(), postal?.optLong("at") ?: 0L)
+                    postal?.optString("code")?.trim(), postal?.optLong("at") ?: 0L, Announcement.list(o.optJSONArray("announcements")))
             }
             401 -> null
             else -> throw Problem("avidviewer.app answered $code.")
@@ -141,6 +161,10 @@ object AccountApi {
         val (code, o) = call(base, "/api/tv/reseller/renew", JSONObject().put("id", id).put("localId", localId).put("username", username).put("password", password), token)
         return code == 200 && o.optBoolean("ok")
     }
+
+    /** Dec 5, 2026: this device showed message [id] ([opened]: its button was used), so the website doesn't send it again. */
+    fun announcementSeen(token: String, id: String, opened: Boolean, base: String = BASE): Boolean =
+        runCatching { call(base, "/api/tv/announcements/seen", JSONObject().put("id", id).put("opened", opened), token).first == 200 }.getOrDefault(false)
 
     /** Each playlist's last channel load, for the website's Troubleshooting (no channel names, no addresses). */
     fun loadStatus(token: String, playlists: org.json.JSONArray, base: String = BASE): Boolean =

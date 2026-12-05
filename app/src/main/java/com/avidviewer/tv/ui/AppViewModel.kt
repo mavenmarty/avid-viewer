@@ -597,6 +597,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var skippedGroups by mutableStateOf<Map<String, Set<String>>>(emptyMap()); private set
     /** Each playlist's last channel load (website Troubleshooting) and when reseller lines were last checked. */
     private val loadStatus: JSONObject by lazy { store.loadLoadStatus() }
+    /** Dec 5, 2026: the message from avidviewer.app on screen, and the ones waiting (see dismissAnnouncement). */
+    var announcement by mutableStateOf<com.avidviewer.tv.data.AccountApi.Announcement?>(null); private set
+    private var announcementQueue: List<com.avidviewer.tv.data.AccountApi.Announcement> = emptyList()
     private var loadReportJob: Job? = null
     private var loadsReported = false
     /**
@@ -686,6 +689,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (unclaimedReports().isNotEmpty()) claimReports()
                     if (m.reloadChannels) reloadAllLive()
                     takeAccountPostal(m)
+                    takeAnnouncements(m.announcements)
                     resellerAfterCheckIn(token, m)
                     // Once per run (playlists may have changed while it was off); after that, each download reports itself.
                     if (!loadsReported) { loadsReported = true; reportLoadsLater() }
@@ -1199,6 +1203,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         loadExpiries() // before anything plays: an expired playlist says so instead
+        restoreAnnouncements() // messages from the last check-in that weren't shown yet: shown at once this time
         if (prefs.clearCacheOnExit) store.clearCache() // catches exits Android didn't report
         // Memory in use, every 30 s while on screen, so a hard close shows what it was just before (CrashLog).
         if (android.os.Build.FINGERPRINT != "robolectric") viewModelScope.launch {
@@ -2093,6 +2098,69 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             o.put(pid, stage)
         }
         viewModelScope.launch(Dispatchers.IO) { synchronized(loadStatus) { store.saveLoadStatus(loadStatus) } }
+    }
+
+    // ---------------- messages from avidviewer.app (Dec 5, 2026) ----------------
+    /**
+     * A message sent from the admin view ("New: 8K movies on demand"), on screen like "Service expires soon". Each shows
+     * once on this device: the check-in brings new ones (about a minute after start, then every 10 minutes), and ones
+     * not shown yet are kept so the next start shows them at once. Root waits for the start-up screen, the player
+     * and the other notices to be out of the way.
+     */
+    // (announcement and its queue are declared beside loadStatus: start-up (init) already uses them.)
+
+    /** The screen a message's button opens (null: OK only, or a screen this profile can't open). */
+    fun announcementScreen(a: com.avidviewer.tv.data.AccountApi.Announcement): Screen? = when (a.action) {
+        "movies" -> Screen.MOVIES; "series" -> Screen.SERIES; "live" -> Screen.GUIDE
+        "sports" -> Screen.SPORTS; "discover" -> Screen.DISCOVER; "search" -> Screen.SEARCH
+        else -> null
+    }?.takeIf { screenAllowed(it) }
+
+    private fun announcementsSeen(): JSONObject = loadStatus.optJSONObject("announcementsSeen") ?: JSONObject().also { loadStatus.put("announcementsSeen", it) }
+
+    private fun restoreAnnouncements() {
+        if (!account.linked) return
+        val saved = synchronized(loadStatus) { com.avidviewer.tv.data.AccountApi.Announcement.list(loadStatus.optJSONArray("announcements")) }
+        takeAnnouncements(saved, save = false)
+    }
+
+    private fun takeAnnouncements(list: List<com.avidviewer.tv.data.AccountApi.Announcement>, save: Boolean = true) {
+        val fresh = synchronized(loadStatus) {
+            val seen = announcementsSeen()
+            list.filter { !seen.has(it.id) }.distinctBy { it.id }.also { f ->
+                if (save) loadStatus.put("announcements", JSONArray(f.map { it.json() }))
+            }
+        }
+        if (save) viewModelScope.launch(Dispatchers.IO) { synchronized(loadStatus) { store.saveLoadStatus(loadStatus) } }
+        announcementQueue = fresh.filter { it.id != announcement?.id }
+        if (announcement == null) nextAnnouncement()
+    }
+
+    private fun nextAnnouncement() {
+        announcement = announcementQueue.firstOrNull()
+        announcementQueue = announcementQueue.drop(1)
+    }
+
+    /** OK, Close or Back ([open] false), or its button ([open] true: goes to that screen). Never shown here again. */
+    fun dismissAnnouncement(open: Boolean) {
+        val a = announcement ?: return
+        val now = System.currentTimeMillis()
+        synchronized(loadStatus) {
+            val seen = announcementsSeen()
+            seen.put(a.id, now)
+            // Forget ids seen over a year ago (the website stops sending a message long before then).
+            seen.keys().asSequence().toList().forEach { k -> if (now - seen.optLong(k) > 365 * 86_400_000L) seen.remove(k) }
+            val left = com.avidviewer.tv.data.AccountApi.Announcement.list(loadStatus.optJSONArray("announcements")).filter { it.id != a.id }
+            loadStatus.put("announcements", JSONArray(left.map { it.json() }))
+        }
+        val token = account.token
+        viewModelScope.launch(Dispatchers.IO) {
+            synchronized(loadStatus) { store.saveLoadStatus(loadStatus) }
+            token?.let { com.avidviewer.tv.data.AccountApi.announcementSeen(it, a.id, open, accountApi) }
+        }
+        val target = if (open) announcementScreen(a) else null
+        nextAnnouncement()
+        if (target != null) navSelect(target)
     }
 
     /**

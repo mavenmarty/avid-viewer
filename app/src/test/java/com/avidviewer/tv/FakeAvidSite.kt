@@ -24,6 +24,9 @@ class FakeAvidSite : AutoCloseable {
     val reports = mutableListOf<org.json.JSONObject>()
     val claimed = mutableListOf<String>()
     @Volatile var sendLog = false
+    /** Dec 5, 2026: messages /api/tv/me hands out (a JSON array; null: left out, as before), and what devices said they showed. */
+    @Volatile var announcements: String? = null
+    val announcementSeen = java.util.Collections.synchronizedList(mutableListOf<org.json.JSONObject>())
     /** Nov 21, 2026: reseller addresses and renewals /api/tv/me hands out, website requests, and what devices sent. */
     @Volatile var resellerHosts: List<String> = emptyList()
     @Volatile var renew: List<Pair<String, String>> = emptyList()
@@ -107,8 +110,9 @@ class FakeAvidSite : AutoCloseable {
             path == "/api/tv/link/start" -> 200 to """{"userCode":"K7M2QX9P","deviceCode":"DEVICECODE","interval":1,"expiresIn":600,"qrUrl":"$base/link/?c=K7M2QX9P"}"""
             path == "/api/tv/link/poll" -> 200 to (if (approved) """{"status":"approved","token":"TVTOKEN_abcdefghijklmnopqrstuvwxyz","email":"viewer@example.com","name":"Living room","deviceId":"d1"}""" else if (full) """{"status":"pending","full":true,"limit":4}""" else """{"status":"pending"}""")
             path == "/api/tv/link/claim" -> 200 to """{"status":"approved","token":"TVTOKEN_claimedabcdefghijklmnopqrst","email":"viewer@example.com","name":"Den TV","deviceId":"d2"}"""
-            path == "/api/tv/me" -> if (removed || !auth.startsWith("Bearer TVTOKEN_")) 401 to """{"error":"This TV is not linked."}""" else 200 to """{"email":"viewer@example.com","name":"Living room"""" + (beta?.let { ""","beta":$it""" } ?: "") + (if (sendLog) ""","sendLog":true""" else "") + meExtras() + "}"
+            path == "/api/tv/me" -> if (removed || !auth.startsWith("Bearer TVTOKEN_")) 401 to """{"error":"This TV is not linked."}""" else 200 to """{"email":"viewer@example.com","name":"Living room"""" + (beta?.let { ""","beta":$it""" } ?: "") + (if (sendLog) ""","sendLog":true""" else "") + (announcements?.let { ""","announcements":$it""" } ?: "") + meExtras() + "}"
             path == "/api/tv/signout" -> 200 to """{"ok":true}"""
+            path == "/api/tv/announcements/seen" -> { announcementSeen += org.json.JSONObject(body); 200 to """{"ok":true}""" }
             path == "/api/tv/reseller/check" -> {
                 val o = org.json.JSONObject(body); resellerChecks += o
                 val a = o.getJSONArray("playlists")
