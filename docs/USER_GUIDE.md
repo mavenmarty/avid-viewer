@@ -2,7 +2,7 @@
 
 <!-- The version below and the Release notes section are updated automatically after each published build
      (.github/workflows/user-guide.yml). Feature descriptions are written by hand. -->
-This guide covers **Avid Viewer 1.31.1**, the current public release. Avid Viewer is an IPTV player for Android TV and Fire TV. You bring your own provider (an Xtream Codes login or an M3U link); the app doesn't include any channels.
+This guide covers **Avid Viewer 1.32.0**, the current public release. Avid Viewer is an IPTV player for Android TV and Fire TV. You bring your own provider (an Xtream Codes login or an M3U link); the app doesn't include any channels.
 
 **Contents:** [Getting started](#1-getting-started) · [Main menu](#2-main-menu) · [TV Guide](#3-tv-guide) · [Full-screen playback](#4-full-screen-playback) · [Search](#5-search) · [Discover](#6-discover) · [Sports](#7-sports) · [Movies and Series](#8-movies-and-series) · [Settings](#9-settings) ([Profiles](#profiles)) · [Privacy](#10-privacy) · [Troubleshooting](#11-troubleshooting) · [Control4](#12-control4) · [Supplemental services](#13-supplemental-services) · [Cable & satellite](#14-using-your-cable-or-satellite-subscription) · [Free services](#15-free-services) · [Release notes](#release-notes)
 
@@ -995,7 +995,47 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 
 <!-- new-releases: entries for new builds are added automatically below this line -->
 
-### 1.31.1 — November 27, 2026, 10:49 AM CT (current)
+### 1.32.0 — December 6, 2026, 8:08 AM CT (current)
+
+**Change log**
+
+- Settings files survive the power going off; hidden categories come back (#46)
+- Ask whoever reported a problem whether the fix works
+- Hiding movie and series categories no longer freezes the screen (#47)
+- Step back one level at a time; the main menu hides inside Live TV, Movies and Series
+- Each channel once: copies in a category combine, the next version plays if one fails
+- One Live TV: every live playlist's channels in one guide (categories with the same name joined, copies combined, primary playlist first), no playlist step
+- The settings-restore test no longer depends on the status line (the guide's status can follow it)
+- One Live TV: each channel once in the whole guide (matched by name and country, local stations by call sign) in Avid Viewer's common categories
+- One Live TV combines categories too: one 24/7 category, sports by sport (event slots by what they show), other countries by country
+- One Live TV: only adult content goes to Adult (a category named for adults, or XXX/porn/18+/an adult studio in the name), not every name with "adult" (Adult Swim)
+- Choose a live channel's version from its Menu in the guide (Versions), kept for the channel; the details line shows how many versions
+- Live TV category column like Movies (Search, My List, lists, categories); granular sports and service categories; clearest copy decides a channel's category; locals stay local; All last in Movies and Series; Continue watching keeps the highlight beside a title that leaves
+- Shared channel maps on the TV (download, build when asked on an admin's TV, place channels by id); One Live TV load timings in Settings › TV guide
+- One Live TV keeps 1 h back to 6 h ahead of every playlist's guide in memory (a Fire TV Cube ran out of memory); later times read for the channels on screen. Failed map builds are told to the website
+- Sports › Where to watch: OK on another playlist's copy plays that copy, and OK again goes full screen (it previewed again)
+- Shared maps: apply the admin's join, split, rename and category order; One Live TV opt-in for TVs set up before it
+- No channel numbers; the app opens on Continue watching; Live TV, Movies and Series open on My List
+- Playlists show when each was last updated on the device (on the card), including an update that didn't finish; the device reports update starts
+- Live TV from the menu highlights the My List card (not All playlists)
+- Backups retired (#54): no Back up now, daily backup, restore or PIN; earlier backup settings forgotten; user guide updated. Series and Movies keep the highlight while titles load (#52)
+- Settings › TV guide: the One Live TV switch also shows for one live playlist with a shared map
+- Fix the freeze in Settings › TV guide and at start-up (crash AVR-ea0d75ae): channels are combined in the background, and the patterns for matching names are built once. One Live TV can be switched on with one live playlist
+- Full screen: hold OK opens Picture & sound (remotes without a Menu button)
+- Hold OK opens options everywhere (from the remote's repeats, not a timed long click), and the rest of that press is ignored so nothing in the options is chosen by it
+- M3U: event slots numbered apart from channels (~e1…), so a channel keeps its id when a game shares its stream (shared maps missed such channels)
+- A combined channel shows a rename made on any of its versions (One Live TV and Combine copies looked as if renames were cleared)
+- Screenshots for a marketing sheet: Continue watching and Discover with sample titles and generated artwork
+- Marketing screenshots: made-up channels, programmes and titles with artwork
+- New episodes found sooner: hourly checks, each series every 3 hours, and when Continue watching opens
+- Hold OK: options need a real hold (0.8 s) and open when OK is let go, so a normal press picks the channel and the hold doesn't choose an option
+- Marketing screenshots: a Sports picture with made-up teams and the channel carrying each game
+- Updates install without Android's install screen on Android 12 and later (Google TV, newer Android TV)
+- Channel names from the shared channel map (for every account); streaming-service copies (Roku, Sling, Tubi, Prime Channels) play last and lend their logo only when no other copy has one
+- Playlists on the provider's other addresses connect to the reseller address set on the website
+- One Live TV is off until turned on (new setups too); neutral names in tests and examples; user guide for 1.32.0: opens on Continue watching, My List, Live TV category list, each channel once, Versions, hold OK, last updated, updates on Android 12+
+
+### 1.31.1 — November 27, 2026, 10:49 AM CT
 
 **Release notes**
 
