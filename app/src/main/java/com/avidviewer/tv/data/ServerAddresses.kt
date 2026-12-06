@@ -14,12 +14,11 @@ object ServerAddresses {
         this.from = from.map { it.trim().lowercase() }.filter { it.isNotBlank() && it != this.to }.toSet()
     }
 
-    /** As JSON, to keep between starts. */
-    fun save(): String = org.json.JSONObject().put("to", to).put("from", org.json.JSONArray(from.toList())).toString()
+    /** As text ("to|from,from"), to keep between starts. */
+    fun save(): String = to + "|" + from.joinToString(",")
     fun load(s: String?) {
-        val o = runCatching { org.json.JSONObject(s ?: return) }.getOrNull() ?: return
-        val a = o.optJSONArray("from")
-        set(o.optString("to"), (0 until (a?.length() ?: 0)).map { a!!.optString(it) })
+        val parts = (s ?: return).split('|', limit = 2)
+        if (parts.size == 2) set(parts[0], parts[1].split(','))
     }
 
     /** [url] on the address in use when its host is one of the others; else unchanged. */
