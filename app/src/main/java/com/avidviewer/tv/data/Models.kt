@@ -174,8 +174,9 @@ data class Prefs(
     val showSuggestions: Boolean = true,
     /** Nov 28, 2026: copies of a channel in one category (HD, FHD, 4K…) show as one channel (Settings › TV guide). */
     val combineCopies: Boolean = true,
-    /** One Live TV: every live playlist's channels in one guide, no playlist step (Nov 28, 2026). */
-    val oneLiveTv: Boolean = true,
+    /** One Live TV: every live playlist's channels in one guide, no playlist step (Nov 28, 2026). Off until turned on
+     *  in Settings › TV guide (Dec 6, 2026, owner: every setup opts in). */
+    val oneLiveTv: Boolean = false,
     /** Live channel → the version chosen for it in the guide (Menu › Versions), played first from then on. */
     val liveVersions: Map<String, String> = emptyMap(),
     /** Channels the user dismissed from the suggestions. */
@@ -315,7 +316,7 @@ data class Prefs(
                 epgMap = strMap(o.optJSONObject("epgMap")),
                 showSuggestions = o.optBoolean("showSuggestions", true),
                 combineCopies = o.optBoolean("combineCopies", true),
-                // New setups start with One Live TV on (the default above); a TV set up before it has no key and opts in. Nov 29, 2026.
+                // Off unless turned on (Dec 6, 2026, owner: new setups too).
                 oneLiveTv = o.optBoolean("oneLiveTv", false),
                 liveVersions = strMap(o.optJSONObject("liveVersions")),
                 dismissedSuggestions = strList(o.optJSONArray("dismissedSuggestions")).toSet(),

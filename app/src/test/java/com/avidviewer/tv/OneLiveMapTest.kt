@@ -79,12 +79,12 @@ class OneLiveMapTest {
         assertEquals(null, m.nameOf(id(4)))
     }
 
-    /** Nov 29, 2026: One Live TV starts on for a new setup; a TV set up before it opts in. */
+    /** Dec 6, 2026 (owner): One Live TV is off for every setup, new or old, until turned on; turning it on is kept. */
     @Test
-    fun oneLiveTvIsOnForNewSetupsAndOptInForExistingOnes() {
-        assertEquals(true, com.avidviewer.tv.data.Prefs().oneLiveTv)
+    fun oneLiveTvIsOffUntilTurnedOn() {
+        assertEquals(false, com.avidviewer.tv.data.Prefs().oneLiveTv)
         val old = com.avidviewer.tv.data.Prefs().toJson().apply { remove("oneLiveTv") }
         assertEquals(false, com.avidviewer.tv.data.Prefs.fromJson(old).oneLiveTv)
-        assertEquals(true, com.avidviewer.tv.data.Prefs.fromJson(com.avidviewer.tv.data.Prefs().toJson()).oneLiveTv)
+        assertEquals(true, com.avidviewer.tv.data.Prefs.fromJson(com.avidviewer.tv.data.Prefs(oneLiveTv = true).toJson()).oneLiveTv)
     }
 }
