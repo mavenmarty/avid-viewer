@@ -9,12 +9,12 @@ import java.util.TimeZone
  *
  * Providers rename their event slots to say what's on, in a handful of formats:
  *
- *     LIVE | GRAND SLAM OF CURLING | Sat 21 Nov 06:30 EST (US) | 8K EXCLUSIVE | US: ESPN+ PPV 2
+ *     LIVE | GRAND SLAM OF CURLING | Sat 21 Nov 06:30 EST (US) | XX EXCLUSIVE | US: ESPN+ PPV 2
  *     Next | Cheminots vs. Kouilou | Ligue 1 | 2026-11-21 | 13:00 (GMT) | GB: DAZN PPV 22
  *     US (ESPN+ 209) | Real Madrid vs. Celta de Vigo Nov 21 2:30PM ET (2026-11-21 14:30:10)
  *     NCAAM: Siena vs Bucknell @ Nov 21 11:00 AM :NCAAB  02
  *     LIVE EVENT 01 - 10am UFC Fight Night Prochazka v Stirling
- *     - NO EVENT STREAMING - | 8K EXCLUSIVE | US: ESPN+ PPV 527
+ *     - NO EVENT STREAMING - | XX EXCLUSIVE | US: ESPN+ PPV 527
  *
  * Such a channel gets the guide id [ID_PREFIX] + its key (see AppViewModel.epgIdOf), and
  * [LiveDb.guide] answers that id with [programs]: "Next: …", the event, "Ended: …", or

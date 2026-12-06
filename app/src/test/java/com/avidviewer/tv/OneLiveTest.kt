@@ -37,7 +37,7 @@ class OneLiveTest {
         ch("m", "AM | USA | ENTERTAINMENT", "##### ENTERTAINMENT #####"), ch("m", "AM | USA | ENTERTAINMENT", "US - A&E EAST HD ◉"),
         ch("m", "AM | USA | ENTERTAINMENT", "US - A&E WEST HD"), ch("m", "AM | USA | NEWS", "US - CNN HD"),
     )
-    private val r = OneLive.build(listOf(first, second, third), listOf("8K Live", "B1G", "Marcos"), uhd = false)
+    private val r = OneLive.build(listOf(first, second, third), listOf("Live A", "B1G", "Marcos"), uhd = false)
     private val dump = r.channels.joinToString("\n") { c -> "${c.group} | ${c.name} [${c.key}]" + (r.versions[c.key]?.drop(1)?.joinToString(", ", "  + ") { "${it.name} [${it.key}]" } ?: "") }
     private val inputs = first + second + third
     /** The channel shown for the input channel called [name] in playlist [pid] (itself, or the copy it's shown as). */
@@ -51,7 +51,7 @@ class OneLiveTest {
 
     @Test
     fun aChannelShowsOnceInTheWholeGuideWithItsCopiesBehindIt() {
-        // ESPN from four 8K categories and B1G: one channel; 8K's copies first (best quality first), then B1G's.
+        // ESPN from four Live A categories and B1G: one channel; Live A's copies first (best quality first), then B1G's.
         assertTrue(dump, same("k" to "ESPN", "k" to "ESPN (Backup)", "k" to "Espn", "k" to "ESPN (720p)", "b" to "US ESPN"))
         val espn = r.versions[shown("ESPN").key]!!
         assertEquals(dump, listOf("k", "k", "k", "k", "b"), espn.map { it.key.substringBefore(':') })
@@ -114,13 +114,13 @@ class OneLiveTest {
         val b = listOf(c("p", "24/7 CHANNELS", "24/7 FRIENDS"), c("p", "USA NFL", "NFL Network"), c("p", "GERMAN BUNDESLIGA", "Bundesliga 1"),
             c("p", "AUSTRALIAN TV", "Seven Network"), c("p", "USA NHL", "NHL 04: Wild @ Jets"))
         val m = listOf(c("m", "AM | USA | 24/7", "24/7 | The Office"), c("m", "AM | USA | NFL", "NFL 05: Vikings @ Lions"), c("m", "AM | USA | ESPN PLUS", "ESPN+ 12: Iowa vs Purdue (Basketball)"))
-        val r = OneLive.build(listOf(a, b, m), listOf("8K Live", "PDS Live", "Marcos"), uhd = false)
+        val r = OneLive.build(listOf(a, b, m), listOf("Live A", "PDS Live", "Marcos"), uhd = false)
         val byName = r.channels.associateBy { it.name }
         val d = r.channels.joinToString("\n") { "${it.group} | ${it.name}" }
         for (n in listOf("24/7 | Friends", "24/7 | Seinfeld 1", "24/7 | The Office")) assertEquals(d, OneLive.ALWAYS_ON, byName[n]?.group)
         // The same 24/7 channel in two playlists is one.
         assertEquals(d, "p:z8", r.versions["k:z0"]?.getOrNull(1)?.key)
-        // NFL from three playlists, games and NFL Network: one NFL category, 8K's first.
+        // NFL from three playlists, games and NFL Network: one NFL category, Live A's first.
         val nfl = r.channels.filter { it.group == OneLive.NFL }.map { it.name }
         assertEquals(d, listOf("NFL 01: Bears @ Packers", "NFL Network", "NFL 05: Vikings @ Lions"), nfl)
         assertEquals(d, "NBA", byName["NBA 03: Lakers vs Celtics"]?.group)
@@ -143,7 +143,7 @@ class OneLiveTest {
         val l = listOf(c("AM | USA | ENTERTAINMENT", "US - ADULT SWIM EAST HD"), c("🧸 Kids Channels", "Adult Swim"), c("US | Entertainment", "US Young Adult Classics"),
             c("ADULT", "XXX: ADULT CHANNEL 1"), c("For Adults", "Channel 7"), c("XXX | Adults", "US Studio One"), c("ADULT PREMIUM", "Premium 1"),
             c("US | Entertainment", "Playboy TV"))
-        val r = OneLive.build(listOf(l), listOf("8K Live"), uhd = false)
+        val r = OneLive.build(listOf(l), listOf("Live A"), uhd = false)
         val g = r.channels.associate { it.name to it.group }
         assertTrue(g.toString(), g["US - ADULT SWIM EAST HD"] != OneLive.ADULT && g["US Young Adult Classics"] != OneLive.ADULT)
         assertTrue(g.toString(), r.channels.none { it.group == OneLive.ADULT && it.name.contains("Swim", true) })
@@ -157,7 +157,7 @@ class OneLiveTest {
         fun c(p: String, g: String, name: String) = Channel("$p:v${i++}", name, g, null, "http://x/$i.ts", null)
         val a = listOf(c("k", "🥏 DirecTV", "Sho X Bet"), c("k", "🥏 DirecTV", "Newsmax 2"), c("k", "🥏 DirecTV", "Free Speech TV"))
         val b = listOf(c("p", "USA TV WEST", "US: Show X BET"), c("p", "PREMIUM MOVIES", "US : SHO X BET"), c("p", "NEWS NETWORKS", "US: Free Speech TV"))
-        val r = OneLive.build(listOf(a, b), listOf("8K Live", "PDS Live"), uhd = false)
+        val r = OneLive.build(listOf(a, b), listOf("Live A", "PDS Live"), uhd = false)
         val d = r.channels.joinToString("\n") { "${it.group} | ${it.name} " + r.versions[it.key]?.map { v -> v.key } }
         // Every SHO X BET is one channel, in Movies.
         assertEquals(d, 1, r.channels.count { it.name.contains("bet", true) })
@@ -176,7 +176,7 @@ class OneLiveTest {
             c("CA| TSN+ PPV", "TSN+ 14"), c("🏟️ College Basketball", "NCAAB 03: Duke vs UNC"), c("🏟️ College Football", "NCAAF 04: Iowa vs Ohio State"),
             c("🏎️ Formula 1", "F1 05: Abu Dhabi GP"), c("UK| UFC PPV", "UFC 06: Main card"), c("AM | USA | ABC", "US - ABC 6 NEWS FARGO"),
             c("📰 News Networks", "ABC News Live"), c("USA FOX LOCALS", "FOX News Fargo"), c("🔴 ESPN+ ⱽᴵᴾ", "ESPN+ 99: Iowa vs Purdue"))
-        val r = OneLive.build(listOf(l), listOf("8K Live"), uhd = false)
+        val r = OneLive.build(listOf(l), listOf("Live A"), uhd = false)
         val g = r.channels.associate { it.name to it.group }
         assertEquals(g.toString(), "WNBA", g["WNBA 01: Lynx vs Storm"]); assertEquals(g.toString(), "NBA", g["NBA 02: Bulls vs Heat"])
         assertEquals(g.toString(), "TSN+", g["TSN+ 14"]); assertEquals(g.toString(), "ESPN+", g["ESPN+ 99: Iowa vs Purdue"])
