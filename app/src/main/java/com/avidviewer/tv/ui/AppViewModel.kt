@@ -19,6 +19,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.avidviewer.tv.data.Channel
+import com.avidviewer.tv.data.ServerAddresses
 import com.avidviewer.tv.data.EventNames
 import com.avidviewer.tv.data.Catalog
 import com.avidviewer.tv.data.EpgSource
@@ -706,6 +707,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (unclaimedReports().isNotEmpty()) claimReports()
                     if (m.reloadChannels) reloadAllLive()
                     takeAccountPostal(m)
+                    takeServerMove(m)
                     viewModelScope.launch { runCatching { takeMaps(token, m.maps) } }
                     m.liveOrder?.let { o -> if (o != liveOrder) { liveOrderCache = o; account.liveOrder = o.joinToString(","); favDataTick++; trail("live order from the account"); if (oneLive) loadActive(refresh = false) } }
                     account.fixChecks = org.json.JSONArray(m.fixChecks.map { org.json.JSONObject().put("id", it.id).put("text", it.text).put("fixedIn", it.fixedIn) }).toString()
@@ -2120,6 +2122,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         return true
+    }
+
+    // ---------------- provider addresses (Dec 5, 2026, owner) ----------------
+    private val addressPrefs get() = getApplication<Application>().getSharedPreferences("server-addresses", android.content.Context.MODE_PRIVATE)
+    init { runCatching { ServerAddresses.load(addressPrefs.getString("move", null)) } }
+    /** The provider address in use and the others moved to it, from the check-in; kept for the next start. */
+    private fun takeServerMove(m: com.avidviewer.tv.data.AccountApi.Me) {
+        ServerAddresses.set(m.serverMove?.first, m.serverMove?.second.orEmpty())
+        runCatching { addressPrefs.edit().putString("move", ServerAddresses.save()).apply() }
     }
 
     // ---------------- reseller lines (Nov 21, 2026) ----------------
@@ -6092,7 +6103,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         playerError = null
         playback.started(item.key, live = false)
         decoders.startingNow(item.key); decoderRetried = null
-        player.setMediaItem(MediaItem.fromUri(item.url), if (fromStart) 0L else resumeOf(item.key))
+        player.setMediaItem(MediaItem.fromUri(com.avidviewer.tv.data.ServerAddresses.move(item.url)), if (fromStart) 0L else resumeOf(item.key))
         tracksChanged(androidx.media3.common.Tracks.EMPTY)
         player.prepare()
         player.playWhenReady = true
@@ -6823,9 +6834,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var versionWatch: Job? = null
     @Volatile private var pictureAt = 0L
 
-    private fun liveItem(url: String) = MediaItem.Builder().setUri(url).apply {
+    private fun liveItem(url0: String) = ServerAddresses.move(url0).let { url -> MediaItem.Builder().setUri(url).apply {
         if (url.contains(".m3u8", ignoreCase = true)) setMimeType(MimeTypes.APPLICATION_M3U8)
-    }.build()
+    }.build() }
 
     /** A combined channel that shows no picture within 8 s of starting goes on to its next version. */
     private fun watchVersionStart(key: String) {

@@ -120,7 +120,7 @@ object Xtream {
     /** An Xtream login for [p]: itself, or an M3U link of the get.php?username=…&password=… kind on an Xtream server. */
     fun loginOf(p: Playlist): Playlist? {
         if (p.isXtream) return p.takeIf { it.username.isNotBlank() && it.password.isNotBlank() }
-        val uri = runCatching { java.net.URI(p.m3uUrl.trim()) }.getOrNull() ?: return null
+        val uri = runCatching { java.net.URI(ServerAddresses.move(p.m3uUrl.trim())) }.getOrNull() ?: return null
         if (uri.host == null || !uri.path.orEmpty().endsWith("get.php")) return null
         val q = uri.rawQuery.orEmpty().split('&').mapNotNull { kv -> kv.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to java.net.URLDecoder.decode(it[1], "UTF-8") } }.toMap()
         val u = q["username"].orEmpty(); val pw = q["password"].orEmpty()
@@ -222,7 +222,7 @@ object M3u {
     fun read(p: Playlist, onVod: ((VodItem) -> Unit)?): List<Channel> = ArrayList<Channel>().also { l -> read(p, { l.add(it) }, onVod) }
 
     /** Hands each live channel to [onLive] and each movie/series entry to [onVod] as the file is read; returns live count. */
-    fun read(p: Playlist, onLive: (Channel) -> Unit, onVod: ((VodItem) -> Unit)?): Int = Net.open(p.m3uUrl.trim()) { input ->
+    fun read(p: Playlist, onLive: (Channel) -> Unit, onVod: ((VodItem) -> Unit)?): Int = Net.open(ServerAddresses.move(p.m3uUrl.trim())) { input ->
         var n = 0
         var pending: Triple<String, Map<String, String>, String?>? = null
         // Named after the stream address, not the position, so a changed list doesn't shift favorites.
@@ -273,7 +273,7 @@ object M3u {
 
     /** M3U Plus lists often name their guide in the header: url-tvg="...". */
     fun headerGuideUrl(p: Playlist): String? = try {
-        Net.open(p.m3uUrl.trim()) { input ->
+        Net.open(ServerAddresses.move(p.m3uUrl.trim())) { input ->
             val first = input.bufferedReader().readLine() ?: ""
             attr.findAll(first).firstOrNull { it.groupValues[1].lowercase() in setOf("url-tvg", "x-tvg-url") }?.groupValues?.get(2)
         }

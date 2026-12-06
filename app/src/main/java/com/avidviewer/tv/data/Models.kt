@@ -37,7 +37,7 @@ data class Playlist(
     fun xtreamBase(): String {
         var s = server.trim().trimEnd('/')
         if (!s.startsWith("http://") && !s.startsWith("https://")) s = "http://$s"
-        return s
+        return ServerAddresses.move(s)
     }
 
     /** The provider's own guide address (Xtream); for M3U it comes from the file's header. */

@@ -46,6 +46,8 @@ object AccountApi {
         val liveOrder: List<String>? = null,
         /** Nov 29, 2026: shared channel maps this account's playlists use. */
         val maps: List<MapRef> = emptyList(),
+        /** Dec 5, 2026: the provider address in use and the other addresses moved to it (null: nothing to move). */
+        val serverMove: Pair<String, List<String>>? = null,
     )
     /**
      * A shared channel map ([id], built [rev]) for account playlist [pl]; [build]: this TV (an admin's) is asked to
@@ -120,7 +122,9 @@ object AccountApi {
                     hosts, renew, o.optBoolean("reloadChannels"), o.optBoolean("checkSubscription"),
                     postal?.optString("code")?.trim(), postal?.optLong("at") ?: 0L, fixChecksOf(o.optJSONArray("verify")),
                     o.optJSONArray("liveOrder")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } },
-                    mapRefsOf(o.optJSONArray("maps")))
+                    mapRefsOf(o.optJSONArray("maps")),
+                    o.optJSONObject("serverAddresses")?.let { sa -> sa.optString("to").takeIf { it.isNotBlank() }?.let { to ->
+                        to to (sa.optJSONArray("from")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()) } })
             }
             401 -> null
             else -> throw Problem("avidviewer.app answered $code.")
