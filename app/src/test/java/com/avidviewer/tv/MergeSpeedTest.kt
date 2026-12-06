@@ -28,9 +28,9 @@ class MergeSpeedTest {
     @Test
     fun oneLiveOverTwentyThousandChannelsIsQuick() {
         val chs = list(20_000)
-        OneLive.build(listOf(chs.take(500)), listOf("8K"), uhd = false)
+        OneLive.build(listOf(chs.take(500)), listOf("Live A"), uhd = false)
         val t = System.nanoTime()
-        OneLive.build(listOf(chs), listOf("8K"), uhd = false)
+        OneLive.build(listOf(chs), listOf("Live A"), uhd = false)
         val ms = (System.nanoTime() - t) / 1_000_000
         assertTrue("One Live took $ms ms", ms < 8_000)
     }

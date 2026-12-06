@@ -6883,7 +6883,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Which version of [key] is playing now, or null when [key] isn't playing. */
     fun versionNowPlaying(key: String): Int? = if (currentKey == key && vodPlaying == null && !streamParked) versionPlaying else null
 
-    /** A version's line: its quality and the playlist it's from ("FHD · 8K Live"). */
+    /** A version's line: its quality and the playlist it's from ("FHD · Home TV"). */
     fun versionText(v: Channel): String = listOf(com.avidviewer.tv.data.ChannelMerge.versionLabel(v).takeIf { it != v.name }, playlistName(v))
         .filter { !it.isNullOrBlank() }.joinToString(" · ")
 

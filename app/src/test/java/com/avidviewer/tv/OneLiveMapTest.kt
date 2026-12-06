@@ -28,8 +28,8 @@ class OneLiveMapTest {
         val map = OneLive.mapOf(first, uhd = false)
         val text = org.json.JSONObject().put("id", "map_x").put("rev", 7).put("overrides", org.json.JSONObject().put("cat", org.json.JSONObject().put(first[4].key.substringAfter(':'), "Movies"))).put("map", map).toString()
         val m = OneLive.ChannelMap.parse(text)!!
-        val plain = OneLive.build(listOf(first), listOf("8K Live"), uhd = false)
-        val mapped = OneLive.build(listOf(first), listOf("8K Live"), uhd = false, maps = mapOf("k" to m))
+        val plain = OneLive.build(listOf(first), listOf("Live A"), uhd = false)
+        val mapped = OneLive.build(listOf(first), listOf("Live A"), uhd = false, maps = mapOf("k" to m))
         fun groupsOf(r: OneLive.Result) = r.channels.associate { (r.shownAs[it.key] ?: it.key) to it.group }
         val a = groupsOf(plain); val b = groupsOf(mapped)
         // Same channels shown, same copies, same categories, except the fixed one.
@@ -39,7 +39,7 @@ class OneLiveMapTest {
         assertEquals("the admin's fix", "Movies", mapped.channels.first { it.key == (mapped.shownAs[first[4].key] ?: first[4].key) }.group)
         // A channel added since the map was built goes by the rules.
         val added = Channel("k:new1", "CNN International", "📰 News", null, "http://x/new.ts", null)
-        val more = OneLive.build(listOf(first + added), listOf("8K Live"), uhd = false, maps = mapOf("k" to m))
+        val more = OneLive.build(listOf(first + added), listOf("Live A"), uhd = false, maps = mapOf("k" to m))
         assertEquals(OneLive.NEWS, more.channels.first { it.key == "k:new1" || more.shownAs["k:new1"] == it.key }.group)
     }
 
@@ -54,7 +54,7 @@ class OneLiveMapTest {
             .put("rename", org.json.JSONObject().put("Sports", "Sports networks"))
             .put("order", org.json.JSONArray().put("Kids").put("Sports networks"))
         val m = OneLive.ChannelMap.parse(org.json.JSONObject().put("id", "map_y").put("rev", 1).put("overrides", ov).put("map", map).toString())!!
-        val r = OneLive.build(listOf(first), listOf("8K Live"), uhd = false, maps = mapOf("k" to m))
+        val r = OneLive.build(listOf(first), listOf("Live A"), uhd = false, maps = mapOf("k" to m))
         fun shown(i: Int) = r.shownAs[first[i].key] ?: first[i].key
         assertEquals("split off", first[5].key, shown(5))
         assertEquals("A&E stays", true, shown(4) != shown(5))
@@ -79,12 +79,12 @@ class OneLiveMapTest {
         assertEquals(null, m.nameOf(id(4)))
     }
 
-    /** Nov 29, 2026: One Live TV starts on for a new setup; a TV set up before it opts in. */
+    /** Dec 6, 2026 (owner): One Live TV is off for every setup, new or old, until turned on; turning it on is kept. */
     @Test
-    fun oneLiveTvIsOnForNewSetupsAndOptInForExistingOnes() {
-        assertEquals(true, com.avidviewer.tv.data.Prefs().oneLiveTv)
+    fun oneLiveTvIsOffUntilTurnedOn() {
+        assertEquals(false, com.avidviewer.tv.data.Prefs().oneLiveTv)
         val old = com.avidviewer.tv.data.Prefs().toJson().apply { remove("oneLiveTv") }
         assertEquals(false, com.avidviewer.tv.data.Prefs.fromJson(old).oneLiveTv)
-        assertEquals(true, com.avidviewer.tv.data.Prefs.fromJson(com.avidviewer.tv.data.Prefs().toJson()).oneLiveTv)
+        assertEquals(true, com.avidviewer.tv.data.Prefs.fromJson(com.avidviewer.tv.data.Prefs(oneLiveTv = true).toJson()).oneLiveTv)
     }
 }

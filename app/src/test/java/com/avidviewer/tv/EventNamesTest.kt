@@ -30,9 +30,9 @@ class EventNamesTest {
     @Test
     fun readsEachNameFormat() {
         val cases = mapOf(
-            "LIVE | GRAND SLAM OF CURLING | Sat 21 Nov 06:30 EST (US) | 8K EXCLUSIVE | US: ESPN+ PPV 2" to ("GRAND SLAM OF CURLING" to "11-21 11:30"),
-            "Next | Cheminots vs. Kouilou | Ligue 1 | 2026-11-21 | 13:00 (GMT) | 8K EXCLUSIVE | GB: DAZN PPV 22" to ("Cheminots vs. Kouilou" to "11-21 13:00"),
-            "End | ST World Tour: Seoul 1 | all | 21-11-2026 | 00:00 (GMT) | 8K EXCLUSIVE | US: SOCCER PPV 1" to ("ST World Tour: Seoul 1" to "11-21 00:00"),
+            "LIVE | GRAND SLAM OF CURLING | Sat 21 Nov 06:30 EST (US) | XX EXCLUSIVE | US: ESPN+ PPV 2" to ("GRAND SLAM OF CURLING" to "11-21 11:30"),
+            "Next | Cheminots vs. Kouilou | Ligue 1 | 2026-11-21 | 13:00 (GMT) | XX EXCLUSIVE | GB: DAZN PPV 22" to ("Cheminots vs. Kouilou" to "11-21 13:00"),
+            "End | ST World Tour: Seoul 1 | all | 21-11-2026 | 00:00 (GMT) | XX EXCLUSIVE | US: SOCCER PPV 1" to ("ST World Tour: Seoul 1" to "11-21 00:00"),
             "US (ESPN+ 209) | Real Madrid vs. Celta de Vigo Nov 21 2:30PM ET (2026-11-21 14:30:10)" to ("Real Madrid vs. Celta de Vigo" to "11-21 19:30"),
             "(US) (BTN+ 068) | Basketball (W): Penn at UCLA (2026-11-29 16:50:00)" to ("Basketball (W): Penn at UCLA" to "11-29 21:50"),
             "NCAAM: Siena vs Bucknell @ Nov 21 11:00 AM :NCAAB  02" to ("NCAAM: Siena vs Bucknell" to "11-21 16:00"),
@@ -47,7 +47,7 @@ class EventNamesTest {
 
     @Test
     fun emptySlotsAndOrdinaryChannels() {
-        for (n in listOf("- NO EVENT STREAMING - | 8K EXCLUSIVE | US: ESPN+ PPV 527", ":NCAAB  66", "US (WNBA 31) |  (2098-12-31 13:00:30)"))
+        for (n in listOf("- NO EVENT STREAMING - | XX EXCLUSIVE | US: ESPN+ PPV 527", ":NCAAB  66", "US (WNBA 31) |  (2098-12-31 13:00:30)"))
             assertNull(n, ev(n)!!.title)
         for (n in listOf("US: ESPN HD", "24/7: 30 ROCK", "####### ESPN+ PPV #######", "BBC One HD", "Sky Sports News"))
             assertNull(n, ev(n))
@@ -75,7 +75,7 @@ class EventNamesTest {
             val live = LiveDb(catalog)
             val t = System.currentTimeMillis()
             val at = SimpleDateFormat("EEE d MMM HH:mm", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(t + 3600_000L)
-            val name = "LIVE | Big Fight | $at GMT (UK) | 8K EXCLUSIVE | UK: PPV 2"
+            val name = "LIVE | Big Fight | $at GMT (UK) | XX EXCLUSIVE | UK: PPV 2"
             live.replacingChannels("p") { add ->
                 add(Channel("p:a", name, "EVENTS", null, "http://x/live/u/p/1.ts", null))
                 add(Channel("p:b", "News HD", "News", null, "http://x/live/u/p/2.ts", null))
