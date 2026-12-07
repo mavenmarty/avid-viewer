@@ -45,6 +45,9 @@ class FakeAvidSite : AutoCloseable {
     val playing = java.util.Collections.synchronizedList(mutableListOf<org.json.JSONObject>())
     /** The next Watching now report is told to stop (Stop stream on the website). */
     @Volatile var stopNext = false
+    /** Dec 7, 2026: what devices sent to /api/tv/visibility, and whether the account takes it (false: it changed after). */
+    val visibilityPosts = java.util.Collections.synchronizedList(mutableListOf<org.json.JSONObject>())
+    @Volatile var visibilityApplies = true
     /** 1.16.0: what devices sent to /api/tv/sync, and the next answer (then empty). */
     val syncs = java.util.Collections.synchronizedList(mutableListOf<org.json.JSONObject>())
     @Volatile var syncReply: org.json.JSONObject? = null
@@ -198,6 +201,27 @@ class FakeAvidSite : AutoCloseable {
                 }
                 200 to org.json.JSONObject().put("enabled", historyEnabled).put("key", historySealed ?: org.json.JSONObject.NULL)
                     .put("tmdb", tmdbBlob?.let { org.json.JSONObject().put("blob", it).put("at", now) } ?: org.json.JSONObject.NULL).put("profiles", out).toString()
+            }
+            path == "/api/tv/visibility" -> {
+                val b = org.json.JSONObject(body); visibilityPosts += b
+                val out = org.json.JSONArray()
+                val sent = b.optJSONArray("profiles") ?: org.json.JSONArray()
+                for (i in 0 until sent.length()) {
+                    val s = sent.getJSONObject(i); val id = s.getString("id")
+                    val p = profiles?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.optString("id") == id } }
+                    if (p != null && visibilityApplies) {
+                        // As the site: the device's hides replace the account's for the playlists it sent; allowed stays.
+                        val vis = p.optJSONObject("visibility") ?: org.json.JSONObject().also { p.put("visibility", it) }
+                        val pls = s.getJSONObject("playlists")
+                        for (pl in pls.keys()) {
+                            val v = pls.getJSONObject(pl)
+                            val allowed = vis.optJSONObject(pl)?.optJSONObject("allowed") ?: org.json.JSONObject().put("live", org.json.JSONArray()).put("movie", org.json.JSONArray()).put("series", org.json.JSONArray())
+                            vis.put(pl, org.json.JSONObject().put("hidden", v.getJSONObject("hidden")).put("channels", v.getJSONArray("channels")).put("allowed", allowed))
+                        }
+                    }
+                    out.put(org.json.JSONObject().put("id", id).put("applied", p != null && visibilityApplies))
+                }
+                200 to org.json.JSONObject().put("ok", true).put("profiles", out).toString()
             }
             path == "/api/tv/sync" -> {
                 syncs += org.json.JSONObject(body)
