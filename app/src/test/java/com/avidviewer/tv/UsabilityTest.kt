@@ -723,6 +723,65 @@ class UsabilityTest {
         }
     }
 
+    /**
+     * Dec 7, 2026: what a profile hides on the TV reaches the account once it has settled (not at once), and the website
+     * then shows it. If the account changed after, the TV takes the account's instead.
+     */
+    @Test
+    fun hidingOnTheTvReachesTheAccountAfterItSettles() {
+        FakeAvidSite().use { site ->
+            restartWith { st -> st.savePlaylists(st.loadPlaylists().map { if (it.id == TestData.P1) it.copy(remoteId = "acctP1") else it }) }
+            linkForTest(site)
+            site.profileMap = mapOf("main" to "acctDad")
+            fun vis(hidden: List<String>) = org.json.JSONObject().put("acctP1", org.json.JSONObject()
+                .put("hidden", org.json.JSONObject().put("live", org.json.JSONArray(hidden)).put("movie", org.json.JSONArray()).put("series", org.json.JSONArray()))
+                .put("allowed", org.json.JSONObject().put("live", org.json.JSONArray()).put("movie", org.json.JSONArray()).put("series", org.json.JSONArray()))
+                .put("channels", org.json.JSONArray()))
+            site.profiles = org.json.JSONArray().put(org.json.JSONObject().put("id", "acctDad").put("name", "Dad").put("parent", true).put("color", 0).put("pin", "")
+                .put("playlists", org.json.JSONArray().put("acctP1")).put("visibility", vis(listOf("SPORTS | NFL"))))
+            rule.runOnIdle { vm.syncAccountPlaylists() }
+            waitFor("account profiles applied") { vm.profiles.managed && vm.profiles.list.firstOrNull()?.remoteId == "acctDad" }
+            waitFor("the account's hide applied") { vm.isGroupHidden(TestData.P1, "SPORTS | NFL") }
+            // Coming down from the account isn't a change made on the TV.
+            assertEquals("{}", vm.account.hidesChanged)
+
+            // Dad hides NEWS on the TV: nothing goes up at once.
+            rule.runOnIdle { vm.setGroupsHidden(TestData.P1, listOf("NEWS"), true) }
+            assertTrue(org.json.JSONObject(vm.account.hidesChanged).has(vm.profile.id))
+            var checks = site.syncs.size
+            rule.runOnIdle { vm.syncAccountPlaylists() }
+            waitFor("an account check") { site.syncs.size > checks }
+            assertTrue("sent before it settled", site.visibilityPosts.isEmpty())
+
+            // 21 minutes later it goes up, with what the account already hid, and the TV then has the account's again.
+            vm.account.hidesChanged = org.json.JSONObject().put(vm.profile.id, System.currentTimeMillis() - 21 * 60_000L).toString()
+            rule.runOnIdle { vm.syncAccountPlaylists() }
+            waitFor("hides sent") { site.visibilityPosts.isNotEmpty() }
+            val sent = site.visibilityPosts.last().getJSONArray("profiles").getJSONObject(0)
+            assertEquals("acctDad", sent.getString("id"))
+            val live = sent.getJSONObject("playlists").getJSONObject("acctP1").getJSONObject("hidden").getJSONArray("live")
+            assertEquals(setOf("NEWS", "SPORTS | NFL"), (0 until live.length()).map { live.getString(it) }.toSet())
+            waitFor("sent changes forgotten") { vm.account.hidesChanged == "{}" }
+            checks = site.syncs.size
+            rule.runOnIdle { vm.syncAccountPlaylists() }
+            waitFor("the account's new profiles applied") { vm.profiles.list.first().acctHidden.any { it.endsWith("\u0001NEWS") } }
+            assertTrue(vm.isGroupHidden(TestData.P1, "NEWS"))
+            assertEquals("{}", vm.account.hidesChanged)
+
+            // Dad shows SPORTS again, but the website changed after: the TV takes the account's (SPORTS hidden again).
+            rule.runOnIdle { vm.setGroupsHidden(TestData.P1, listOf("SPORTS | NFL"), false) }
+            assertFalse(vm.isGroupHidden(TestData.P1, "SPORTS | NFL"))
+            site.visibilityApplies = false
+            vm.account.hidesChanged = org.json.JSONObject().put(vm.profile.id, System.currentTimeMillis() - 21 * 60_000L).toString()
+            val posts = site.visibilityPosts.size
+            rule.runOnIdle { vm.syncAccountPlaylists() }
+            waitFor("hides sent again") { site.visibilityPosts.size > posts }
+            waitFor("the account's hides put back") { vm.isGroupHidden(TestData.P1, "SPORTS | NFL") }
+            assertTrue(vm.isGroupHidden(TestData.P1, "NEWS"))
+            waitFor("refused change forgotten") { vm.account.hidesChanged == "{}" }
+        }
+    }
+
     /** A new app start on the same device, after changing what's stored ([change]); the screen keeps the old one. */
     private fun restartWith(change: (com.avidviewer.tv.data.Store) -> Unit) {
         val app = ApplicationProvider.getApplicationContext<Application>()
