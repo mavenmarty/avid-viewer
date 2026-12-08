@@ -228,6 +228,9 @@ class ResellerLinesTest {
             vm.dismissExpiryReminder()
             vm.checkExpiryReminders()
             assertEquals(null, vm.expiryReminder)
+            // Dec 8, 2026: the dismissal is saved in the background; a new start before it's on disk read the old file
+            // (the test failed now and then). Wait for it, as a TV restarting minutes later would.
+            idleUntil("the dismissal saved") { com.avidviewer.tv.data.Store(app).loadLoadStatus().optJSONObject("expiryShown")?.optInt("px", 0) == 14 }
             // A new app start remembers it was dismissed.
             val vm2 = newVm()
             idleUntil("dates loaded") { vm2.expiries["px"] != null }

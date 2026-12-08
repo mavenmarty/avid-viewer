@@ -99,7 +99,7 @@ class PlaybackMonitor(
         endPicture()
         this.live = live
         startedAt = clock(); reconnects.clear(); reconnectAt = 0; slowReconnect = false; pictureReconnects = 0; decoderSwitched = false
-        stallStarts.clear(); lastStallEnd = 0; stutterCount = 0; stutterSince = 0; lastBufferEnd = 0; bufferGrewAt = startedAt; minuteAt = 0
+        stallAt = 0; resumedAt = 0; stallStarts.clear(); lastStallEnd = 0; stutterCount = 0; stutterSince = 0; lastBufferEnd = 0; bufferGrewAt = startedAt; minuteAt = 0
         DataFlow.lastBytesAt = startedAt
         name = log.label(key, live)
         everReady = false; lastRendered = -1; dropped = 0; droppedWindow = 0; recentLoadErrors.clear()
@@ -125,6 +125,12 @@ class PlaybackMonitor(
             } else endPicture()
         } else if (!player.isPlaying) endPicture()
         lastRendered = rendered; lastPosition = pos
+        // Dec 8, 2026: a freeze whose "ready again" never came was closed only when the channel was left (one log had
+        // "Waited 3687 s for data" over an hour that played normally). Playing steadily for 2 s ends it, at the moment
+        // playback came back.
+        if (stallAt != 0L && player.isPlaying && player.playbackState == Player.STATE_READY) {
+            if (resumedAt == 0L) resumedAt = now else if (now - resumedAt >= 2_000) endStall(left = false, endAt = resumedAt)
+        } else resumedAt = 0L
         if (stutterCount > 0 && stallAt == 0L && now - lastStallEnd >= 3_000) endStutter()
         // #23: the buffer's end, to tell a stream that trickles a few bytes (so "no data" never fires) from one that flows.
         val bufEnd = player.bufferedPosition
@@ -218,6 +224,13 @@ class PlaybackMonitor(
         reconnectAt = clock(); reconnectWhy = "decoding error"
     }
 
+    /** #59: another decoding error on a stream already switched once: restarted on the same decoder. */
+    fun decoderErrorAgain(error: String) {
+        endStall(left = false); endPicture()
+        put(PlaybackLog.RECOVER, "Restarted after another decoding error ($error), on the same video decoder: the stream sent data the TV couldn't decode.")
+        reconnectAt = clock(); reconnectWhy = "decoding error"
+    }
+
     /** Playback stopped (leaving full screen or the app). (The temporary buffer log of 1.10.0 was removed in 1.17.1.) */
     fun finished() {
         // BUG-059: close a freeze or picture stop under this channel's code before forgetting it (a later close had none).
@@ -258,10 +271,13 @@ class PlaybackMonitor(
         stutterCount = 0; stutterSince = 0
     }
 
-    private fun endStall(left: Boolean) {
+    private var resumedAt = 0L
+
+    private fun endStall(left: Boolean, endAt: Long = clock()) {
+        resumedAt = 0L
         if (stallAt == 0L) return
         if (name.isEmpty()) { stallAt = 0; return }
-        val now = clock()
+        val now = endAt
         val ms = now - stallAt
         // A stop under a second is never a freeze on its own (#34: 398 "Froze 0 s" entries in 2 minutes): it starts or
         // joins a stutter (stops within 3 s of each other), logged once at its end if there were at least 2.

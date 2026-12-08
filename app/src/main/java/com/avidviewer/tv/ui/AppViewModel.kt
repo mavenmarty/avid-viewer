@@ -6252,6 +6252,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (expiredBlocks(item.playlistId) { playVod(item, fromStart) }) return
         recordWatch()
         if (screen != Screen.PLAYER) lastScreen = screen
+        if (!vodFallback) vodTried.clear()
         vodPlaying = item
         playerError = null
         playback.started(item.key, live = false)
@@ -7108,18 +7109,53 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (recoverFromDecoderError(error)) return
         // Nov 28, 2026: a combined channel tries its next version before showing the error.
         if (vodPlaying == null && tryNextVersion("it failed (${error.errorCodeName})")) return
+        // #58 (Dec 8, 2026): a movie whose file this TV can't read plays another copy of it, when there is one.
+        if (vodPlaying != null && tryOtherCopy(error)) return
         val (text, refused) = playErrorText(error)
-        playerError = text
+        playerError = if (vodPlaying == null) text else vodErrorText(error, text)
         // #29: a live channel the provider refused (or whose server can't be found) is marked in the guide.
         if (refused && vodPlaying == null) currentKey?.let { noteFailedChannel(it, true) }
     }
     internal fun playerFailedForTests(error: PlaybackException) = playerFailed(error)
+    /** For tests: what the player does when the stream plays again (a decoding error was got over). */
+    internal fun playingAgainForTests() { playerError = null; decoderRetried = null }
+
+    /** #58: errors that mean this TV can't read the file itself (its container or format), not the network. */
+    private fun isFormatError(code: Int) = code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+        code == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED || code == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
+        code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
+
+    /** Copies of the movie already tried since it was chosen (a copy that failed isn't tried again). */
+    private val vodTried = HashSet<String>()
+    private var vodFallback = false
+
+    private fun tryOtherCopy(error: PlaybackException): Boolean {
+        val v = vodPlaying ?: return false
+        if (v.kind != "movie" || !isFormatError(error.errorCode)) return false
+        vodTried.add(v.key)
+        val next = runCatching { versionsOfItem(v) }.getOrDefault(emptyList()).firstOrNull { it.key != v.key && it.key !in vodTried && !isVodHidden(it) } ?: return false
+        trail("other copy after ${error.errorCodeName}")
+        vodFallback = true
+        try { playVod(next) } finally { vodFallback = false }
+        showNotice("That version's file can't be played on this TV, so another version is playing" + (next.category.takeIf { it.isNotBlank() }?.let { " (from $it)" } ?: "") + ".", 5000)
+        return true
+    }
+
+    /** What a movie or episode that won't play says (#58: words for titles, not channels). */
+    private fun vodErrorText(error: PlaybackException, general: String): String = when {
+        isFormatError(error.errorCode) -> "This title's file format can't be played on this TV" +
+            (if (vodPlaying?.kind == "movie" && (vodPlaying?.let { runCatching { versionsOfItem(it).size }.getOrDefault(1) } ?: 1) > 1) ", and neither can its other versions." else ". If it has other versions, try one with ⇄ on its page.")
+        general.startsWith("Can't play this channel") -> "Can't play this title (${error.errorCodeName}). Try again, or try another version with ⇄ on its page."
+        else -> general.replace("this channel", "this title").replace("Try another channel.", "Try again later.")
+    }
 
     /** The key of what's playing: the movie or episode, else the channel. */
     private fun playingKey(): String? = vodPlaying?.key ?: currentKey
 
     /** #32: the stream that a decoding error was already retried for (with the other decoder) since it started. */
     private var decoderRetried: String? = null
+    /** #59: when each stream last had decoding errors (the last 30 minutes). */
+    private val decoderErrorTimes = HashMap<String, ArrayDeque<Long>>()
 
     /**
      * #32: a decoding error (ERROR_CODE_DECODING_FAILED and the like) used to stop the channel for good: every start
@@ -7130,6 +7166,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!com.avidviewer.tv.data.Decoders.isDecoderError(error.errorCode)) return false
         val key = playingKey() ?: return false
         if (decoderRetried == key) { decoders.switch(key); decoderRetried = null; return false }
+        // #59 (Dec 8, 2026): the same stream failing to decode again after it was switched and played: the stream sent
+        // data no decoder can read (a bad stretch), not the decoder. Switching back each time sent it to the decoder that
+        // had just failed, so it stays on this one and restarts, up to 3 times in 10 minutes; then the error shows.
+        val now = System.currentTimeMillis()
+        val times = decoderErrorTimes.getOrPut(key) { ArrayDeque() }
+        while (times.isNotEmpty() && now - times.first() > 30 * 60_000L) times.removeFirst()
+        times.addLast(now)
+        if (times.size >= 2) {
+            if (times.count { now - it < 10 * 60_000L } > 3) return false
+            playback.decoderErrorAgain(error.errorCodeName)
+            reconnectStream(live = vodPlaying == null, full = true)
+            return true
+        }
         decoderRetried = key
         // Nov 22, 2026: to the software decoder only when it can keep up with this stream (on the Cube, 1080p at 60 fps
         // dropped nearly every frame for a week). Otherwise a full restart on the same decoder.
