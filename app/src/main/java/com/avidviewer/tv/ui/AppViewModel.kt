@@ -4348,6 +4348,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * leaves My List. Taken when the tile is left, since the row has changed by the time the highlight comes back.
      */
     var cwFocusNear: List<String> = emptyList()
+    /**
+     * Dec 8, 2026 (owner's video): the title of the tile came back from. Continue watching shows one copy per title,
+     * the one last watched, so after watching another copy the tile is the same title under another key.
+     */
+    var cwFocusTitle: String? = null
 
     /** The tiles after and before [key] in its row of Continue watching (the next first). */
     fun cwNeighbours(key: String): List<String> {
@@ -4368,7 +4373,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** OK on a series or movie: its page, which opens where the profile left off; Back comes back here. */
     fun openFromContinue(v: VodItem) {
-        cwFocusKey = v.key; cwFocusNear = cwNeighbours(v.key)
+        cwFocusKey = v.key; cwFocusNear = cwNeighbours(v.key); cwFocusTitle = Tmdb.normalize(v.name)
         openVodDetail(v)
         detailFrom = Screen.CONTINUE
     }
