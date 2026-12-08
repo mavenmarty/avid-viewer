@@ -7174,7 +7174,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         while (times.isNotEmpty() && now - times.first() > 30 * 60_000L) times.removeFirst()
         times.addLast(now)
         if (times.size >= 2) {
-            if (times.count { now - it < 10 * 60_000L } > 3) return false
+            if (times.count { now - it < 10 * 60_000L } > 4) return false // the switch, then 3 restarts on this decoder
             playback.decoderErrorAgain(error.errorCodeName)
             reconnectStream(live = vodPlaying == null, full = true)
             return true
