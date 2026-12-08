@@ -625,7 +625,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.seasonsAndEpisodes(vm
                     Label("E${e.number}", size = 13.sp, color = C.Accent, weight = FontWeight.Bold, modifier = Modifier.width(50.dp).padding(start = 12.dp))
                     Column(Modifier.weight(1f)) {
                         Label(e.title, size = 14.sp, color = C.Text, weight = FontWeight.SemiBold)
-                        Label(listOf(e.duration, if (r > 0) "Resume from ${fmtPos(r)}" else if (vm.isWatched(ek)) "✓ Watched" else "", e.plot).filter { it.isNotBlank() }.joinToString(" · "), size = 12.sp)
+                        Label(listOf(e.duration, if (r > 0) "Resume from ${fmtPos(r)}" else if (vm.isEpisodeWatched(series, e)) "✓ Watched" else "", e.plot).filter { it.isNotBlank() }.joinToString(" · "), size = 12.sp)
                     }
                     Label("▶ Play", size = 13.sp, color = C.Accent, weight = FontWeight.Bold, modifier = Modifier.padding(end = 12.dp))
                 }
@@ -644,8 +644,8 @@ private fun fmtPos(ms: Long): String {
 private fun EpisodeOptionsDialog(vm: AppViewModel, series: VodItem, e: com.avidviewer.tv.data.Episode) {
     val first = remember { FocusRequester() }
     val season = vm.seasonEpisodes(e.season)
-    val done = vm.isWatched(vm.episodeKey(series, e))
-    val seasonDone = season.isNotEmpty() && season.all { vm.isWatched(vm.episodeKey(series, it)) }
+    val done = vm.isEpisodeWatched(series, e)
+    val seasonDone = season.isNotEmpty() && season.all { vm.isEpisodeWatched(series, it) }
     fun close() { vm.episodeMenu = null }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { close() },
