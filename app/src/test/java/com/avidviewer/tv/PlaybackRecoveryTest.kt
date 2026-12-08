@@ -99,8 +99,8 @@ class PlaybackRecoveryTest {
         val vm = AppViewModel(app).also { made.add(it) }
         idleUntil("a channel") { vm.currentKey != null }
         val pid = TestData.P1
-        val a = com.avidviewer.tv.data.VodItem("$pid:mfmt1", pid, "movie", "Format Test Movie", null, "http://127.0.0.1:9/a.avi", streamId = "1", category = "Movies")
-        val b = com.avidviewer.tv.data.VodItem("$pid:mfmt2", pid, "movie", "4K - Format Test Movie", null, "http://127.0.0.1:9/b.mkv", streamId = "2", category = "Movies 4K")
+        val a = com.avidviewer.tv.data.VodItem("$pid:mfmt1", pid, "movie", "Format Test Movie", null, "http://127.0.0.1:9/a.avi", category = "Movies")
+        val b = com.avidviewer.tv.data.VodItem("$pid:mfmt2", pid, "movie", "4K - Format Test Movie", null, "http://127.0.0.1:9/b.mkv", category = "Movies 4K")
         vm.catalog.replace(pid, sequenceOf(a, b)) { false }
         idleUntil("both copies known") { vm.versionsOfItem(a).size == 2 }
         val err = PlaybackException("container", null, PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED)
