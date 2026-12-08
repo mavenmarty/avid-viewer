@@ -2529,6 +2529,8 @@ class UsabilityTest {
                 waitFor("${x.name}'s episodes") { vm.vodDetail?.key == x.key && vm.detailEpisodes?.size == 3 }
                 rule.runOnIdle { vm.setEpisodesWatched(x, vm.detailEpisodes!!.take(2), true); vm.closeVodDetail() }
             }
+            // Lists worked out in the background, as on a TV (tests normally work them out at once).
+            rule.runOnIdle { vm.asyncLists = true }
             rule.runOnIdle { vm.navSelect(Screen.CONTINUE) }
             waitFor("both series in Continue watching") { vm.continueTitles("series").size == 2 }
             val first = vm.continueTitles("series").first()
@@ -2545,7 +2547,9 @@ class UsabilityTest {
             assertTrue("Up stays on the page, not the top left (focus: ${focused()}, nav ${vm.navMode})", vm.vodDetail != null && !focused().contains("nothing focused") && !focused().contains("Search"))
             press(listOf(Key.Back))
             waitFor("back on Continue watching") { vm.screen == Screen.CONTINUE }
-            waitFor("a series tile has the highlight (focus: ${focused()})") { vm.continueTitles("series").any { focused().contains(it.name) } }
+            waitFor("the series that's done has gone") { vm.continueTitles("series").size == 1 }
+            Thread.sleep(600); rule.waitForIdle()
+            waitFor("the other series has the highlight (focus: ${focused()})") { focused().contains(vm.continueTitles("series").first().name) }
             press(listOf(Key.DirectionDown))
             assertTrue("a press after that stays in Continue watching (focus: ${focused()}, nav ${vm.navMode})", vm.screen == Screen.CONTINUE && !focused().contains("nothing focused"))
         }
