@@ -29,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -54,43 +53,13 @@ fun ContinueScreen(vm: AppViewModel) {
     val requesters = remember { HashMap<String, FocusRequester>() }
     fun fr(key: String) = requesters.getOrPut(key) { FocusRequester() }
     val firstKey = live.firstOrNull()?.let { "live:" + it.key } ?: series.firstOrNull()?.key ?: movies.firstOrNull()?.key
-    val rows = listOf(live.map { "live:" + it.key }, series.map { it.key }, movies.map { it.key })
-    val keys = rows.flatten()
-    val emptyFr = remember { FocusRequester() }
-    // The tile with the highlight, and the rows as they were drawn last, to find its neighbour if it goes.
-    var hasTile by remember { mutableStateOf<String?>(null) }
-    var lastRows by remember { mutableStateOf(rows) }
     LaunchedEffect(vm.cwFocusTick, firstKey) {
         if (vm.cwFocusTick == 0 && vm.entryFocusFor != Screen.CONTINUE) return@LaunchedEffect
+        val keys = live.map { "live:" + it.key } + series.map { it.key } + movies.map { it.key }
         // The tile came back from; if it has gone, its neighbour in the row (Nov 29, 2026), else the first tile.
-        val want = vm.cwFocusKey?.takeIf { it in keys } ?: vm.cwFocusNear.firstOrNull { it in keys } ?: firstKey
-        if (want == null) focusWhenReady(vm) { runCatching { emptyFr.requestFocus() }.isSuccess }
-        else focusWhenReady(vm) { runCatching { fr(want).requestFocus() }.isSuccess }
+        val want = vm.cwFocusKey?.takeIf { it in keys } ?: vm.cwFocusNear.firstOrNull { it in keys } ?: firstKey ?: return@LaunchedEffect
+        focusWhenReady(vm) { runCatching { fr(want).requestFocus() }.isSuccess }
         if (vm.entryFocusFor == Screen.CONTINUE) vm.entryFocusFor = null
-    }
-    // Dec 8, 2026 (owner): the rows are worked out in the background, so coming back from a series whose last episode
-    // was just watched draws its tile first, and it goes a moment later while it has the highlight: the next press
-    // then went to the top left. A tile that goes while highlighted hands the highlight to the tile after it in its
-    // row, else the one before, else the first tile of the next row (or the previous one); with nothing left, Open Live TV.
-    LaunchedEffect(keys) {
-        val gone = hasTile?.takeIf { it !in keys }
-        if (gone != null) {
-            val row = lastRows.indexOfFirst { gone in it }
-            val r = lastRows.getOrNull(row).orEmpty(); val i = r.indexOf(gone)
-            val near = (r.drop(i + 1) + r.take(i).reversed()).firstOrNull { it in keys }
-                ?: (rows.drop(row + 1) + rows.take(maxOf(row, 0)).reversed()).firstOrNull { it.isNotEmpty() }?.first()
-            hasTile = null
-            if (near != null) focusWhenReady(vm) { runCatching { fr(near).requestFocus() }.isSuccess }
-            else focusWhenReady(vm) { runCatching { emptyFr.requestFocus() }.isSuccess }
-        }
-        lastRows = rows
-    }
-    // The tiles drawn now: a tile losing the highlight while still here was left with a key press (forget it); one
-    // losing it because it went keeps it, for the effect above.
-    val drawn = remember { arrayOf<List<String>>(emptyList()) }
-    drawn[0] = keys
-    fun tileMod(key: String) = Modifier.focusRequester(fr(key)).onFocusChanged {
-        if (it.isFocused) hasTile = key else if (hasTile == key && key in drawn[0]) hasTile = null
     }
     var menuFor by remember { mutableStateOf<Pair<String, Any>?>(null) } // "live" to key, or "title" to VodItem
 
@@ -105,19 +74,19 @@ fun ContinueScreen(vm: AppViewModel) {
                     (if (vm.kidsMode) "." else ", from every TV this profile uses."),
                 size = 15.sp, color = C.Soft, lines = Int.MAX_VALUE, modifier = Modifier.padding(end = 28.dp).width(720.dp),
             )
-            TvButton("Open Live TV", primary = true, modifier = Modifier.entryFocus(vm, Screen.CONTINUE).focusRequester(emptyFr).testTag("cw-empty-live")) { vm.navSelect(Screen.GUIDE) }
+            TvButton("Open Live TV", primary = true, modifier = Modifier.entryFocus(vm, Screen.CONTINUE).testTag("cw-empty-live")) { vm.navSelect(Screen.GUIDE) }
             return@Column
         }
         if (live.isNotEmpty()) CwRow("Live TV", "last ${live.size} channel" + (if (live.size == 1) "" else "s") + ", newest first", "cw-live") {
             items(live, key = { "live:" + it.key }) { r ->
-                LiveTile(vm, r, tileMod("live:" + r.key), onMenu = { menuFor = "live" to r.key }) { vm.watchRecent(r.key) }
+                LiveTile(vm, r, Modifier.focusRequester(fr("live:" + r.key)), onMenu = { menuFor = "live" to r.key }) { vm.watchRecent(r.key) }
             }
         }
         if (series.isNotEmpty()) CwRow("Series", "new episodes first, then the last watched", "cw-series") {
-            items(series, key = { it.key }) { v -> TitleTile(vm, v, tileMod(v.key), onMenu = { menuFor = "title" to v }) { vm.openFromContinue(v) } }
+            items(series, key = { it.key }) { v -> TitleTile(vm, v, Modifier.focusRequester(fr(v.key)), onMenu = { menuFor = "title" to v }) { vm.openFromContinue(v) } }
         }
         if (movies.isNotEmpty()) CwRow("Movies", "part-way, the last watched first", "cw-movies") {
-            items(movies, key = { it.key }) { v -> TitleTile(vm, v, tileMod(v.key), onMenu = { menuFor = "title" to v }) { vm.openFromContinue(v) } }
+            items(movies, key = { it.key }) { v -> TitleTile(vm, v, Modifier.focusRequester(fr(v.key)), onMenu = { menuFor = "title" to v }) { vm.openFromContinue(v) } }
         }
         Spacer(Modifier.height(24.dp))
     }
