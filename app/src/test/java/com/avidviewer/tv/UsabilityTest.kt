@@ -723,6 +723,65 @@ class UsabilityTest {
         }
     }
 
+    /**
+     * Dec 7, 2026: what a profile hides on the TV reaches the account once it has settled (not at once), and the website
+     * then shows it. If the account changed after, the TV takes the account's instead.
+     */
+    @Test
+    fun hidingOnTheTvReachesTheAccountAfterItSettles() {
+        FakeAvidSite().use { site ->
+            restartWith { st -> st.savePlaylists(st.loadPlaylists().map { if (it.id == TestData.P1) it.copy(remoteId = "acctP1") else it }) }
+            linkForTest(site)
+            site.profileMap = mapOf("main" to "acctDad")
+            fun vis(hidden: List<String>) = org.json.JSONObject().put("acctP1", org.json.JSONObject()
+                .put("hidden", org.json.JSONObject().put("live", org.json.JSONArray(hidden)).put("movie", org.json.JSONArray()).put("series", org.json.JSONArray()))
+                .put("allowed", org.json.JSONObject().put("live", org.json.JSONArray()).put("movie", org.json.JSONArray()).put("series", org.json.JSONArray()))
+                .put("channels", org.json.JSONArray()))
+            site.profiles = org.json.JSONArray().put(org.json.JSONObject().put("id", "acctDad").put("name", "Dad").put("parent", true).put("color", 0).put("pin", "")
+                .put("playlists", org.json.JSONArray().put("acctP1")).put("visibility", vis(listOf("SPORTS | NFL"))))
+            rule.runOnIdle { vm.syncAccountPlaylists() }
+            waitFor("account profiles applied") { vm.profiles.managed && vm.profiles.list.firstOrNull()?.remoteId == "acctDad" }
+            waitFor("the account's hide applied") { vm.isGroupHidden(TestData.P1, "SPORTS | NFL") }
+            // Coming down from the account isn't a change made on the TV.
+            assertEquals("{}", vm.account.hidesChanged)
+
+            // Dad hides NEWS on the TV: nothing goes up at once.
+            rule.runOnIdle { vm.setGroupsHidden(TestData.P1, listOf("NEWS"), true) }
+            assertTrue(org.json.JSONObject(vm.account.hidesChanged).has(vm.profile.id))
+            var checks = site.syncs.size
+            rule.runOnIdle { vm.syncAccountPlaylists() }
+            waitFor("an account check") { site.syncs.size > checks }
+            assertTrue("sent before it settled", site.visibilityPosts.isEmpty())
+
+            // 21 minutes later it goes up, with what the account already hid, and the TV then has the account's again.
+            vm.account.hidesChanged = org.json.JSONObject().put(vm.profile.id, System.currentTimeMillis() - 21 * 60_000L).toString()
+            rule.runOnIdle { vm.syncAccountPlaylists() }
+            waitFor("hides sent") { site.visibilityPosts.isNotEmpty() }
+            val sent = site.visibilityPosts.last().getJSONArray("profiles").getJSONObject(0)
+            assertEquals("acctDad", sent.getString("id"))
+            val live = sent.getJSONObject("playlists").getJSONObject("acctP1").getJSONObject("hidden").getJSONArray("live")
+            assertEquals(setOf("NEWS", "SPORTS | NFL"), (0 until live.length()).map { live.getString(it) }.toSet())
+            waitFor("sent changes forgotten") { vm.account.hidesChanged == "{}" }
+            checks = site.syncs.size
+            rule.runOnIdle { vm.syncAccountPlaylists() }
+            waitFor("the account's new profiles applied") { vm.profiles.list.first().acctHidden.any { it.endsWith("\u0001NEWS") } }
+            assertTrue(vm.isGroupHidden(TestData.P1, "NEWS"))
+            assertEquals("{}", vm.account.hidesChanged)
+
+            // Dad shows SPORTS again, but the website changed after: the TV takes the account's (SPORTS hidden again).
+            rule.runOnIdle { vm.setGroupsHidden(TestData.P1, listOf("SPORTS | NFL"), false) }
+            assertFalse(vm.isGroupHidden(TestData.P1, "SPORTS | NFL"))
+            site.visibilityApplies = false
+            vm.account.hidesChanged = org.json.JSONObject().put(vm.profile.id, System.currentTimeMillis() - 21 * 60_000L).toString()
+            val posts = site.visibilityPosts.size
+            rule.runOnIdle { vm.syncAccountPlaylists() }
+            waitFor("hides sent again") { site.visibilityPosts.size > posts }
+            waitFor("the account's hides put back") { vm.isGroupHidden(TestData.P1, "SPORTS | NFL") }
+            assertTrue(vm.isGroupHidden(TestData.P1, "NEWS"))
+            waitFor("refused change forgotten") { vm.account.hidesChanged == "{}" }
+        }
+    }
+
     /** A new app start on the same device, after changing what's stored ([change]); the screen keeps the old one. */
     private fun restartWith(change: (com.avidviewer.tv.data.Store) -> Unit) {
         val app = ApplicationProvider.getApplicationContext<Application>()
@@ -2683,6 +2742,36 @@ class UsabilityTest {
         waitFor("full screen") { vm.screen == Screen.PLAYER }
         press(listOf(Key.Back))
         waitFor("back in the guide on channel 60 (focus: ${focused()})") { vm.screen == Screen.GUIDE && focused().contains("BIG Channel 60 with") }
+    }
+
+    /**
+     * Dec 8, 2026 (owner): on a remote with channel buttons, CH+ and CH− work like a cable box, the reverse of the
+     * arrows: CH+ is the next (higher) channel, as ▼ is; CH− the previous one, as ▲ is. In the guide CH+ pages down.
+     */
+    @Test
+    fun channelButtonsGoTheOtherWayToTheArrows() {
+        rule.runOnIdle { vm.chooseGroup(TestData.P1, "BIG") }
+        waitFor("the long category") { focused().contains("BIG Channel 1 with") }
+        press(listOf(Key.DirectionDown, Key.DirectionDown, Key.DirectionDown, Key.DirectionDown))
+        waitFor("on channel 5 (focus: ${focused()})") { focused().contains("BIG Channel 5 with") }
+        press(listOf(Key.ChannelUp))
+        waitFor("CH+ pages down the guide (focus: ${focused()})") { Regex("BIG Channel (\\d+) ").find(focused())?.groupValues?.get(1)?.toInt()?.let { it > 5 } == true }
+        press(listOf(Key.ChannelDown))
+        waitFor("CH− pages back up (focus: ${focused()})") { focused().contains("BIG Channel 5 with") }
+        press(listOf(Key.DirectionCenter)) // preview
+        press(listOf(Key.DirectionCenter)) // full screen
+        waitFor("full screen") { vm.screen == Screen.PLAYER }
+        val start = vm.currentKey
+        fun num() = vm.currentKey?.substringAfter(":big", "")?.toIntOrNull()
+        val n0 = num()
+        press(listOf(Key.ChannelUp))
+        waitFor("CH+ is the next channel (on ${num()})") { vm.currentKey != start && num() == n0!! + 1 }
+        press(listOf(Key.ChannelDown))
+        waitFor("CH− goes back (on ${num()})") { num() == n0 }
+        press(listOf(Key.DirectionDown))
+        waitFor("▼ is the next channel, as before (on ${num()})") { num() == n0!! + 1 }
+        press(listOf(Key.DirectionUp))
+        waitFor("▲ the previous one (on ${num()})") { num() == n0 }
     }
 
     /**

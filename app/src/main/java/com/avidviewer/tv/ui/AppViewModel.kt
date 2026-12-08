@@ -3034,6 +3034,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (before.groupOrder != prefs.groupOrder || before.groupNames != prefs.groupNames || before.channelOrder != prefs.channelOrder || before.channelNames != prefs.channelNames || before.channelSort != prefs.channelSort)
                 account.orderChangedAt = System.currentTimeMillis()
+            // Dec 7, 2026: hidden on this TV: the account hears about it at the next syncHides.
+            if (before.hiddenGroups != prefs.hiddenGroups || before.hiddenChannels != prefs.hiddenChannels || before.vodHiddenCats != prefs.vodHiddenCats) runCatching {
+                account.hidesChanged = org.json.JSONObject(account.hidesChanged).put(profile.id, System.currentTimeMillis()).toString()
+            }
         }
         if (before.favorites !== prefs.favorites || before.lists !== prefs.lists) {
             // A channel from another playlist was added to a list: reload that playlist's small cache.
@@ -3662,6 +3666,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val why = e.message.orEmpty()
                     if (why.isNotEmpty() && why != historyProblem) { historyProblem = why; status = "Couldn't share where you stopped with your account: $why" }
                 }
+                if (box.managed) runCatching { syncHides(token) }.onFailure { trail("hides sync: failed") }
                 if (box.managed) runCatching { syncLists(token) }.onFailure { e ->
                     trail("lists sync: failed")
                     val why = e.message.orEmpty()
@@ -3673,6 +3678,96 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 accountSyncBusy = false
                 if (accountSyncAgain) { accountSyncAgain = false; syncAccountPlaylists() }
             }
+        }
+    }
+
+    // ---------------- what each profile hides, to the account (Dec 7, 2026) ----------------
+    // Before, a TV told the account what its profiles hide only once, when it was first linked; later hides stayed on the
+    // TV, and the website's "What each profile sees" no longer matched it. Now a profile's hides in the account's
+    // playlists go up once they've settled for [HIDES_SETTLE], so a session of hiding is sent once. The most recent
+    // change wins: if the account changed after, the TV takes the account's instead.
+
+    /** Hides changed on the TV wait this long after the first change before they're sent (between 20 and 21 minutes). */
+    internal val HIDES_SETTLE = 20 * 60_000L
+
+    /** [p]'s hides in the account's playlists on this device, in the form [Profile.acctHidden] uses ("g:", "c:", "v:"). */
+    private fun hidesInAccountPlaylists(pr: Prefs, acctLocal: Set<String>): Set<String> {
+        val out = HashSet<String>()
+        pr.hiddenGroups.forEach { g -> if (g.contains('\u0001') && g.substringBefore('\u0001') in acctLocal) out += "g:$g" }
+        pr.hiddenChannels.forEach { c -> if (c.contains(':') && c.substringBefore(':') in acctLocal) out += "c:$c" }
+        pr.vodHiddenCats.forEach { v -> if (v.split('|').getOrNull(1) in acctLocal) out += "v:$v" }
+        return out
+    }
+
+    /** [hides] (from [hidesInAccountPlaylists]) as the account's visibility for each of [pls] (empty ones too, so un-hiding all goes up). */
+    private fun hidesDoc(hides: Set<String>, pls: List<Playlist>): org.json.JSONObject {
+        val out = org.json.JSONObject()
+        for (pl in pls) {
+            val live = org.json.JSONArray(); val movie = org.json.JSONArray(); val series = org.json.JSONArray(); val ch = org.json.JSONArray()
+            for (h in hides.sorted()) {
+                val k = h.substring(2)
+                when (h.take(2)) {
+                    "g:" -> k.split('\u0001', limit = 2).takeIf { it.size == 2 && it[0] == pl.id }?.let { live.put(it[1]) }
+                    "c:" -> if (k.substringBefore(':') == pl.id) ch.put(k.substringAfter(':'))
+                    "v:" -> k.split('|', limit = 3).takeIf { it.size == 3 && it[1] == pl.id }?.let { if (it[0] == "series") series.put(it[2]) else movie.put(it[2]) }
+                }
+            }
+            out.put(pl.remoteId, org.json.JSONObject().put("hidden", org.json.JSONObject().put("live", live).put("movie", movie).put("series", series)).put("channels", ch))
+        }
+        return out
+    }
+
+    /** Sends what profiles hid on this TV since the account last had it, once the changes have settled. */
+    internal suspend fun syncHides(token: String, now: Long = System.currentTimeMillis()) {
+        val changed = runCatching { org.json.JSONObject(account.hidesChanged) }.getOrDefault(org.json.JSONObject())
+        if (changed.length() == 0) return
+        val pending = changed.keys().asSequence().associateWith { changed.optLong(it) }
+        if (pending.values.none { now - it >= HIDES_SETTLE }) return
+        val acctPls = playlists.filter { it.remoteId.isNotEmpty() }
+        val acctLocal = acctPls.map { it.id }.toSet()
+        // Which of the account's playlists each account profile has (from the last profiles the account sent).
+        val plsOf = HashMap<String, Set<String>>()
+        runCatching { org.json.JSONArray(account.profilesJson) }.getOrNull()?.let { a ->
+            for (i in 0 until a.length()) a.optJSONObject(i)?.let { o -> plsOf[o.optString("id")] = ls(o.optJSONArray("playlists")).toSet() }
+        }
+        val send = org.json.JSONArray()
+        val sentAt = HashMap<String, Long>() // account profile id → the change it carries
+        val byRemote = HashMap<String, Profile>()
+        val done = HashSet<String>() // local profile ids with nothing left to send
+        for ((localId, at) in pending) {
+            if (now - at < HIDES_SETTLE) continue
+            val p = profiles.list.firstOrNull { it.id == localId }
+            if (p == null || p.remoteId.isEmpty()) { done += localId; continue }
+            val pr = if (p.id == profile.id) prefs else withContext(Dispatchers.IO) { store.loadPrefs(p.id) }
+            val hides = withContext(Dispatchers.Default) { hidesInAccountPlaylists(pr, acctLocal) }
+            // Hidden and un-hidden again, or the account already says the same: nothing to tell it.
+            if (hides == p.acctHidden) { done += localId; continue }
+            val mine = acctPls.filter { pl -> plsOf[p.remoteId]?.contains(pl.remoteId) ?: true }
+            if (mine.isEmpty()) { done += localId; continue }
+            send.put(org.json.JSONObject().put("id", p.remoteId).put("changedAt", at).put("playlists", withContext(Dispatchers.Default) { hidesDoc(hides, mine) }))
+            sentAt[p.remoteId] = at; byRemote[p.remoteId] = p
+        }
+        val answer = if (send.length() == 0) emptyMap()
+            else withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.visibility(token, org.json.JSONObject().put("profiles", send), accountApi) }
+        var took = false
+        for ((rid, applied) in answer) {
+            val p = byRemote[rid] ?: continue
+            done += p.id
+            if (applied) { took = true; continue }
+            // The account changed after: this TV takes the account's hides for its playlists (the TV's own playlists keep theirs).
+            putAccountHides(p, p.acctHidden, p.acctHidden, acctLocal)
+            trail("hides sync: the account's were newer")
+        }
+        // Forget what was sent (or had nothing to send), unless it changed again meanwhile.
+        if (done.isNotEmpty()) {
+            val cur = runCatching { org.json.JSONObject(account.hidesChanged) }.getOrDefault(org.json.JSONObject())
+            done.forEach { id -> if (cur.optLong(id) == pending[id]) cur.remove(id) }
+            account.hidesChanged = cur.toString()
+        }
+        if (took) {
+            trail("hides sync: sent")
+            // Ask for the profiles at the next check, so what the TV hides is the account's again (acctHidden).
+            account.profilesHash = ""
         }
     }
 
@@ -3815,7 +3910,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 hiddenChannels = pr.hiddenChannels.filterNot { it.contains(':') && inAcct(it.substringBefore(':')) }.toSet() - part(old, "c:") + part(new, "c:"),
                 vodHiddenCats = pr.vodHiddenCats.filterNot { inAcct(it.split('|').getOrNull(1)) }.toSet() - part(old, "v:") + part(new, "v:"))
         }
-        if (p.id == profile.id) updatePrefs(f)
+        // The account's own hides coming down are not a change made on this TV (see syncHides).
+        if (p.id == profile.id) { val was = applyingAccount; applyingAccount = true; try { updatePrefs(f) } finally { applyingAccount = was } }
         else store.savePersonal(p.id, com.avidviewer.tv.data.personalOf(f(store.loadPrefs(p.id))))
     }
     private fun clearAccountHides(p: Profile) { if (p.acctHidden.isNotEmpty()) putAccountHides(p, p.acctHidden, emptySet()) }

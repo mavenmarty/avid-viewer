@@ -274,6 +274,17 @@ object AccountApi {
         return o
     }
 
+    /**
+     * Dec 7, 2026: what each profile hides on this device in the account's playlists, and when it changed here. The
+     * answer says, per account profile id, whether the account took it (false: the account changed after).
+     */
+    fun visibility(token: String, data: JSONObject, base: String = BASE): Map<String, Boolean> {
+        val (code, o) = call(base, "/api/tv/visibility", data, token)
+        if (code != 200) failed(code, o)
+        val a = o.optJSONArray("profiles") ?: JSONArray()
+        return (0 until a.length()).map { a.getJSONObject(it) }.associate { it.optString("id") to it.optBoolean("applied") }
+    }
+
     /** 1.17.0: locked places, Discover settings and the TMDB key (see [History]). */
     fun history(token: String, data: JSONObject, base: String = BASE): History.Answer {
         val (code, o) = call(base, "/api/tv/history", data, token)
@@ -396,6 +407,14 @@ class AccountStore(context: Context) {
     var orderChangedAt: Long
         get() = prefs.getLong("orderChangedAt", 0L)
         set(v) { prefs.edit().putLong("orderChangedAt", v).apply() }
+
+    /**
+     * Dec 7, 2026: when what a profile hides (categories, channels, movie and series categories) last changed on this
+     * device, per local profile id, until the account has it. See AppViewModel.syncHides.
+     */
+    var hidesChanged: String
+        get() = prefs.getString("hidesChanged", "{}").orEmpty()
+        set(v) { prefs.edit().putString("hidesChanged", v).apply() }
 
     /** Each account playlist's catalog as last sent: playlist id → "signature@time". */
     var catalogSent: String

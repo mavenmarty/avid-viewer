@@ -2,7 +2,7 @@
 
 <!-- The version below and the Release notes section are updated automatically after each published build
      (.github/workflows/user-guide.yml). Feature descriptions are written by hand. -->
-This guide covers **Avid Viewer 1.31.1**, the current public release. Avid Viewer is an IPTV player for Android TV and Fire TV. You bring your own provider (an Xtream Codes login or an M3U link); the app doesn't include any channels.
+This guide covers **Avid Viewer 1.32.0**, the current public release. Avid Viewer is an IPTV player for Android TV and Fire TV. You bring your own provider (an Xtream Codes login or an M3U link); the app doesn't include any channels.
 
 **Contents:** [Getting started](#1-getting-started) · [Main menu](#2-main-menu) · [TV Guide](#3-tv-guide) · [Full-screen playback](#4-full-screen-playback) · [Search](#5-search) · [Discover](#6-discover) · [Sports](#7-sports) · [Movies and Series](#8-movies-and-series) · [Settings](#9-settings) ([Profiles](#profiles)) · [Privacy](#10-privacy) · [Troubleshooting](#11-troubleshooting) · [Control4](#12-control4) · [Supplemental services](#13-supplemental-services) · [Cable & satellite](#14-using-your-cable-or-satellite-subscription) · [Free services](#15-free-services) · [Release notes](#release-notes)
 
@@ -147,7 +147,7 @@ Have cable or satellite TV (Xfinity, Spectrum, Cox, DIRECTV, DISH, Midco and oth
 - **OK** selects. Text boxes open the keyboard only when you press OK on them.
 - **Menu** (or **hold OK**) opens options for the highlighted item. On remotes without a Menu button (Google TV remotes and the Google TV phone app), hold OK: a tip says so on Continue watching, Live TV, Movies and Series until you've used it a few times, and the hints say "Hold OK".
 - **Back** goes up one level, landing on the item that led there. On the full menu while on the TV Guide, Back shows **Press Back again to exit**; a second Back within about 2.5 seconds closes the app.
-- **Channel Up / Channel Down** (or Page Up / Page Down) move a page at a time in the TV Guide and change channels in full screen.
+- **Channel Up / Channel Down** work like a cable box: Channel Up goes to higher channels (a page down in the TV Guide, the next channel in full screen) and Channel Down to lower ones. Page Up / Page Down on a keyboard page up and down.
 - **Channel and category lists wrap around.** A single press past the last item goes to the first, and the reverse. Holding a button stops at the end, so a fast scroll doesn't fly past. Other lists (the main menu, the playlist list, Settings and poster grids) stop at the end.
 - If a press ever finds nothing highlighted, the app puts the highlight back.
 - **Where you are:** in every list, the row you're in (the screen in the main menu, the category, the settings section, the playlist) is raised with a blue bar down its left edge. Lists you're not in are slightly dimmed. For a choice, the current value has a blue outline and a ✓; the main action is a filled button. On/off settings are switches. A button that's working shows a spinner and waits.
@@ -164,21 +164,16 @@ At the bottom of the menu you'll see:
 - **Current weather** (if a postal code is set and Show weather is on).
 - An **Update x.y.z** button when a new version is available.
 
-When the TV has a Kids profile, the app first asks **Who's watching?**; otherwise it opens on the last profile used (see [Which profile opens](#profiles)). Then, when there's something in **Continue watching**, it opens there (nothing plays until you open Live TV). Otherwise it opens on the TV Guide (**Live TV**) with the menu shown as icons, on:
+When the TV has a Kids profile, the app first asks **Who's watching?**; otherwise it opens on the last profile used (see [Which profile opens](#profiles)). Then it opens on **Continue watching** (nothing plays until you open Live TV).
 
-1. the last channel you watched, in its own category;
-2. if that channel is in ★ Favorites or one of your lists, that list (the channel can belong to another playlist);
-3. otherwise your first favorite, with ★ Favorites open;
-4. with no favorites, the first channel of the first category.
-
-When the app opened on Continue watching, Live TV starts on that channel the first time you open it.
+**Live TV**, **Series** and **Movies** open on **My List** (the first card in their list). The first time you open Live TV, it starts on the last channel you watched.
 
 ### Continue watching
 
 Everything this profile was watching, on every TV it uses, in three rows: **Live TV**, **Series** and **Movies**. Each row scrolls sideways: **Left** and **Right** move along it, **Up** and **Down** move between rows.
 
 - **Live TV**: the last 10 channels watched for 2 minutes or more, newest first, with what's on now and where and when it was watched ("This TV · 6:02 PM", "Living room · 8:41 PM"). **OK** tunes the channel full screen; **Back** comes back here.
-- **Series**: series with episodes left to watch (new episodes first, then the last watched). **OK** opens the series page on the episode to watch next.
+- **Series**: series with episodes left to watch (new episodes first, then the last watched). **OK** opens the series page on the episode to watch next. New episodes of series in My List are looked for every hour (each series at least every 3 hours) and when you open Continue watching (Xtream playlists).
 - **Movies**: movies you stopped part-way, the last watched first. **OK** opens its page with **▶ Resume**.
 - **Menu** (or hold **OK**): **Remove from Continue watching** (on every TV). On a channel, also **Clear Live TV history**, which empties the Live TV row here and on the profile's other TVs.
 - Kids profiles keep their own places on each TV and have no Live TV row. See [Pick up where you left off](#pick-up-where-you-left-off).
@@ -189,20 +184,22 @@ Everything this profile was watching, on every TV it uses, in three rows: **Live
 
 The TV Guide is the home screen for live TV; in the main menu it's **Live TV**. Next to the main menu it has:
 
-- **Playlist list**: ★ Favorites, your own lists, then every playlist with live TV switched on. Press OK on a playlist to open its categories.
-- **Category list**: the playlist's categories, with **‹ Menu**, ★ Favorites, your lists, **＋ New list** and **🔍 Search** at the top.
+- **Playlist list**: **My List** (your favorite channels, from every playlist), your own lists, then every playlist with live TV switched on. Press OK on a playlist to open its categories.
+- **Category list**, like Movies and Series: **Search** at the top, then **My List**, your lists and **＋ New list**, then the playlist's categories.
+- **Each channel once:** copies of a channel in a category (ESPN, ESPN HD, ESPN FHD…) show as one channel. The best version plays first, and if it fails or shows no picture within 8 seconds the next one plays. Event channels (PPV, game slots) and East/West feeds stay apart. Settings › TV guide › **Show each channel once** turns this off.
+- **No channel numbers:** channels are listed by name (numbers didn't mean much with several playlists).
 - **The guide**: the preview window and details panel at the top, the channel grid below.
 
 **The guide fills the screen.** As soon as you've chosen a category and the highlight is in the guide (channels, programs or the preview), the main menu and the category list step aside: the guide shows **2 hours across the full width** (2.5 hours while the category list is showing). **Left** from the channel names, or **Back**, brings them back, with your current category highlighted. **Right** from the category list goes to the first channel on screen (or opens another category, like OK). The row above the times always names the category.
 
 **The stream stops when no video is on screen** (to spare the TV's processor). After 10 seconds on another screen (Settings, Movies, Search…), or 1.5 seconds with the main menu open over the Guide or Sports, the live stream stops. Back in the guide, it fills the screen with **Choose a channel and press OK to watch** until you pick a channel: **OK** plays it in the preview again, and **OK** once more goes full screen. A quick look at another screen and straight back doesn't interrupt anything. Movies and episodes aren't affected.
 
-**Back and Left step back one layer at a time:** from a channel to your current category in the category list, then to the playlist list (on that same category), then to the main menu. With only one playlist with live TV, the playlist list is skipped: from the categories, Back goes straight to the main menu. Holding Left doesn't skip layers, and inside the grid Left still moves through programs and time.
+**Back and Left step back one layer at a time:** from a channel to your current category in the category list, then to the playlist list (on that same category), then to the main menu. Inside Live TV, Movies and Series the main menu steps aside; **Right** from the main menu goes back to the category you were on, and Right from a category to the channel you were last on in it. With only one playlist with live TV, the playlist list is skipped. Holding Left doesn't skip layers, and inside the grid Left still moves through programs and time. Playlists are listed in the account's order for live TV (set on the website); the first is the primary.
 
 ### The guide grid
 
 - **On smaller devices** (about 2 GB of memory or less, such as most Fire TV Sticks), the TV Guide appears first and the preview starts about 3 seconds later, so the guide has the device's full attention as it opens. Press OK on a channel to start one sooner.
-- The top shows a **preview window** and a **details panel** for the highlighted channel or program: channel number and name (plus the playlist name when you have more than one), the program title with a **New** tag for new episodes, the times with **N min left** and a progress bar (or **starts in …** for a later program), up to two lines about the show, and what's **Next**.
+- The top shows a **preview window** and a **details panel** for the highlighted channel or program: channel name (plus the playlist name when you have more than one, and how many versions it has), the program title with a **New** tag for new episodes, the times with **N min left** and a progress bar (or **starts in …** for a later program), up to two lines about the show, and what's **Next**.
 - Below it is a **timeline grid**: two-line channel names on the left, programs across 2 hours (full width) or 2.5 hours (with the category list), with a line marking "now". Above the times, the row names the category, the day and the time zone ("KIDS · Today · CST"). The columns sit on your clock's :00 and :30.
 - **Left/Right** move between programs. Going past the last program in view scrolls the guide forward by half hours, **as far as the guide has listings, up to 7 days**. The guide doesn't scroll back before now: Left on the first program moves to the channel name, and Left again to the category list.
 - **The program airing now** starts at the left edge; any part that has already aired isn't shown. There's no catch-up: OK plays the channel live.
@@ -210,7 +207,7 @@ The TV Guide is the home screen for live TV; in the main menu it's **Live TV**. 
 - **Hold Left** on a later time to jump straight back to now.
 - **Up/Down** move one channel and land on the program airing at the same time, so the highlighted time stays put as you move between rows. Quick taps are counted, so a fast run of presses lands about where you'd expect, even in a category with thousands of channels.
 - **Up on the first channel** moves to the day strip (when it's shown), then the preview window; **Up again** jumps to the last channel. **Down on the last channel** goes back to the first.
-- **CH+/CH−** (Page Up/Down) move a full page and wrap around at the ends.
+- **CH+** moves a full page down the list and **CH−** a page up (Page Down / Page Up on a keyboard); both wrap around at the ends.
 - **OK** on a channel or program starts it in the preview. **OK again**, or OK on the preview window, opens it full screen.
 - **Each category remembers where you were.** A category you haven't opened yet starts at its first channel. Coming back to one you've visited highlights the channel you left, even if channels above it were hidden or the list refreshed; if that channel is gone, the nearest one is highlighted, not the top.
 - **The guide keeps its time.** If you scroll ahead (to tonight, say), the guide stays on that time when you open full screen or another screen and come back.
@@ -223,8 +220,11 @@ Highlight **🔍 Search** in the category list (just below ＋ New list) and pre
 
 ### Channel options (Menu or hold OK on a channel)
 
-- **＋ Add to List…**: choose ★ Favorites or one of your lists, and the picker adds the channel and closes. Lists it's already in are marked ✓; choosing one of those takes it out. **＋ New list…** makes a list with the channel in it.
-- **− Remove from [list]**: when you're viewing Favorites or a list.
+Hold **OK** for about a second and let go: the options open when you let go. A shorter press plays the channel.
+
+- **＋ Add to List…**: choose My List or one of your lists, and the picker adds the channel and closes. Lists it's already in are marked ✓; choosing one of those takes it out. **＋ New list…** makes a list with the channel in it.
+- **− Remove from [list]**: when you're viewing My List or a list.
+- **Versions**: on a channel with several versions, choose the one to play first. The choice is kept for that channel.
 - **✎ Rename**: give the channel your own name.
 - **⇅ Re-order**: move the channel within its category (see *Re-ordering* below).
 - **⊘ Hide channel**: hide it everywhere. You can bring it back in Settings › List Editor.
@@ -259,22 +259,22 @@ With a linked account, a playlist's live category and channel order and names go
 
 **Sorting:** **Menu on a category › Sort channels** chooses **Provider's order**, **A–Z** (by the name as shown, renames included) or **Manual** for every category of the playlist, on every profile and TV (also Settings › Playlists › a playlist › **Channel order**). Re-ordering a channel in a playlist sorted A–Z or by the provider switches it to Manual, starting from the order on screen. Categories are always in your own order.
 
-While you're moving it, the item has a blue outline. A category shows its position (for example "4/27") and a channel shows ⇅ in place of its number. Channels move within whatever the guide is showing (a category, ★ Favorites or one of your lists), and channel numbers follow the new order.
+While you're moving it, the item has a blue outline. A category shows its position (for example "4/27") and a channel shows ⇅ beside its name. Channels move within whatever the guide is showing (a category, ★ Favorites or one of your lists), and channel numbers follow the new order.
 
-### Favorites and your lists
+### My List and your lists
 
-- **★ Favorites** gathers channels from every playlist in one place and is always shown. With a linked account, favorites and lists follow the profile to every TV and can be managed on the website ([Organizing on the website](#organizing-on-the-website)). Favorites, lists, renames, hidden channels and guide matches stay on the right channels when your provider adds, removes or reorders channels, and after restoring a backup.
+- **My List** (called Favorites on the website) gathers channels from every playlist in one place and is always shown. With a linked account, favorites and lists follow the profile to every TV and can be managed on the website ([Organizing on the website](#organizing-on-the-website)). Favorites, lists, renames, hidden channels and guide matches stay on the right channels when your provider adds, removes or reorders channels, and after restoring a backup.
 - **Your lists** (for example "Kids" or "News") can also hold channels from any playlist. Make one with **＋ New list** or from Add to List.
-- Press **Menu on a list** to **Rename**, **Move up / Move down**, **Sort** or **Delete** it. **Menu on ★ Favorites** has **Sort**. **Sort:** **A–Z** mixes channels from every playlist by name; **Manual** keeps your order. Each profile sorts its own lists; re-ordering a channel switches the list to Manual. Deleting asks you to confirm; the channels stay in your playlists.
-- **Suggested near [your town]**: at the top of Favorites, the app suggests channels from your playlists that look local to your postal code. Press **＋ Add to List** to keep one; the highlight moves on to the next suggestion. **Hide suggestions** is at the right of the heading: press **▲** from a suggestion to reach it. Dismissed channels aren't suggested again unless you restore them in Settings.
+- Press **Menu on a list** to **Rename**, **Move up / Move down**, **Sort** or **Delete** it. **Menu on My List** has **Sort**. **Sort:** **A–Z** mixes channels from every playlist by name; **Manual** keeps your order. Each profile sorts its own lists; re-ordering a channel switches the list to Manual. Deleting asks you to confirm; the channels stay in your playlists.
+- **Suggested near [your town]**: at the top of My List, the app suggests channels from your playlists that look local to your postal code. Press **＋ Add to List** to keep one; the highlight moves on to the next suggestion. **Hide suggestions** is at the right of the heading: press **▲** from a suggestion to reach it. Dismissed channels aren't suggested again unless you restore them in Settings.
 - **Removing a channel** from Favorites or a list (Menu › Remove, the Add to List picker, or hiding it) keeps the highlight on the channel that takes its place.
 
 ## 4. Full-screen playback
 
 ### Live TV
 
-- **Up / Channel Up**: previous channel. **Down / Channel Down**: next channel. Switching stays inside the current category, list or Favorites and wraps around at the ends.
-- **OK, Left, Right or Info**: show the info bar (channel number and name, ★ if it's a favorite, playlist, what's on now with times, and **Up next**). It hides after 5 seconds.
+- **Down** or **Channel Up**: next channel. **Up** or **Channel Down**: previous channel. Switching stays inside the current category, list or Favorites and wraps around at the ends.
+- **OK, Left, Right or Info**: show the info bar (channel name, ★ if it's in My List, playlist, what's on now with times, and **Up next**). It hides after 5 seconds.
 - **Menu**: open **Picture & sound** (below), which also has **＋ Add to List…** for the channel you're watching.
 - **Back**: return to the screen you came from.
 - **Full screen by itself:** when a channel is playing in a preview (TV Guide, Favorites, Sports…) and no button is pressed for 5 minutes, the app goes to full screen on that channel, so still menus don't burn into the screen. **Back** returns to where you were. Nothing playing: the menus stay.
@@ -303,7 +303,7 @@ Press **Menu** while watching full screen. A panel opens on the right. **▲▼*
   - **This channel only:** for a movie, this movie; for an episode, the whole series.
   - **All channels:** the setting for everything.
   - A channel's own choices win over the ones for all channels. **Use the settings for all channels here** clears this channel's own choices.
-- **＋ Add to List…** (live TV): add the channel to ★ Favorites or one of your lists.
+- **＋ Add to List…** (live TV): add the channel to My List or one of your lists.
 - **Stream info** (at the bottom of the panel): what the TV is getting right now.
   - **Video**: picture size, codec (H.264, HEVC…), frame rate and bitrate, when the stream says.
   - **Download speed**: how fast the stream is arriving, and what the stream needs.
@@ -365,7 +365,7 @@ Sports lists real games from **ESPN's schedules** for today and the next 2 days,
   - **League filters:** **All**, then each league you've switched on.
   - **Games:** grouped as **Live now**, **Later today**, the next days and **Final**. Each card shows the matchup, its networks, its time or score (a live score in red, deep red on the highlighted card so it's easy to read), and how many channels were found. Games with no channel found are greyed out.
 - **Right: Where to watch.** The game's channels, each with why it matched. They're listed in this order, for the profile in use:
-  1. channels in your **★ Favorites** and your **lists**, including local stations you've added (for example your city's Fox or ABC affiliate when it carries the game);
+  1. channels in your **My List** (favorites) and your **lists**, including local stations you've added (for example your city's Fox or ABC affiliate when it carries the game);
   2. channels in the **league's own categories** in your playlists (for example "NHL" or "NFL Sunday Ticket"); replay categories such as "NHL Replay" are skipped;
   3. the **regional sports networks** (each team's local or regional network, for example "Red Wings local TV · FanDuel Sports Network Detroit");
   4. everything else.
@@ -456,6 +456,7 @@ Settings has sections on the left and the open section's options on the right. *
   - **▤ Guide sources**: where this playlist's TV guide comes from (see below).
   - Switches: **Playlist on** (off hides it everywhere without deleting anything), **Live TV & guide**, and **Movies & series**.
 - **Details** shows the type, server, username, playlist link, TV guide source and status.
+- **Last updated:** each playlist's card shows when the device last updated it (in yellow), including an update that didn't finish.
 - **Subscription end date:** when your provider says when your subscription ends (most Xtream Codes logins do, and M3U links on the same kind of server), it shows under the playlist's name and in Details ("Subscription ends December 3, 2026"). It's checked each time the playlist's channels download. When the end is near, a reminder opens **30 days**, **14 days** and **2 days** before: **OK** or **Back** closes it, and each one appears only once. If the subscription is renewed (a later date), the reminders start over. See [If a subscription has ended](#if-a-subscription-has-ended).
 - **From your phone** (under the add form): link this device to your account, then add playlists at avidviewer.app/playlists. See [Set up with your phone](#set-up-with-your-phone).
 
@@ -534,6 +535,7 @@ Profiles are kept in your account, so a newly linked device gets them.
 ![Settings › TV guide](images/settings-tv-guide.jpg)
 
 - **Download the guide every**: 4, 8, 12 or 24 hours (8 is the default). The app also follows this while it stays open. Each download keeps up to 7 days of listings. A guide source that hasn't changed since the last download isn't downloaded again. The guide keeps programmes only for channels some profile on this TV can see (and any channel in a profile's Favorites or lists); showing a hidden channel or category again downloads the guide again after about 20 seconds.
+- **Show each channel once** (on by default): copies of a channel in a category (HD, FHD, 4K…) show as one; the best plays first, and if it fails the next one does. Event channels stay as they are.
 - **Last downloaded**: when each playlist's guide last downloaded and how many sources it has. **Download the guide now** gets every guide again.
 - **Channels matched by hand**: how many there are, with **Clear all matches** (asks first).
 
@@ -545,7 +547,7 @@ Show or hide items one at a time with OK, or many at once with the filter and **
 
 - **Live TV**: categories by playlist, then the channels in each category.
 - **Movies** and **Series**: categories and titles.
-- **☰ My lists**: show or hide your lists in the TV Guide. ★ Favorites is always shown.
+- **☰ My lists**: show or hide your lists in the TV Guide. My List is always shown.
 
 Rename, re-order and Add to List are done with Menu on the item itself in the TV Guide, Movies or Series.
 
@@ -628,6 +630,7 @@ Everything here stays on the device; nothing is uploaded or backed up to the clo
   - The main menu shows **Update x.y.z** as soon as a new version is found, and **Download and install** is here.
   - The **Update available** dialog (**Update now** / **Later**) opens by itself only once the newest version has been out for **24 hours** and isn't installed yet. If an even newer version comes out in the meantime, the 24 hours start again. **Later** waits another 24 hours. It never opens over full-screen video. A TV left running checks for new versions every 6 hours (when **Check for updates automatically** is on).
   - The download shows its progress. If the connection stalls, the app waits 15 seconds and continues from where it stopped (up to 8 tries). The finished file is checked before installing, and a damaged download is refused.
+  - **On Android 12 and later** (Google TV, newer Android TV), the update installs without Android's install screen, then Avid Viewer closes: open it again to use the new version. Fire TV still shows Android's install screen. This starts with the update after 1.32.0.
   - If Android's installer doesn't appear within about 25 seconds, an **Open installer** button opens Android's own install screen for the same file.
 - **Beta versions:** to try new versions before everyone else, turn on **Offer this device beta builds** for the device at **avidviewer.app/devices**. Its status says **Offered · waiting to be chosen** until it's chosen for the beta (you get an email), then **In the beta**. A device in the beta is offered beta versions here and in the main menu, named like **1.20.0 beta 2**, and this section shows a **Beta** block. Beta versions can have rough edges; their crash reports and playback logs say beta. To leave, turn the switch off: the device keeps its beta version until a public version is newer, then updates as usual.
 - **Last crash**: if the app closed unexpectedly, the details are kept here on the device, with **Report issue** and **Clear crash report** (asks first). **Report issue** sends them to avidviewer.app and then clears them (see *If the app closes unexpectedly* below).
@@ -992,7 +995,39 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 
 <!-- new-releases: entries for new builds are added automatically below this line -->
 
-### 1.31.1 — November 27, 2026, 10:49 AM CT (current)
+### 1.32.0 — December 6, 2026, 8:08 AM CT (current)
+
+**Release notes**
+
+- **Opens on Continue watching.** The app starts on Continue watching, and **Live TV**, **Series** and **Movies** open on **My List**. New episodes of series in My List now show up within a few hours (they're checked every hour and when you open Continue watching), not up to 18 hours later.
+- **Live TV is laid out like Movies and Series:** Search, My List, your lists, then the categories. Channels are listed by name, without numbers.
+- **Each channel once.** Copies of a channel in a category (HD, FHD, 4K…) show as one channel. The best version plays first; if it fails, the next one plays. Choose the version to play first from the channel's options (**Versions**). Settings › TV guide › **Show each channel once** turns it off.
+- **Hold OK for options** on remotes without a Menu button (Google TV): hold OK about a second and let go, on a channel, a title or in full screen (Picture & sound). A normal press still plays.
+- **Step back one level at a time:** Back and Left go from a channel to its category, then to the playlists, then to the main menu, which steps aside inside Live TV, Movies and Series.
+- **Playlists show when they were last updated** on the device (on each card), including an update that didn't finish.
+- **Updates without the install screen** on Android 12 and later (Google TV, newer Android TV), starting with the update after this one. Fire TV still asks.
+- **Is it fixed?** If you reported a problem that's fixed in a new version, the app asks after a couple of starts whether it's fixed.
+- **Backups are retired.** Your account already keeps your playlists, profiles, lists and history, so there's nothing to back up; the backup settings are gone.
+- **Fixes:** hidden categories no longer come back after the app restarts (#46); hiding movie and series categories no longer freezes the screen (#47); Movies and Series keep the highlight while you scroll (#52); the app no longer freezes opening Settings › TV guide on a Fire TV Cube; renamed channels keep their names when their versions are combined; Sports › Where to watch plays the copy you pick; a playlist on one of your provider's other addresses connects to the one your service uses.
+- **Website:** shared channel names and categories for your service's channels; the user guide and Support are for signed-in accounts; sign-in help is on the sign-in page.
+
+**Change log**
+
+- The app opens on Continue watching; Live TV, Movies and Series open on My List
+- Live TV's category list like Movies and Series (Search, My List, your lists, categories); no channel numbers
+- Each channel once: copies in a category combine, the next version plays if one fails; choose a channel's version (Versions)
+- Step back one level at a time; the main menu steps aside inside Live TV, Movies and Series
+- Hold OK for options (about a second, opens when OK is let go), and in full screen for Picture & sound
+- Playlists show when each was last updated on the device
+- New episodes found sooner: hourly checks, each series every 3 hours, and when Continue watching opens
+- Updates install without Android's install screen on Android 12 and later
+- Ask whoever reported a problem whether the fix works
+- Backups retired (#54)
+- Channel names and categories from shared channel maps; streaming-service copies play last
+- Playlists on the provider's other addresses connect to the address the service uses
+- Fixes: hidden categories come back (#46); hiding movie and series categories froze the screen (#47); Movies and Series lost the highlight while scrolling (#52); the freeze opening Settings › TV guide (#56); renames on combined channels; Sports › Where to watch plays the copy chosen; M3U event slots keep channel ids
+
+### 1.31.1 — November 27, 2026, 10:49 AM CT
 
 **Release notes**
 
