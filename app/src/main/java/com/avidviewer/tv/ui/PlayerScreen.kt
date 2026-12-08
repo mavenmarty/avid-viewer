@@ -134,7 +134,9 @@ fun PlayerScreen(vm: AppViewModel) {
                     // CH+ goes to the next (higher) channel, as ▼ does; CH− to the previous one, as ▲ does.
                     Key.DirectionUp, Key.ChannelDown -> { vm.step(-1); infoTick++; true }
                     Key.DirectionDown, Key.ChannelUp -> { vm.step(1); infoTick++; true }
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionLeft, Key.DirectionRight, Key.Info -> { infoTick++; true }
+                    // Dec 8, 2026 (owner, like TiviMate): ▶ swaps with the last channel; so does a Last/Recall button.
+                    Key.DirectionRight, Key.LastChannel -> { vm.swapToLast(); infoTick++; true }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionLeft, Key.Info -> { infoTick++; true }
                     else -> false
                 }
             }
@@ -221,6 +223,7 @@ private fun InfoBar(vm: AppViewModel, modifier: Modifier) {
                 Label("  ·  ${vm.contextLabel()}", size = 13.sp, color = C.Accent)
             }
             Label(now?.title ?: "No guide information", size = 20.sp, color = C.Text, weight = FontWeight.Bold)
+            vm.lastLive?.let { l -> vm.channel(l.key)?.let { lc -> Label("▶ Last channel: " + vm.channelName(lc), size = 12.sp, color = C.Accent) } }
             if (now != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Label("${vm.fmtTime(now.start)} – ${vm.fmtTime(now.end)}", size = 12.sp)

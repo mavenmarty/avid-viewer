@@ -2777,6 +2777,37 @@ class UsabilityTest {
     }
 
     /**
+     * Dec 8, 2026 (owner, like TiviMate): ▶ in live full screen swaps between this channel and the last one watched
+     * 10 s or more (shortened here); a channel only flipped past doesn't count. Channel Up/Down carry on from the
+     * channel swapped to.
+     */
+    @Test
+    fun rightSwapsWithTheLastChannelWatched() {
+        rule.runOnIdle { vm.lastChannelMs = 300 }
+        rule.runOnIdle { vm.chooseGroup(TestData.P1, "BIG") }
+        waitFor("the long category") { focused().contains("BIG Channel 1 with") }
+        press(listOf(Key.DirectionCenter)) // preview
+        press(listOf(Key.DirectionCenter)) // full screen
+        waitFor("full screen on channel 1") { vm.screen == Screen.PLAYER && vm.currentKey == "${TestData.P1}:big1" }
+        press(listOf(Key.DirectionRight))
+        assertEquals("no last channel yet: ▶ stays put", "${TestData.P1}:big1", vm.currentKey)
+        Thread.sleep(400) // watched channel 1 long enough
+        press(listOf(Key.DirectionDown)) // 2, flipped past
+        press(listOf(Key.DirectionDown)) // 3
+        waitFor("on channel 3") { vm.currentKey == "${TestData.P1}:big3" }
+        assertEquals("channel 2 was only flipped past", "${TestData.P1}:big1", vm.lastLive?.key)
+        Thread.sleep(400)
+        press(listOf(Key.DirectionRight))
+        waitFor("▶ goes back to channel 1 (on ${vm.currentKey})") { vm.currentKey == "${TestData.P1}:big1" }
+        press(listOf(Key.DirectionRight))
+        waitFor("▶ again returns to channel 3 (on ${vm.currentKey})") { vm.currentKey == "${TestData.P1}:big3" }
+        press(listOf(Key.DirectionRight))
+        waitFor("and back again, at once (on ${vm.currentKey})") { vm.currentKey == "${TestData.P1}:big1" }
+        press(listOf(Key.DirectionDown))
+        waitFor("▼ carries on from channel 1 (on ${vm.currentKey})") { vm.currentKey == "${TestData.P1}:big2" }
+    }
+
+    /**
      * Nov 12: searching "Farg" found nothing; part of a word, in any order, now finds it.
      * Nov 26: typing alone searches nothing; Search does.
      */

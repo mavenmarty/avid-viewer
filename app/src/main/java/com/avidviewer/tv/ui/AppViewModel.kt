@@ -269,6 +269,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         recordWatch()
         if (id != profile.id) {
             player.stop(); player.clearMediaItems(); vodPlaying = null
+            lastLive = null; curLive = null
             store.profileId = id
             profiles = profiles.copy(active = id, lastKids = if (target.kids) id else profiles.lastKids).also { store.saveProfiles(it) }
             prefs = store.loadPrefs()
@@ -6765,11 +6766,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         streamParked = true
     }
 
+    /** How long a channel is watched before it counts as the last channel (shorter in tests). */
+    internal var lastChannelMs = 10_000L
+
     private fun start(c: Channel) {
         streamParked = false
         if (choosingProfile || linkRequired) { currentKey = c.key; return } // nothing plays behind Who's watching? or Link this device
         if (!channelAllowed(c)) return
         if (expiredBlocks(c.key.substringBefore(':')) { start(c) }) { currentKey = c.key; return }
+        // Dec 8, 2026: the channel being left becomes the last channel once it was watched 10 s.
+        curLive?.let { was -> if (!swapping && was.key != c.key && System.currentTimeMillis() - curSince >= lastChannelMs) lastLive = was }
         recordWatch()
         vodPlaying = null
         currentKey = c.key
@@ -6788,7 +6794,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         player.prepare()
         player.playWhenReady = true
         watchKey = c.key; watchStart = System.currentTimeMillis()
+        curLive = LastLive(c.key, playContext, selectedGroup, sportsPlayGame, sportsPlayLeague); curSince = watchStart
         updatePrefs { it.copy(lastChannel = c.key) }
+    }
+
+    // ---------------- last channel (Dec 8, 2026) ----------------
+    /** A live channel and where it was watched from, so Channel Up/Down carry on there after a swap. */
+    data class LastLive(val key: String, val ctx: PlayContext, val group: String?, val game: String?, val league: String?)
+    /**
+     * The owner (like TiviMate): ▶ in live full screen (or a remote's Last/Recall button) swaps between this channel
+     * and the one before it. A channel counts as the last one once it was watched 10 s, so flipping past channels
+     * doesn't replace it. Per profile, on this TV, until the app closes.
+     */
+    var lastLive by mutableStateOf<LastLive?>(null); private set
+    private var curLive: LastLive? = null
+    private var curSince = 0L
+    private var swapping = false
+
+    fun swapToLast(): Boolean {
+        val l = lastLive ?: run { flashOsd("No last channel yet. Watch another channel for 10 seconds, then press ▶ to swap."); return false }
+        val c = channel(l.key) ?: run { lastLive = null; flashOsd("The last channel isn't in this profile's playlists any more."); return false }
+        val back = curLive?.takeIf { it.key == currentKey }
+        playContext = l.ctx
+        selectedGroup = l.group
+        if (l.ctx == PlayContext.SPORTS) { sportsPlayGame = l.game; l.league?.let { sportsPlayLeague = it } }
+        swapping = true
+        try { start(c) } finally { swapping = false }
+        if (currentKey != c.key) return false // not allowed or the subscription has ended (start said why)
+        lastLive = back
+        flashOsd("Last channel · " + contextLabel())
+        return true
     }
 
     // ---------------- picture & sound (Menu in full screen) ----------------

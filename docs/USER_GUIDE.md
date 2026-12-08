@@ -273,7 +273,7 @@ While you're moving it, the item has a blue outline. A category shows its positi
 
 ### Live TV
 
-- **Down** or **Channel Up**: next channel. **Up** or **Channel Down**: previous channel. Switching stays inside the current category, list or Favorites and wraps around at the ends.
+- **Down** or **Channel Up**: next channel. **Up** or **Channel Down**: previous channel. **Right**: last channel: swaps between this channel and the one you watched before it (for 10 seconds or more), and back again; a remote's Last or Recall button does the same. The info bar shows which channel ▶ goes to. Switching stays inside the current category, list or Favorites and wraps around at the ends.
 - **OK, Left, Right or Info**: show the info bar (channel name, ★ if it's in My List, playlist, what's on now with times, and **Up next**). It hides after 5 seconds.
 - **Menu**: open **Picture & sound** (below), which also has **＋ Add to List…** for the channel you're watching.
 - **Back**: return to the screen you came from.
