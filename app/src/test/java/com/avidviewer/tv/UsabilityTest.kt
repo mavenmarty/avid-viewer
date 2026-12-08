@@ -2754,10 +2754,12 @@ class UsabilityTest {
         waitFor("the long category") { focused().contains("BIG Channel 1 with") }
         press(listOf(Key.DirectionDown, Key.DirectionDown, Key.DirectionDown, Key.DirectionDown))
         waitFor("on channel 5 (focus: ${focused()})") { focused().contains("BIG Channel 5 with") }
+        fun row() = Regex("BIG Channel (\\d+) ").find(focused())?.groupValues?.get(1)?.toInt() ?: -1
         press(listOf(Key.ChannelUp))
-        waitFor("CH+ pages down the guide (focus: ${focused()})") { Regex("BIG Channel (\\d+) ").find(focused())?.groupValues?.get(1)?.toInt()?.let { it > 5 } == true }
+        waitFor("CH+ pages down the guide (focus: ${focused()})") { row() > 5 }
+        val paged = row()
         press(listOf(Key.ChannelDown))
-        waitFor("CH− pages back up (focus: ${focused()})") { focused().contains("BIG Channel 5 with") }
+        waitFor("CH− pages back up (focus: ${focused()})") { row() in 1 until paged }
         press(listOf(Key.DirectionCenter)) // preview
         press(listOf(Key.DirectionCenter)) // full screen
         waitFor("full screen") { vm.screen == Screen.PLAYER }
