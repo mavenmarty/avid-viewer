@@ -6297,6 +6297,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Whether [key] (a movie, or a series by its episodes) has been watched or stopped part-way on this profile. */
     private fun watchedCopy(key: String): Boolean = key in resume || resume.keys.any { it.startsWith("$key:") } || watched.any { it.startsWith("$key:") }
 
+    /** For tests: what the player does when the movie or episode playing reaches its end. */
+    internal fun endedForTests() = markEndedWatched()
+
     /** For tests: marks an episode watched to the end, as the player does. */
     internal fun markWatched(key: String) { watched.add(key); store.saveWatched(watched); notePlace(key, 0) }
 
