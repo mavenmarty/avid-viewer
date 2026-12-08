@@ -412,6 +412,14 @@ class Store(private val context: Context) {
         m.entries.sortedByDescending { it.value.checked }.take(3000).forEach { (k, v) -> put(k, JSONObject().put("s", v.season).put("e", v.episode).put("c", v.checked).put("n", v.newAt).put("r", v.released)) }
     }.toString())
 
+    /** Dec 8, 2026: each series copy's title (normalized), so an episode watched on one copy counts on the others. */
+    fun loadSeriesTitles(): Map<String, String> = runCatching {
+        val o = JSONObject(File(dir, "series-titles.json").readText()); o.keys().asSequence().associateWith { o.optString(it) }
+    }.getOrDefault(emptyMap())
+    fun saveSeriesTitles(m: Map<String, String>) = writeAtomic(File(dir, "series-titles.json"), JSONObject().apply {
+        m.entries.toList().takeLast(6000).forEach { (k, v) -> put(k, v) }
+    }.toString())
+
     /** 1.17.0: what this TV last sent or received for each profile's history (see AppViewModel.syncHistory). */
     fun loadHistorySync(id: String): JSONObject = runCatching { JSONObject(personalFile("historysync.json", id).readText()) }.getOrDefault(JSONObject())
     fun saveHistorySync(o: JSONObject, id: String) = writeAtomic(personalFile("historysync.json", id), o.toString())

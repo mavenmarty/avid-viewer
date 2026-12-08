@@ -4019,10 +4019,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * A series has no episode left to watch when its newest known episode has been watched (Nov 22, 2026: a place
      * left part-way in an earlier episode no longer keeps it; that one was skipped or watched elsewhere).
      */
-    private fun seriesFinished(series: String): Boolean {
+    private fun seriesFinished(series: String, byTitle: Map<String, Set<String>> = watchedByTitle()): Boolean {
         val latest = seriesLatest[series] ?: return false
         val k = "$series:${latest.season}:${latest.episode}"
-        return k in watched && k !in resume
+        if (k in resume) return false
+        // Dec 8, 2026 (owner): watched on any copy of the series (another language, quality or playlist) counts.
+        return k in watched || seriesTitles[series]?.let { t -> "${latest.season}:${latest.episode}" in byTitle[t].orEmpty() } == true
+    }
+
+    // ---------------- one "watched" for every copy of a series (Dec 8, 2026, owner) ----------------
+    /** Series copy key → its normalized title (Tmdb.normalize), learned from title pages, episodes played and the catalog. */
+    private var seriesTitles: Map<String, String> = store.loadSeriesTitles()
+    private fun noteSeriesTitle(series: VodItem) {
+        val t = Tmdb.normalize(series.name).takeIf { it.isNotBlank() } ?: return
+        if (seriesTitles[series.key] == t) return
+        seriesTitles = seriesTitles + (series.key to t)
+        store.saveSeriesTitles(seriesTitles)
+        watchedTitlesMemo = null
+    }
+    /** Titles of series copies with watched episodes, places or My List entries that aren't known yet, read once in the background. */
+    private var learningTitles = false
+    private fun learnSeriesTitles() {
+        if (learningTitles) return
+        val want = ((watched + resume.keys).mapNotNull { seriesOf(it) } + prefs.myList.filter { it.kind == "series" }.map { it.key } + seriesLatest.keys)
+            .distinct().filter { it !in seriesTitles }
+        if (want.isEmpty()) return
+        learningTitles = true
+        viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) { runCatching { catalog.byKeys(want.take(500)) }.getOrDefault(emptyList()) }
+            val add = found.filter { it.kind == "series" }.associate { it.key to Tmdb.normalize(it.name) }.filterValues { it.isNotBlank() }
+            if (add.isNotEmpty()) { seriesTitles = seriesTitles + add; store.saveSeriesTitles(seriesTitles); watchedTitlesMemo = null; vodVersion++ }
+            learningTitles = false
+        }
+    }
+    private var watchedTitlesMemo: Pair<Int, Map<String, Set<String>>>? = null
+    /** Normalized series title → the "season:episode" watched on any of its copies. */
+    private fun watchedByTitle(): Map<String, Set<String>> {
+        val stamp = watched.size * 31 + (watched.lastOrNull()?.hashCode() ?: 0)
+        watchedTitlesMemo?.takeIf { it.first == stamp }?.let { return it.second }
+        val m = HashMap<String, MutableSet<String>>()
+        for (k in watched) {
+            val s = seriesOf(k) ?: continue
+            val t = seriesTitles[s] ?: continue
+            m.getOrPut(t) { HashSet() }.add(k.substring(s.length + 1))
+        }
+        return m.also { watchedTitlesMemo = stamp to it }
+    }
+    /** An episode watched to the end on this copy of [series] or on any other copy of the same title. */
+    fun isEpisodeWatched(series: VodItem, e: Episode): Boolean {
+        val k = episodeKey(series, e)
+        if (k in watched) return true
+        val t = seriesTitles[series.key] ?: Tmdb.normalize(series.name)
+        return "${seasonNum(e.season)}:${e.number}" in watchedByTitle()[t].orEmpty()
     }
     private fun seriesOf(k: String): String? = EPISODE_KEY.find(k)?.let { k.substring(0, it.range.first) }
 
@@ -4041,9 +4089,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         for (k in resume.keys + watched) seriesOf(k)?.let { s -> seen[s] = maxOf(seen[s] ?: 1L, placeInfo[k]?.at ?: 1L) }
         // ...and, Nov 22, 2026 (owner), series in My List.
         for (m in prefs.myList) if (m.kind == "series") seen.putIfAbsent(m.key, 1L)
+        val byTitle = watchedByTitle()
+        if (seen.keys.any { it !in seriesTitles }) learnSeriesTitles()
         for ((s, t) in seen) {
             // Nov 22, 2026 (owner): gone once no episode is left to watch; back when a new one appears.
-            if (seriesFinished(s)) continue
+            if (seriesFinished(s, byTitle)) continue
             val latest = seriesLatest[s]
             // Nov 22, 2026 (owner): series sort by the release date of their newest episode, when the provider gives
             // one; otherwise by when they were last watched (or a new episode was found).
@@ -4335,6 +4385,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A series page loaded its episodes: remember the latest one, and move places saved under the provider's ids. */
     private fun noteSeriesEpisodes(series: VodItem, eps: List<Episode>) {
+        noteSeriesTitle(series)
         val last = eps.maxWithOrNull(compareBy<Episode>({ seasonNum(it.season) }, { it.number })) ?: return
         val now = System.currentTimeMillis()
         val old = seriesLatest[series.key]
@@ -6265,8 +6316,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             keys.forEach { watched.remove(it); watched.add(it) }
             placeInfo = placeInfo + keys.associateWith { com.avidviewer.tv.data.Store.PlaceInfo(placeInfo[it]?.dur ?: 0L, now, null) }
         } else {
-            watched.removeAll(keys.toSet())
-            placeInfo = placeInfo - keys.toSet()
+            // Dec 8, 2026: the same episodes on the series' other copies too, since they count as one.
+            val t = seriesTitles[series.key] ?: Tmdb.normalize(series.name)
+            val se = eps.map { "${seasonNum(it.season)}:${it.number}" }.toSet()
+            val others = watched.filter { k -> seriesOf(k)?.let { sk -> sk != series.key && seriesTitles[sk] == t && k.substring(sk.length + 1) in se } == true }
+            watched.removeAll(keys.toSet() + others)
+            placeInfo = placeInfo - keys.toSet() - others.toSet()
+            watchedTitlesMemo = null
         }
         store.saveResume(resume); store.saveWatched(watched); store.savePlaceInfo(placeInfo)
         vodVersion++
@@ -6308,12 +6364,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Nov 22, 2026 (owner): bias for the furthest episode (season and episode order) that's watched or part-way:
         // part-way opens itself; watched opens the next episode after it not watched yet (else the one after it).
         val ordered = eps.sortedWith(compareBy<Episode>({ seasonNum(it.season) }, { it.number }))
-        val at = ordered.indexOfLast { val k = episodeKey(series, it); k in watched || resumeOf(k) > 0 }
+        val at = ordered.indexOfLast { isEpisodeWatched(series, it) || resumeOf(episodeKey(series, it)) > 0 }
         if (at < 0) return ordered.first()
         val e = ordered[at]
         if (resumeOf(episodeKey(series, e)) > 0) return e
         val after = ordered.drop(at + 1)
-        return after.firstOrNull { val k = episodeKey(series, it); k !in watched } ?: after.firstOrNull() ?: e
+        return after.firstOrNull { !isEpisodeWatched(series, it) } ?: after.firstOrNull() ?: e
     }
 
     /** Every movie (or series) of the switched-on playlists, hidden ones included. */

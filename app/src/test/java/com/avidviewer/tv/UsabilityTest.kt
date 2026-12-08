@@ -2475,6 +2475,41 @@ class UsabilityTest {
     }
 
     /**
+     * Dec 8, 2026 (owner): episodes watched on one copy of a series (another quality, language or playlist) count as
+     * watched on every copy, so a copy in My List doesn't come back to Continue watching for episodes already seen.
+     */
+    @Test
+    fun episodesWatchedOnOneCopyCountOnTheSeriesOtherCopies() {
+        FakeProvider().use { server ->
+            rule.runOnIdle { vm.addPlaylist("Fake provider", "xtream", "http://127.0.0.1:${server.port}", "u", "", "", "", liveOn = false, vodOn = true) }
+            waitFor("the provider to be added (status=${vm.status})") { vm.playlists.any { it.name == "Fake provider" } }
+            val pid = vm.playlists.first { it.name == "Fake provider" }.id
+            val hd = com.avidviewer.tv.data.VodItem("$pid:s78", pid, "series", "Older Show", null, "", seriesId = "78", category = "Shows")
+            val uhd = com.avidviewer.tv.data.VodItem("$pid:s79", pid, "series", "4K - Older Show", null, "", seriesId = "79", category = "Shows 4K")
+            rule.runOnIdle { vm.catalog.replace(pid, sequenceOf(hd, uhd)) { false } }
+            rule.runOnIdle { vm.toggleMyList(uhd) }
+            go(Screen.SERIES)
+            // The 4K copy in My List, its newest episode found.
+            rule.runOnIdle { vm.openVodDetail(uhd) }
+            waitFor("the 4K copy's episodes") { vm.vodDetail?.key == uhd.key && vm.detailEpisodes?.size == 3 }
+            val uhdEps = vm.detailEpisodes!!
+            assertEquals(listOf(uhd.key), vm.continueKeysForTests())
+            // Every episode watched on the HD copy.
+            rule.runOnIdle { vm.openVodDetail(hd) }
+            waitFor("the HD copy's episodes") { vm.vodDetail?.key == hd.key && vm.detailEpisodes?.size == 3 }
+            rule.runOnIdle { vm.setEpisodesWatched(hd, vm.detailEpisodes!!, true) }
+            assertTrue("the 4K copy isn't back for episodes seen on the HD copy: ${vm.continueKeysForTests()}", vm.continueKeysForTests().isEmpty())
+            assertTrue("the 4K copy's page shows them watched", uhdEps.all { vm.isEpisodeWatched(uhd, it) })
+            // Not watched, from the 4K copy's page: not watched on either.
+            rule.runOnIdle { vm.setEpisodesWatched(uhd, uhdEps.takeLast(1), false) }
+            assertTrue("not watched any more", !vm.isEpisodeWatched(uhd, uhdEps.last()))
+            assertTrue("back in Continue watching: ${vm.continueKeysForTests()}", uhd.key in vm.continueKeysForTests())
+            rule.runOnIdle { vm.navSelect(Screen.CONTINUE) }
+            waitFor("one tile for the show (${vm.continueTitles("series").map { it.name }})") { vm.continueTitles("series").size == 1 }
+        }
+    }
+
+    /**
      * Nov 29, 2026 (owner): every episode of a series marked watched on its page (opened from Continue watching) takes it
      * off Continue watching; Back highlights the series beside it, not the top left of the screen.
      */
