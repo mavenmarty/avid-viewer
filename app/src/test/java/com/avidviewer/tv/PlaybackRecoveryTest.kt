@@ -64,6 +64,56 @@ class PlaybackRecoveryTest {
         assertFalse(vm.decoders.usesOther(key))
     }
 
+    /**
+     * #59 (Dec 8, 2026): the same stream failing to decode again after it was switched and played again stays on the
+     * decoder it's on and restarts (it used to switch back to the one that had just failed), up to 3 times in 10
+     * minutes; then the error shows.
+     */
+    @Test
+    fun aStreamThatKeepsFailingToDecodeStaysOnItsDecoder() {
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("a channel") { vm.currentKey != null }
+        val key = vm.currentKey!!
+        val err = PlaybackException("decoder", null, PlaybackException.ERROR_CODE_DECODING_FAILED)
+        vm.playerFailedForTests(err)
+        assertTrue("switched once", vm.decoders.usesOther(key))
+        vm.playingAgainForTests()
+        vm.playerFailedForTests(err)
+        assertTrue("still on the decoder it was switched to", vm.decoders.usesOther(key))
+        assertNull("restarted, no error shown", vm.playerError)
+        assertTrue(vm.playbackLog.entries().any { it.kind == PlaybackLog.RECOVER && it.text.startsWith("Restarted after another decoding error") })
+        repeat(2) { vm.playingAgainForTests(); vm.playerFailedForTests(err) }
+        assertNull("3 restarts in 10 minutes", vm.playerError)
+        vm.playingAgainForTests(); vm.playerFailedForTests(err)
+        assertNotNull("the 4th in 10 minutes shows the error", vm.playerError)
+    }
+
+    /**
+     * #58 (Dec 8, 2026): a movie whose file this TV can't read (its container) plays another copy of it; when every
+     * copy fails, the message says it's the file format, in words for a title.
+     */
+    @Test
+    fun aMovieThisTvCantReadPlaysAnotherCopy() {
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("a channel") { vm.currentKey != null }
+        val pid = TestData.P1
+        val a = com.avidviewer.tv.data.VodItem("$pid:mfmt1", pid, "movie", "Format Test Movie", null, "http://127.0.0.1:9/a.avi", category = "Movies")
+        val b = com.avidviewer.tv.data.VodItem("$pid:mfmt2", pid, "movie", "4K - Format Test Movie", null, "http://127.0.0.1:9/b.mkv", category = "Movies 4K")
+        vm.catalog.replace(pid, sequenceOf(a, b)) { false }
+        idleUntil("both copies known") { vm.versionsOfItem(a).size == 2 }
+        val err = PlaybackException("container", null, PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED)
+        vm.playVod(a)
+        vm.playerFailedForTests(err)
+        assertEquals("the other copy plays", b.key, vm.vodPlaying?.key)
+        assertNull(vm.playerError)
+        assertTrue(vm.notice ?: "", (vm.notice ?: "").contains("another version"))
+        vm.playerFailedForTests(err)
+        assertEquals("no copy left: it stays", b.key, vm.vodPlaying?.key)
+        assertTrue(vm.playerError ?: "", (vm.playerError ?: "").contains("file format can't be played on this TV"))
+    }
+
     @Test
     fun theOtherDecoderIsRememberedPerStream() {
         var t = 1_000_000L
