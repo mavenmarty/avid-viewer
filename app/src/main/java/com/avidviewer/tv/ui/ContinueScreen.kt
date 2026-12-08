@@ -63,7 +63,8 @@ fun ContinueScreen(vm: AppViewModel) {
     LaunchedEffect(vm.cwFocusTick, firstKey) {
         if (vm.cwFocusTick == 0 && vm.entryFocusFor != Screen.CONTINUE) return@LaunchedEffect
         // The tile came back from; if it has gone, its neighbour in the row (Nov 29, 2026), else the first tile.
-        val want = vm.cwFocusKey?.takeIf { it in keys } ?: vm.cwFocusNear.firstOrNull { it in keys } ?: firstKey
+        val sameTitle = vm.cwFocusTitle?.let { t -> (series + movies).firstOrNull { com.avidviewer.tv.data.Tmdb.normalize(it.name) == t }?.key }
+        val want = vm.cwFocusKey?.takeIf { it in keys } ?: sameTitle ?: vm.cwFocusNear.firstOrNull { it in keys } ?: firstKey
         if (want == null) focusWhenReady(vm) { runCatching { emptyFr.requestFocus() }.isSuccess }
         else focusWhenReady(vm) { runCatching { fr(want).requestFocus() }.isSuccess }
         if (vm.entryFocusFor == Screen.CONTINUE) vm.entryFocusFor = null
@@ -76,8 +77,11 @@ fun ContinueScreen(vm: AppViewModel) {
         val gone = hasTile?.takeIf { it !in keys }
         if (gone != null) {
             val row = lastRows.indexOfFirst { gone in it }
-            val r = lastRows.getOrNull(row).orEmpty(); val i = r.indexOf(gone)
-            val near = (r.drop(i + 1) + r.take(i).reversed()).firstOrNull { it in keys }
+            val i = lastRows.getOrNull(row).orEmpty().indexOf(gone)
+            // Whatever is in its place now: the same title under another copy, else the tile after it; else the one
+            // before it; else the next row's first tile (or the previous row's).
+            val now = rows.getOrNull(row).orEmpty()
+            val near = now.getOrNull(i) ?: now.lastOrNull()
                 ?: (rows.drop(row + 1) + rows.take(maxOf(row, 0)).reversed()).firstOrNull { it.isNotEmpty() }?.first()
             hasTile = null
             if (near != null) focusWhenReady(vm) { runCatching { fr(near).requestFocus() }.isSuccess }

@@ -2556,6 +2556,45 @@ class UsabilityTest {
     }
 
     /**
+     * Dec 8, 2026 (owner's video): Continue watching shows one copy per title, the one watched last. After watching
+     * another copy of the series, Back lands on Continue watching with nothing highlighted, and the next press opened
+     * the main menu. The highlight now follows the title.
+     */
+    @Test
+    fun backToContinueWatchingFollowsTheTitleWhenItsCopyChanges() {
+        FakeProvider().use { server ->
+            rule.runOnIdle { vm.addPlaylist("Fake provider", "xtream", "http://127.0.0.1:${server.port}", "u", "", "", "", liveOn = false, vodOn = true) }
+            waitFor("the provider to be added (status=${vm.status})") { vm.playlists.any { it.name == "Fake provider" } }
+            val pid = vm.playlists.first { it.name == "Fake provider" }.id
+            val hd = com.avidviewer.tv.data.VodItem("$pid:s78", pid, "series", "Older Show", null, "", seriesId = "78", category = "Shows")
+            val uhd = com.avidviewer.tv.data.VodItem("$pid:s79", pid, "series", "4K - Older Show", null, "", seriesId = "79", category = "Shows 4K")
+            val other = com.avidviewer.tv.data.VodItem("$pid:s99", pid, "series", "Long Show", null, "", seriesId = "99", category = "Shows")
+            rule.runOnIdle { vm.catalog.replace(pid, sequenceOf(hd, uhd, other)) { false } }
+            go(Screen.SERIES)
+            for (x in listOf(other, hd)) {
+                rule.runOnIdle { vm.openVodDetail(x) }
+                waitFor("${x.name}'s episodes") { vm.vodDetail?.key == x.key && (vm.detailEpisodes?.size ?: 0) >= 3 }
+                rule.runOnIdle { vm.setEpisodesWatched(x, vm.detailEpisodes!!.take(1), true); vm.closeVodDetail() }
+            }
+            rule.runOnIdle { vm.asyncLists = true }
+            rule.runOnIdle { vm.navSelect(Screen.CONTINUE) }
+            waitFor("Older Show in Continue watching") { vm.continueTitles("series").any { it.key == hd.key } }
+            rule.runOnIdle { vm.openFromContinue(vm.continueTitles("series").first { it.key == hd.key }) }
+            waitFor("its page") { vm.vodDetail?.key == hd.key && vm.detailEpisodes?.size == 3 }
+            // The next episode watched on the 4K copy (as when another version is chosen on the page).
+            rule.runOnIdle { vm.openVodDetail(uhd) }
+            waitFor("the 4K copy's episodes") { vm.vodDetail?.key == uhd.key && vm.detailEpisodes?.size == 3 }
+            rule.runOnIdle { vm.setEpisodesWatched(uhd, vm.detailEpisodes!!.drop(1).take(1), true) }
+            press(listOf(Key.Back))
+            waitFor("back on Continue watching") { vm.screen == Screen.CONTINUE }
+            Thread.sleep(800); rule.waitForIdle()
+            waitFor("Older Show (whichever copy) has the highlight (focus: ${focused()}; tiles ${vm.continueTitles("series").map { it.key }})") { focused().contains("Older Show") }
+            press(listOf(Key.DirectionRight))
+            assertTrue("the next press stays in Continue watching (focus: ${focused()}, nav ${vm.navMode})", vm.screen == Screen.CONTINUE && vm.navMode != NavMode.FULL && !focused().contains("nothing focused"))
+        }
+    }
+
+    /**
      * Nov 29, 2026 (owner): every episode of a series marked watched on its page (opened from Continue watching) takes it
      * off Continue watching; Back highlights the series beside it, not the top left of the screen.
      */
