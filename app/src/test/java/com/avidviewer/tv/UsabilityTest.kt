@@ -2510,6 +2510,48 @@ class UsabilityTest {
     }
 
     /**
+     * Dec 8, 2026 (owner): a series opened from Continue watching, its episode played to the end, then Back: the
+     * highlight stays on the page (and then on Continue watching), never the top left of the screen.
+     */
+    @Test
+    fun backAfterAnEpisodeEndsKeepsTheHighlight() {
+        FakeProvider().use { server ->
+            rule.runOnIdle { vm.addPlaylist("Fake provider", "xtream", "http://127.0.0.1:${server.port}", "u", "", "", "", liveOn = false, vodOn = true) }
+            waitFor("the provider to be added (status=${vm.status})") { vm.playlists.any { it.name == "Fake provider" } }
+            val pid = vm.playlists.first { it.name == "Fake provider" }.id
+            val older = com.avidviewer.tv.data.VodItem("$pid:s78", pid, "series", "Older Show", null, "", seriesId = "78", category = "Shows")
+            val newer = com.avidviewer.tv.data.VodItem("$pid:s79", pid, "series", "Newer Show", null, "", seriesId = "79", category = "Shows")
+            rule.runOnIdle { vm.catalog.replace(pid, sequenceOf(older, newer)) { false } }
+            rule.runOnIdle { vm.toggleMyList(older); vm.toggleMyList(newer) }
+            go(Screen.SERIES)
+            for (x in listOf(older, newer)) {
+                rule.runOnIdle { vm.openVodDetail(x) }
+                waitFor("${x.name}'s episodes") { vm.vodDetail?.key == x.key && vm.detailEpisodes?.size == 3 }
+                rule.runOnIdle { vm.setEpisodesWatched(x, vm.detailEpisodes!!.take(2), true); vm.closeVodDetail() }
+            }
+            rule.runOnIdle { vm.navSelect(Screen.CONTINUE) }
+            waitFor("both series in Continue watching") { vm.continueTitles("series").size == 2 }
+            val first = vm.continueTitles("series").first()
+            rule.runOnIdle { vm.openFromContinue(first) }
+            waitFor("its page, on the next episode (focus: ${focused()})") { vm.detailEpisodes?.size == 3 && focused().contains("Season Two Opener") }
+            press(listOf(Key.DirectionCenter))
+            waitFor("S2 E1 plays") { vm.vodPlaying?.name?.contains("S2 E1") == true }
+            rule.runOnIdle { vm.endedForTests() } // played to the end: the series has nothing left to watch
+            press(listOf(Key.Back))
+            waitFor("back on the page with S2 E1 highlighted (focus: ${focused()})") { vm.screen != Screen.PLAYER && focused().contains("Season Two Opener") }
+            Thread.sleep(600); rule.waitForIdle()
+            assertTrue("still on S2 E1 a moment later (focus: ${focused()})", focused().contains("Season Two Opener"))
+            press(listOf(Key.DirectionUp))
+            assertTrue("Up stays on the page, not the top left (focus: ${focused()}, nav ${vm.navMode})", vm.vodDetail != null && !focused().contains("nothing focused") && !focused().contains("Search"))
+            press(listOf(Key.Back))
+            waitFor("back on Continue watching") { vm.screen == Screen.CONTINUE }
+            waitFor("a series tile has the highlight (focus: ${focused()})") { vm.continueTitles("series").any { focused().contains(it.name) } }
+            press(listOf(Key.DirectionDown))
+            assertTrue("a press after that stays in Continue watching (focus: ${focused()}, nav ${vm.navMode})", vm.screen == Screen.CONTINUE && !focused().contains("nothing focused"))
+        }
+    }
+
+    /**
      * Nov 29, 2026 (owner): every episode of a series marked watched on its page (opened from Continue watching) takes it
      * off Continue watching; Back highlights the series beside it, not the top left of the screen.
      */
