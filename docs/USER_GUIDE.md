@@ -147,7 +147,7 @@ Have cable or satellite TV (Xfinity, Spectrum, Cox, DIRECTV, DISH, Midco and oth
 - **OK** selects. Text boxes open the keyboard only when you press OK on them.
 - **Menu** (or **hold OK**) opens options for the highlighted item. On remotes without a Menu button (Google TV remotes and the Google TV phone app), hold OK: a tip says so on Continue watching, Live TV, Movies and Series until you've used it a few times, and the hints say "Hold OK".
 - **Back** goes up one level, landing on the item that led there. On the full menu while on the TV Guide, Back shows **Press Back again to exit**; a second Back within about 2.5 seconds closes the app.
-- **Channel Up / Channel Down** (or Page Up / Page Down) move a page at a time in the TV Guide and change channels in full screen.
+- **Channel Up / Channel Down** work like a cable box: Channel Up goes to higher channels (a page down in the TV Guide, the next channel in full screen) and Channel Down to lower ones. Page Up / Page Down on a keyboard page up and down.
 - **Channel and category lists wrap around.** A single press past the last item goes to the first, and the reverse. Holding a button stops at the end, so a fast scroll doesn't fly past. Other lists (the main menu, the playlist list, Settings and poster grids) stop at the end.
 - If a press ever finds nothing highlighted, the app puts the highlight back.
 - **Where you are:** in every list, the row you're in (the screen in the main menu, the category, the settings section, the playlist) is raised with a blue bar down its left edge. Lists you're not in are slightly dimmed. For a choice, the current value has a blue outline and a ✓; the main action is a filled button. On/off settings are switches. A button that's working shows a spinner and waits.
@@ -207,7 +207,7 @@ The TV Guide is the home screen for live TV; in the main menu it's **Live TV**. 
 - **Hold Left** on a later time to jump straight back to now.
 - **Up/Down** move one channel and land on the program airing at the same time, so the highlighted time stays put as you move between rows. Quick taps are counted, so a fast run of presses lands about where you'd expect, even in a category with thousands of channels.
 - **Up on the first channel** moves to the day strip (when it's shown), then the preview window; **Up again** jumps to the last channel. **Down on the last channel** goes back to the first.
-- **CH+/CH−** (Page Up/Down) move a full page and wrap around at the ends.
+- **CH+** moves a full page down the list and **CH−** a page up (Page Down / Page Up on a keyboard); both wrap around at the ends.
 - **OK** on a channel or program starts it in the preview. **OK again**, or OK on the preview window, opens it full screen.
 - **Each category remembers where you were.** A category you haven't opened yet starts at its first channel. Coming back to one you've visited highlights the channel you left, even if channels above it were hidden or the list refreshed; if that channel is gone, the nearest one is highlighted, not the top.
 - **The guide keeps its time.** If you scroll ahead (to tonight, say), the guide stays on that time when you open full screen or another screen and come back.
@@ -273,7 +273,7 @@ While you're moving it, the item has a blue outline. A category shows its positi
 
 ### Live TV
 
-- **Up / Channel Up**: previous channel. **Down / Channel Down**: next channel. Switching stays inside the current category, list or Favorites and wraps around at the ends.
+- **Down** or **Channel Up**: next channel. **Up** or **Channel Down**: previous channel. Switching stays inside the current category, list or Favorites and wraps around at the ends.
 - **OK, Left, Right or Info**: show the info bar (channel name, ★ if it's in My List, playlist, what's on now with times, and **Up next**). It hides after 5 seconds.
 - **Menu**: open **Picture & sound** (below), which also has **＋ Add to List…** for the channel you're watching.
 - **Back**: return to the screen you came from.

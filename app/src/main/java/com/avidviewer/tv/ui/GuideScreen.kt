@@ -337,8 +337,10 @@ fun GuideScreen(vm: AppViewModel) {
         Modifier.fillMaxSize().padding(14.dp).onPreviewKeyEvent {
             if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             when (it.key) {
-                Key.ChannelUp, Key.PageUp -> { page(-1); true }
-                Key.ChannelDown, Key.PageDown -> { page(1); true }
+                // Dec 8, 2026 (owner): CH+ pages on to higher channels (down the list), CH− back, like a cable box;
+                // a keyboard's Page Up / Page Down keep their usual direction.
+                Key.ChannelDown, Key.PageUp -> { page(-1); true }
+                Key.ChannelUp, Key.PageDown -> { page(1); true }
                 else -> false
             }
         },

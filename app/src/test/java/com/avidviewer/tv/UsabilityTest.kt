@@ -2745,6 +2745,38 @@ class UsabilityTest {
     }
 
     /**
+     * Dec 8, 2026 (owner): on a remote with channel buttons, CH+ and CH− work like a cable box, the reverse of the
+     * arrows: CH+ is the next (higher) channel, as ▼ is; CH− the previous one, as ▲ is. In the guide CH+ pages down.
+     */
+    @Test
+    fun channelButtonsGoTheOtherWayToTheArrows() {
+        rule.runOnIdle { vm.chooseGroup(TestData.P1, "BIG") }
+        waitFor("the long category") { focused().contains("BIG Channel 1 with") }
+        press(listOf(Key.DirectionDown, Key.DirectionDown, Key.DirectionDown, Key.DirectionDown))
+        waitFor("on channel 5 (focus: ${focused()})") { focused().contains("BIG Channel 5 with") }
+        fun row() = Regex("BIG Channel (\\d+) ").find(focused())?.groupValues?.get(1)?.toInt() ?: -1
+        press(listOf(Key.ChannelUp))
+        waitFor("CH+ pages down the guide (focus: ${focused()})") { row() > 5 }
+        val paged = row()
+        press(listOf(Key.ChannelDown))
+        waitFor("CH− pages back up (focus: ${focused()})") { row() in 1 until paged }
+        press(listOf(Key.DirectionCenter)) // preview
+        press(listOf(Key.DirectionCenter)) // full screen
+        waitFor("full screen") { vm.screen == Screen.PLAYER }
+        val start = vm.currentKey
+        fun num() = vm.currentKey?.substringAfter(":big", "")?.toIntOrNull()
+        val n0 = num()
+        press(listOf(Key.ChannelUp))
+        waitFor("CH+ is the next channel (on ${num()})") { vm.currentKey != start && num() == n0!! + 1 }
+        press(listOf(Key.ChannelDown))
+        waitFor("CH− goes back (on ${num()})") { num() == n0 }
+        press(listOf(Key.DirectionDown))
+        waitFor("▼ is the next channel, as before (on ${num()})") { num() == n0!! + 1 }
+        press(listOf(Key.DirectionUp))
+        waitFor("▲ the previous one (on ${num()})") { num() == n0 }
+    }
+
+    /**
      * Nov 12: searching "Farg" found nothing; part of a word, in any order, now finds it.
      * Nov 26: typing alone searches nothing; Search does.
      */

@@ -130,8 +130,10 @@ fun PlayerScreen(vm: AppViewModel) {
                     else -> false
                 }
                 when (it.key) {
-                    Key.DirectionUp, Key.ChannelUp -> { vm.step(-1); infoTick++; true }
-                    Key.DirectionDown, Key.ChannelDown -> { vm.step(1); infoTick++; true }
+                    // Dec 8, 2026 (owner): the channel buttons work like a cable box, the reverse of the arrows:
+                    // CH+ goes to the next (higher) channel, as ▼ does; CH− to the previous one, as ▲ does.
+                    Key.DirectionUp, Key.ChannelDown -> { vm.step(-1); infoTick++; true }
+                    Key.DirectionDown, Key.ChannelUp -> { vm.step(1); infoTick++; true }
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionLeft, Key.DirectionRight, Key.Info -> { infoTick++; true }
                     else -> false
                 }
