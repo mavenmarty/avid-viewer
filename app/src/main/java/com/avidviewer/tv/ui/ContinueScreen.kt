@@ -80,7 +80,7 @@ fun ContinueScreen(vm: AppViewModel) {
         // Dec 8, 2026 (owner's video): keep asking until a tile really has the highlight. On a TV the row may not be
         // laid out in the first frames back, and a request then does nothing without failing, so it used to stop
         // there and leave nothing highlighted (the next press opened the main menu).
-        focusWhenReady(vm, frames = 180, isFocused = { (hasTile != null && hasTile in drawn[0]) || emptyFocused }) {
+        focusWhenReady(vm, frames = 180, isFocused = { val w = want(); if (w == null) emptyFocused else hasTile == w }) {
             val w = want()
             runCatching { if (w == null) emptyFr.requestFocus() else fr(w).requestFocus() }.isSuccess
         }
