@@ -997,16 +997,26 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 
 ### 1.32.1 — December 8, 2026, 7:10 PM CT (current)
 
+**Release notes**
+
+- **Last channel.** In live full screen, **▶** jumps to the channel you watched before (for 10 seconds or more) and **▶** again jumps back. A remote's Last or Recall button does the same. The info bar shows where ▶ goes.
+- **Channel buttons work like a cable box.** On remotes with Channel Up and Channel Down, Channel Up goes to the next, higher channel (a page down in the TV Guide) and Channel Down the other way. The arrows are unchanged.
+- **Watched on one version, watched on all.** An episode you finished on one version of a series (another quality, language or playlist) shows as ✓ Watched on its other versions, and doesn't bring the series back to Continue watching. Marking an episode not watched clears it on every version.
+- **Continue watching keeps the highlight** when you come back from a title, including when its tile changes to the version you just watched or leaves the row (#60).
+- **A movie whose file this TV can't read plays another version of it**, when there is one; otherwise the message says it's the file format (#58).
+- **A channel that keeps failing to decode** stays on one video decoder and restarts, instead of switching back and forth (#59).
+- **Hidden channels and categories** you choose on a TV show on the website's profile page too.
+- **Playback log:** a freeze ends as soon as the channel plays again (a log could show an hour-long freeze while the channel played normally).
+
 **Change log**
 
-- Send what each profile hides on the TV to the account
+- Last channel: ▶ in live full screen (or a Last/Recall button) swaps with the channel watched before
 - Channel Up and Down work like a cable box, the reverse of the arrows
-- Last channel: ▶ in live full screen swaps with the channel watched before
-- Watched episodes count on every copy of a series
-- Continue watching keeps the highlight when a series it was on goes
-- Continue watching: the highlight follows the title when its copy changes
-- Continue watching: keep placing the highlight until a tile really has it
-- #58 another copy of a movie this TV can't read; #59 decoding errors stay on one decoder; long freezes end
+- Watched episodes count on every version of a series
+- Continue watching keeps the highlight coming back from a title (#60)
+- Another version of a movie this TV can't read (#58); decoding errors stay on one decoder (#59)
+- What each profile hides on the TV goes to the account
+- Freezes in the playback log end when playback comes back
 
 ### 1.32.0 — December 6, 2026, 8:08 AM CT
 
