@@ -170,4 +170,15 @@ class LiveDbTest {
         assertEquals(total, seen.toSet().size)
         assertEquals(total, live.guide("p", null, 0, Long.MAX_VALUE / 2).size)
     }
+
+    @Test
+    fun aWholePlaylistIsReadInPagesInListOrder() {
+        // AVR-4fa3f3b6 (Dec 15, 2026): one cursor over thousands of channels failed part way when the playlist was saved again.
+        val total = LiveDb.PAGE * 3 + 7
+        live.replacingChannels("p") { add -> for (i in 0 until total) add(ch("p:$i", "Channel $i", "http://x/live/u/p/$i.ts")) }
+        val l = live.channels("p")
+        assertEquals(total, l.size)
+        assertEquals((0 until total).map { "p:$it" }, l.map { it.key })
+        assertEquals("Channel 1234", l[1234].name)
+    }
 }

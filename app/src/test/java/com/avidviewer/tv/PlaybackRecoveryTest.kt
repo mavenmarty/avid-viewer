@@ -190,6 +190,28 @@ class PlaybackRecoveryTest {
     }
 
     @Test
+    fun theStreamStartingAgainAfterAReconnectIsNotAnotherFreeze() {
+        // Dec 15, 2026: 110 of 272 freezes in a week were the wait right after the app's own reconnect, logged as
+        // "the TV's video decoder fell behind" with the old stream's buffer.
+        val log = PlaybackLog(java.io.File(app.filesDir, "after-reconnect.txt").apply { delete() })
+        var t = 1_000_000L
+        val player = androidx.media3.exoplayer.ExoPlayer.Builder(app).build()
+        val m = PlaybackMonitor(player, androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(app).build(), log) { t }
+        val ev = androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime(0, androidx.media3.common.Timeline.EMPTY, 0, null, 0, androidx.media3.common.Timeline.EMPTY, 0, null, 0, 0)
+        m.started("p:ch1", live = true)
+        m.onPlaybackStateChanged(ev, androidx.media3.common.Player.STATE_READY)
+        t += 60_000; m.decoderError("ERROR_CODE_DECODING_FAILED", other = true)
+        t += 500; m.onPlaybackStateChanged(ev, androidx.media3.common.Player.STATE_BUFFERING)
+        t += 2_000; m.onPlaybackStateChanged(ev, androidx.media3.common.Player.STATE_READY)
+        assertEquals(emptyList<PlaybackLog.Entry>(), log.entries().filter { it.kind == PlaybackLog.STALL })
+        // A freeze later on is still one.
+        t += 30_000; m.onPlaybackStateChanged(ev, androidx.media3.common.Player.STATE_BUFFERING)
+        t += 4_000; m.onPlaybackStateChanged(ev, androidx.media3.common.Player.STATE_READY)
+        assertTrue(log.entries().any { it.kind == PlaybackLog.STALL && it.text.startsWith("Froze 4 s") })
+        player.release()
+    }
+
+    @Test
     fun aBlockedScreenThreadSaysWhereItWasStuck() {
         val stack = arrayOf(
             StackTraceElement("java.util.ArrayList", "contains", "ArrayList.java", 10),

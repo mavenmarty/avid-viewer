@@ -288,6 +288,14 @@ class PlaybackMonitor(
             if (left) endStutter()
             return
         }
+        // Dec 15, 2026: the wait while the stream starts again after the app's own reconnect (or restart after a
+        // decoding error) isn't another freeze: "Playing again N s after reconnecting" already says how long it took.
+        // It was logged as one, with the old stream's buffer as "buffered" (110 of 272 freezes in a week, most of them
+        // read as "the TV's video decoder fell behind" or "unclear").
+        if (!left && reconnectAt > 0 && stallAt >= reconnectAt && stallAt - reconnectAt < AFTER_RECONNECT_MS && ms < 60_000) {
+            endStutter(); lastStallEnd = now; stallAt = 0
+            return
+        }
         endStutter()
         lastStallEnd = now
         val s = (ms / 1000).toInt()
@@ -370,6 +378,8 @@ class PlaybackMonitor(
         const val DEVICE_EVERY_MS = 120_000L
         /** After 3 reconnects in 3 minutes, the shortest gap between reconnects (BUG-058). */
         const val SLOW_RECONNECT_MS = 30_000L
+        /** A wait that starts this soon after a reconnect is the stream starting again, not a freeze of its own. */
+        const val AFTER_RECONNECT_MS = 10_000L
         /** #30: the same for a still picture. */
         const val SLOW_PICTURE_MS = 15_000L
         /** #31: how a stutter with a full buffer is named ([reconnectReason]). */
