@@ -9,12 +9,11 @@ jobs:
   retrace:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Download mapping
+      - name: Look up names
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh api repos/${{ github.repository }}/actions/artifacts/16236297713/zip > m.zip && unzip -o m.zip -d map && ls map
-      - name: Retrace
         run: |
-          R=$(ls $ANDROID_HOME/cmdline-tools/*/bin/retrace | head -1)
-          $R map/mapping.txt .github/stack.txt
-          for c in 'Z3.l' 'Z3.s0' 'a4.Q1'; do grep -E " -> $c:" map/mapping.txt; done
+          gh api repos/${{ github.repository }}/actions/artifacts/16236297713/zip > m.zip && unzip -o -q m.zip -d map
+          head -3 map/mapping.txt
+          for c in 'Z3.l' 'Z3.s0' 'a4.Q1'; do
+            awk -v c="$c" '/^[^ ]/{p=($0 ~ (" -> " c ":$"))} p' map/mapping.txt | grep -E "^[^ ]| [a-zA-Z0-9_]+\(.*\) -> (a|m)$|:.*-> (a|m)$" | head -40
+          done
