@@ -1,0 +1,21 @@
+name: retrace
+on:
+  push:
+    branches: [ci-check-names]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  retrace:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Look up names
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh api repos/${{ github.repository }}/actions/artifacts/16236297713/zip > m.zip && unzip -o -q m.zip -d map
+          M=$(find map -name "*mapping*.txt" | head -1)
+          for cm in h:e v1:b c:n a4.Jc:a a4.X5:R a4.S5:g Gb:e O5:g r5.e:a; do
+            c=${cm%%:*}; m=${cm##*:}
+            echo "##### $c.$m"
+            awk -v c="$c" -v m="$m" '/^[^ ]/{p=($0 ~ (" -> " c ":$")); if(p) print; next} p && $0 ~ (" -> " m "$")' "$M" | head -25
+          done

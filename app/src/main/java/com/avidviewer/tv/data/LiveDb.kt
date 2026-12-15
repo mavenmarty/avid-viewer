@@ -104,10 +104,18 @@ class LiveDb(private val catalog: Catalog) {
     fun hasChannels(pid: String) = channelsSavedAt(pid) > 0L
 
     /** A playlist's whole channel list, in the provider's order (only for the playlist being watched). */
-    fun channels(pid: String): List<Channel> =
-        db.rawQuery("SELECT $CH_COLS FROM channel WHERE p = ? ORDER BY o", arrayOf(pid)).use { c ->
-            val l = ArrayList<Channel>(c.count); while (c.moveToNext()) l.add(channel(c)); l
+    // Dec 15, 2026 (crash AVR-4fa3f3b6, "Couldn't read row 2777 from CursorWindow"): read in pages. One cursor over a
+    // whole playlist fills its window again part way, and if the playlist was saved again in between (a download
+    // finishing), the rows had moved under it. A save between two pages can repeat a channel: each is kept once.
+    fun channels(pid: String): List<Channel> {
+        val l = ArrayList<Channel>()
+        val seen = HashSet<String>()
+        pages(CH_COLS, "channel", "p = ?", arrayOf(pid), "o") { c ->
+            val ch = Channel(c.getString(2), c.getString(3), c.getString(4), c.getString(5), c.getString(6), c.getString(7))
+            if (seen.add(ch.key)) l.add(ch)
         }
+        return l
+    }
 
     fun channelCount(pid: String): Int = db.rawQuery("SELECT COUNT(*) FROM channel WHERE p = ?", arrayOf(pid)).use { if (it.moveToFirst()) it.getInt(0) else 0 }
 
