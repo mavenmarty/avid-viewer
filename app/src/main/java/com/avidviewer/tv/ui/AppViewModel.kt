@@ -771,7 +771,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (lightStart) setLoadControl(
                 androidx.media3.exoplayer.DefaultLoadControl.Builder()
                     .setTargetBufferBytes(com.avidviewer.tv.data.DeviceClass.BUFFER_BYTES)
-                    .build() }
+                    .build()
             )
         }
         .setRenderersFactory(
@@ -788,7 +788,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     .setTransferListener(PlaybackMonitor.transfer)
             )
         )
-        .build()
+        .build() }
 
     // ---------------- playback log (1.5.0) ----------------
     val playbackLog = com.avidviewer.tv.data.PlaybackLog(java.io.File(app.filesDir, "playback-log.txt"))
