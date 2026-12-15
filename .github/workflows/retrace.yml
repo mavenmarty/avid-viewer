@@ -14,8 +14,7 @@ jobs:
         run: |
           gh api repos/${{ github.repository }}/actions/artifacts/16236297713/zip > m.zip && unzip -o -q m.zip -d map
           M=$(find map -name "*mapping*.txt" | head -1)
-          for cm in h:e v1:b c:n a4.Jc:a a4.X5:R a4.S5:g Gb:e O5:g r5.e:a; do
-            c=${cm%%:*}; m=${cm##*:}
-            echo "##### $c.$m"
-            awk -v c="$c" -v m="$m" '/^[^ ]/{p=($0 ~ (" -> " c ":$")); if(p) print; next} p && $0 ~ (" -> " m "$")' "$M" | head -25
-          done
+          for c in a4.X5 a4.Jc; do echo "##### $c"; awk -v c="$c" '/^[^ ]/{p=($0 ~ (" -> " c ":$"))} p' "$M" | grep -E "^[^ ]|-> (R|a)$" | head -30; done
+          echo "##### classes ending in .h/.v1/.c with Matcher users"
+          grep -nE " -> [A-Za-z0-9]+\.(h|v1|c):$" "$M" | grep -i "avidviewer" | head -20
+          grep -nE "^com\.avidviewer.* -> (h|v1|c):$" "$M" | head
