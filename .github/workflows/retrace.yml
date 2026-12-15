@@ -1,0 +1,20 @@
+name: retrace
+on:
+  push:
+    branches: [ci-check]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  retrace:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download mapping
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh api repos/${{ github.repository }}/actions/artifacts/16236297713/zip > m.zip && unzip -o m.zip -d map && ls map
+      - name: Retrace
+        run: |
+          R=$(ls $ANDROID_HOME/cmdline-tools/*/bin/retrace | head -1)
+          $R map/mapping.txt .github/stack.txt
+          for c in 'Z3.l' 'Z3.s0' 'a4.Q1'; do grep -E " -> $c:" map/mapping.txt; done
