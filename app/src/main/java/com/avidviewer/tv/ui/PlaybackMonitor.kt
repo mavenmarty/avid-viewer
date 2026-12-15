@@ -41,7 +41,8 @@ data class StreamStats(
  */
 @UnstableApi
 class PlaybackMonitor(
-    private val player: ExoPlayer,
+    /** The player watched (Dec 15, 2026: replaced when the app builds a new one, see AppViewModel.rebuildPlayer). */
+    internal var player: ExoPlayer,
     private val meter: DefaultBandwidthMeter,
     private val log: PlaybackLog,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -222,6 +223,14 @@ class PlaybackMonitor(
         endStall(left = false); endPicture()
         put(PlaybackLog.RECOVER, "Restarted after a decoding error ($error) with " + (if (other) "the TV's other (software) video decoder." else "the TV's own video decoder again."))
         reconnectAt = clock(); reconnectWhy = "decoding error"
+    }
+
+    /** Dec 15, 2026: the player stopped answering ([error]) and the app built a new one ([again]: it had already, lately). */
+    fun playerRebuilt(error: String, again: Boolean) {
+        endStall(left = false); endPicture()
+        put(PlaybackLog.RECOVER, if (again) "The player stopped answering again ($error): not rebuilt a second time within 10 minutes."
+            else "The player stopped answering ($error): started a new player and the stream again.")
+        if (!again) { reconnectAt = clock(); reconnectWhy = "a new player" }
     }
 
     /** #59: another decoding error on a stream already switched once: restarted on the same decoder. */
