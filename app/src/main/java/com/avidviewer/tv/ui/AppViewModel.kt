@@ -759,7 +759,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     var lightStart = com.avidviewer.tv.data.DeviceClass.isSmall(app)
 
-    val player: ExoPlayer = ExoPlayer.Builder(app)
+    /**
+     * The player. Dec 15, 2026: it can be built again ([rebuildPlayer]) when it stops answering (ERROR_CODE_TIMEOUT: its
+     * playback thread is stuck, usually in the TV's video decoder, and every channel after fails the same way).
+     */
+    var player: ExoPlayer by mutableStateOf(buildPlayer()); private set
+
+    private fun buildPlayer(): ExoPlayer = ExoPlayer.Builder(getApplication<android.app.Application>())
         .setBandwidthMeter(bandwidth)
         .apply {
             if (lightStart) setLoadControl(
@@ -1140,7 +1146,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (tick % 60 == 45) maybeSendSecurityAlert()
             }
         }
-        player.addListener(object : Player.Listener {
+    }
+
+    private val playerListener = object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { paused = !playWhenReady }
             override fun onPlayerError(error: PlaybackException) = playerFailed(error)
             // Nov 22, 2026: a movie or episode that plays to its end is watched, even when the stream gives no length.
@@ -1154,7 +1162,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { tracksChanged(tracks) }
             override fun onRenderedFirstFrame() { pictureAt = android.os.SystemClock.uptimeMillis(); if (firstPictureAt == 0L) { firstPictureAt = android.os.SystemClock.uptimeMillis() - startedUptime } }
-        })
+        }
+
+    init {
+        player.addListener(playerListener)
         viewModelScope.launch {
             while (true) {
                 now = System.currentTimeMillis()
@@ -7118,6 +7129,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun playerFailed(error: PlaybackException) {
+        if (recoverFromStuckPlayer(error)) return
         if (recoverFromDecoderError(error)) return
         // Nov 28, 2026: a combined channel tries its next version before showing the error.
         if (vodPlaying == null && tryNextVersion("it failed (${error.errorCodeName})")) return
@@ -7129,6 +7141,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (refused && vodPlaying == null) currentKey?.let { noteFailedChannel(it, true) }
     }
     internal fun playerFailedForTests(error: PlaybackException) = playerFailed(error)
+
+    /** When the player was last built again, for not doing it over and over. */
+    private var rebuiltAt = 0L
+    /** How many times the player has been built again (for tests and Stream info). */
+    var playerRebuilds = 0; private set
+
+    /**
+     * Dec 15, 2026 (AVR-eddf9139, Fire TV Stick 4K Max): ERROR_CODE_TIMEOUT means the player's own thread is stuck
+     * (usually in the TV's video decoder), and from then on every channel failed the same way for 40 minutes, until the
+     * app was restarted. The player is released and a new one built, and the stream started again; once in 10 minutes.
+     */
+    private fun recoverFromStuckPlayer(error: PlaybackException): Boolean {
+        if (error.errorCode != PlaybackException.ERROR_CODE_TIMEOUT) return false
+        val now = android.os.SystemClock.elapsedRealtime()
+        val again = rebuiltAt > 0 && now - rebuiltAt < 10 * 60_000L
+        playback.playerRebuilt(error.errorCodeName, again)
+        if (again) return false
+        rebuiltAt = now
+        trail("new player after ${error.errorCodeName}")
+        rebuildPlayer()
+        return true
+    }
+
+    /** Releases the player and builds a new one, carrying over what it was playing, where, and the chosen tracks. */
+    private fun rebuildPlayer() {
+        val old = player
+        val item = old.currentMediaItem
+        val pos = old.currentPosition
+        val wasLive = old.isCurrentMediaItemLive || vodPlaying == null
+        val params = old.trackSelectionParameters
+        val volume = old.volume
+        old.removeListener(playerListener)
+        old.removeAnalyticsListener(playback)
+        // A stuck player's release itself times out; it is let go either way.
+        runCatching { old.release() }
+        val fresh = buildPlayer()
+        fresh.trackSelectionParameters = params
+        fresh.volume = volume
+        fresh.addAnalyticsListener(playback)
+        fresh.addListener(playerListener)
+        playback.player = fresh
+        player = fresh
+        playerRebuilds++
+        playerError = null
+        if (item != null) {
+            fresh.setMediaItem(item)
+            fresh.prepare()
+            if (!wasLive && pos > 0) fresh.seekTo(pos)
+            fresh.playWhenReady = true
+            showNotice("Reconnecting…", 2000)
+        }
+    }
     /** For tests: what the player does when the stream plays again (a decoding error was got over). */
     internal fun playingAgainForTests() { playerError = null; decoderRetried = null }
 

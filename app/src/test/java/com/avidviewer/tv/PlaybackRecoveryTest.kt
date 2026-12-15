@@ -64,6 +64,29 @@ class PlaybackRecoveryTest {
         assertFalse(vm.decoders.usesOther(key))
     }
 
+    @Test
+    fun aPlayerThatStopsAnsweringIsBuiltAgainOnce() {
+        // AVR-eddf9139 (Dec 15, 2026): after ERROR_CODE_TIMEOUT every channel failed the same way until the app restarted.
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("a channel") { vm.currentKey != null }
+        val first = vm.player
+        val item = first.currentMediaItem
+        val err = PlaybackException("stuck", null, PlaybackException.ERROR_CODE_TIMEOUT)
+        vm.playerFailedForTests(err)
+        assertTrue("a new player", vm.player !== first)
+        assertEquals(1, vm.playerRebuilds)
+        assertNull(vm.playerError)
+        assertEquals(item?.localConfiguration?.uri, vm.player.currentMediaItem?.localConfiguration?.uri)
+        assertTrue(vm.playbackLog.entries().any { it.kind == PlaybackLog.RECOVER && it.text.startsWith("The player stopped answering") })
+        assertTrue("the monitor watches the new player", vm.playback.player === vm.player)
+        // Again within 10 minutes: not rebuilt over and over.
+        val second = vm.player
+        vm.playerFailedForTests(err)
+        assertTrue(vm.player === second)
+        assertEquals(1, vm.playerRebuilds)
+    }
+
     /**
      * #59 (Dec 8, 2026): the same stream failing to decode again after it was switched and played again stays on the
      * decoder it's on and restarts (it used to switch back to the one that had just failed), up to 3 times in 10
