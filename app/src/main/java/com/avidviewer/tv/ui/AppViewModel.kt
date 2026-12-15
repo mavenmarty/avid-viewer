@@ -765,13 +765,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     var player: ExoPlayer by mutableStateOf(buildPlayer()); private set
 
-    private fun buildPlayer(): ExoPlayer = ExoPlayer.Builder(getApplication<android.app.Application>())
+    private fun buildPlayer(): ExoPlayer = getApplication<android.app.Application>().let { app -> ExoPlayer.Builder(app)
         .setBandwidthMeter(bandwidth)
         .apply {
             if (lightStart) setLoadControl(
                 androidx.media3.exoplayer.DefaultLoadControl.Builder()
                     .setTargetBufferBytes(com.avidviewer.tv.data.DeviceClass.BUFFER_BYTES)
-                    .build()
+                    .build() }
             )
         }
         .setRenderersFactory(
