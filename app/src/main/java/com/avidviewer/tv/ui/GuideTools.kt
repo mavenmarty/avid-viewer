@@ -251,11 +251,18 @@ fun MatchGuideDialog(vm: AppViewModel) {
     val current = vm.epgIdOf(c)
     val manual = vm.prefs.epgMap.containsKey(key)
     val name = vm.channelName(c)
-    val shown = remember(all, query) {
-        val list = all ?: emptyList()
-        val q = Tmdb.normalize(query)
-        if (q.isNotBlank()) list.filter { Tmdb.normalize(it.name).contains(q) || it.id.lowercase().contains(query.trim().lowercase()) }.take(60)
-        else suggestMatches(name, list).take(12)
+    // Dec 15, 2026 (ANR AVR-1bfa0dc2): matching names against every guide channel (thousands, several patterns each)
+    // ran on the screen's thread, on opening and at every letter typed, and blocked it for seconds. Now in the
+    // background, a moment after typing stops.
+    var shown by remember(key) { mutableStateOf<List<GuideChannel>>(emptyList()) }
+    LaunchedEffect(all, query) {
+        val list = all ?: return@LaunchedEffect
+        if (query.isNotBlank()) kotlinx.coroutines.delay(250)
+        shown = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val q = Tmdb.normalize(query)
+            if (q.isNotBlank()) list.filter { Tmdb.normalize(it.name).contains(q) || it.id.lowercase().contains(query.trim().lowercase()) }.take(60)
+            else suggestMatches(name, list).take(12)
+        }
     }
     val first = remember { FocusRequester() }
     AlertDialog(

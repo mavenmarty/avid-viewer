@@ -3386,7 +3386,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Every list as (group id, name), Favorites first. */
     fun allLists(): List<Pair<String, String>> = listOf(FAV_GROUP to "★ My List") + prefs.lists.map { (LIST_PREFIX + it.id) to (it.name + if (it.hidden) " (hidden)" else "") }
 
-    fun inList(group: String, key: String) = key in listKeys(group)
+    fun inList(group: String, key: String) = listKeys(group).let { keys -> key in keys || sameChannel(key).any { it in keys } }
+
+    /**
+     * Dec 15, 2026 (#66): [key] and every other key the same channel goes by: the copy shown for it (One Live TV
+     * combines copies of a channel from several playlists) and its other copies. A channel saved to a list as one
+     * copy and shown as another is still that list's channel, and taking it out takes out every copy.
+     */
+    private fun sameChannel(key: String): Set<String> {
+        val shown = shownKey(key) ?: key
+        return setOf(key, shown) + channelVersions[shown].orEmpty().map { it.key } + channelVersions[key].orEmpty().map { it.key }
+    }
 
     fun inAnyList(key: String) = key in prefs.favorites || prefs.lists.any { key in it.keys }
 
@@ -3402,7 +3412,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (group == FAV_GROUP) return toggleFavorite(key)
         viewModelScope.launch { ensureFavoriteData() }
         leavingGuide(key, group) {
-            updatePrefs { p -> p.copy(lists = p.lists.map { if (LIST_PREFIX + it.id == group) it.copy(keys = if (key in it.keys) it.keys - key else it.keys + key) else it }) }
+            val same = sameChannel(key)
+            updatePrefs { p -> p.copy(lists = p.lists.map { if (LIST_PREFIX + it.id == group) it.copy(keys = if (it.keys.any { k -> k in same }) it.keys.filterNot { k -> k in same } else it.keys + key) else it }) }
         }
     }
 
@@ -3486,7 +3497,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleFavorite(key: String?) {
         key ?: return
         viewModelScope.launch { ensureFavoriteData() }
-        leavingGuide(key, FAV_GROUP) { updatePrefs { it.copy(favorites = if (key in it.favorites) it.favorites - key else it.favorites + key) } }
+        val same = sameChannel(key)
+        leavingGuide(key, FAV_GROUP) { updatePrefs { it.copy(favorites = if (it.favorites.any { f -> f in same }) it.favorites.filterNot { f -> f in same } else it.favorites + key) } }
     }
 
     fun favoriteChannels(): List<Channel> = prefs.favorites.mapNotNull { channel(it) }

@@ -940,6 +940,12 @@ class UsabilityTest {
         rule.runOnIdle { vm.updatePrefs { it.copy(channelNames = it.channelNames - "$pid:e1") } }
         assertTrue("a favorite on a copy is the channel's", vm.isFavorite("$pid:e2"))
         assertEquals(1, vm.channelsIn(FAV_GROUP).count { it.key == "$pid:e2" })
+        // #66 (Dec 15, 2026): Remove from My List on the channel shown takes out the copy that was saved.
+        assertTrue(vm.inList(FAV_GROUP, "$pid:e2"))
+        rule.runOnIdle { vm.toggleInList(FAV_GROUP, "$pid:e2") }
+        waitFor("removed from My List") { "$pid:e1" !in vm.prefs.favorites && "$pid:e2" !in vm.prefs.favorites }
+        assertFalse(vm.isFavorite("$pid:e2"))
+        rule.runOnIdle { vm.updatePrefs { it.copy(favorites = it.favorites + "$pid:e1") } }
         assertEquals("$pid:e2", vm.channel("$pid:e3")?.key)
         // The best version fails: the next one plays, the channel stays the same.
         rule.runOnIdle { vm.selectChannel("$pid:e2", PlayContext.GROUP) }
