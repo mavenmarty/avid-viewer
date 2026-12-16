@@ -25,6 +25,12 @@ class Decoders(private val prefs: SharedPreferences?, private val clock: () -> L
     /** The decoder used from the next start: software first when true. Read by [selector] on the player's thread. */
     @Volatile var softwareFirst = false; private set
 
+    /**
+     * Every video plays with the software decoder, until the app restarts (Dec 15, 2026): set when the TV's own
+     * decoder doesn't answer at all, and the player waited on it for every channel.
+     */
+    @Volatile var allSoftware = false
+
     /** [key] plays with the other (software) decoder. */
     @Synchronized fun usesOther(key: String): Boolean = mem[key]?.let { clock() - it < KEEP_MS } == true
 
@@ -43,7 +49,7 @@ class Decoders(private val prefs: SharedPreferences?, private val clock: () -> L
     /** For the player: Android's list of decoders, with software ones first while [softwareFirst] is on (video only). */
     val selector = MediaCodecSelector { mime, secure, tunneling ->
         val list = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
-        if (softwareFirst && mime.startsWith("video/")) order(list) else list
+        if ((softwareFirst || allSoftware) && mime.startsWith("video/")) order(list) else list
     }
 
     companion object {

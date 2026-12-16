@@ -7167,6 +7167,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // between the guide's preview and full screen, on new players too. The player isn't stuck: the TV's decoder
         // took longer than the wait to let go of the old window. The stream is just started again, in the new window.
         val timeout = error.cause as? androidx.media3.exoplayer.ExoTimeoutException
+        // Dec 15, 2026 (AVR-25cc8876, Brent's TV): black in the preview and full screen alike, every channel, after
+        // restarting the app too. No video decoder started on any of them: the player's thread was stuck waiting
+        // for the TV's own decoder, which wasn't answering. A new player that uses Android's software decoder plays.
+        if (!playback.decoderStarted && !decoders.allSoftware) {
+            decoders.allSoftware = true
+            playback.hardwareDecoderStuck(timeout?.message?.trimEnd('.') ?: error.errorCodeName)
+            trail("software decoder: the TV's decoder isn't answering")
+            rebuildPlayer()
+            showNotice("The TV's video decoder isn't answering: using the backup decoder. Restarting the TV usually fixes it.", 8000)
+            return true
+        }
         if (timeout?.timeoutOperation == androidx.media3.exoplayer.ExoTimeoutException.TIMEOUT_OPERATION_DETACH_SURFACE) {
             while (surfaceRetries.isNotEmpty() && now - surfaceRetries.first() > 10 * 60_000L) surfaceRetries.removeFirst()
             if (surfaceRetries.size >= 20) return false

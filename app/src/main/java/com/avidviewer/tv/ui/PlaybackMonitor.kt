@@ -87,6 +87,8 @@ class PlaybackMonitor(
     /** Which screen is open ("Settings"), never what's on it. Set by AppViewModel. */
     var screenName: (() -> String)? = null
     private var decoderStarts = 0
+    /** Whether a video decoder has started on this stream (Dec 15, 2026: none did, on a TV whose decoder was stuck). */
+    val decoderStarted get() = decoderStarts > 0
     /** Nov 22, 2026: the buffer when data last arrived, to tell a stream that ran dry from one that just isn't being played. */
     private var bytesSeenAt = 0L
     private var bufferAtBytes = 0L
@@ -223,6 +225,14 @@ class PlaybackMonitor(
         endStall(left = false); endPicture()
         put(PlaybackLog.RECOVER, "Restarted after a decoding error ($error) with " + (if (other) "the TV's other (software) video decoder." else "the TV's own video decoder again."))
         reconnectAt = clock(); reconnectWhy = "decoding error"
+    }
+
+    /** Dec 15, 2026: the TV's own video decoder isn't answering; the app plays with the software one from now on. */
+    fun hardwareDecoderStuck(error: String) {
+        endStall(left = false); endPicture()
+        put(PlaybackLog.RECOVER, "The TV's video decoder isn't answering ($error, no decoder started since the channel did): " +
+            "playing with Android's software decoder until the app restarts. Restarting the TV usually fixes its decoder.")
+        reconnectAt = clock(); reconnectWhy = "the software decoder"
     }
 
     /** Dec 15, 2026: the TV's decoder was slow to move the picture to another window; the stream started again. */

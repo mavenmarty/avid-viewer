@@ -65,11 +65,34 @@ class PlaybackRecoveryTest {
     }
 
     @Test
+    fun aDecoderThatNeverStartsSwitchesEverythingToTheSoftwareDecoder() {
+        // AVR-25cc8876 (Dec 15, 2026): black on every channel; no decoder ever started, the player timed out.
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("a channel") { vm.currentKey != null }
+        assertFalse(vm.playback.decoderStarted)
+        val first = vm.player
+        val err = androidx.media3.exoplayer.ExoPlaybackException.createForUnexpected(
+            androidx.media3.exoplayer.ExoTimeoutException(androidx.media3.exoplayer.ExoTimeoutException.TIMEOUT_OPERATION_DETACH_SURFACE),
+            PlaybackException.ERROR_CODE_TIMEOUT)
+        vm.playerFailedForTests(err)
+        assertTrue(vm.decoders.allSoftware)
+        assertTrue("a new player", vm.player !== first)
+        assertNull(vm.playerError)
+        assertTrue(vm.playbackLog.entries().any { it.kind == PlaybackLog.RECOVER && it.text.startsWith("The TV's video decoder isn't answering") })
+        // Once: after that it's the slow-window handling, on the same player.
+        val second = vm.player
+        vm.playerFailedForTests(err)
+        assertTrue(vm.player === second)
+    }
+
+    @Test
     fun aSlowWindowChangeStartsTheStreamAgainOnTheSamePlayer() {
         // AVR-25cc8876 (Dec 15, 2026): "Detaching surface timed out" on every move between preview and full screen.
         TestData.seed(app)
         val vm = AppViewModel(app).also { made.add(it) }
         idleUntil("a channel") { vm.currentKey != null }
+        vm.decoders.allSoftware = true
         val first = vm.player
         val err = androidx.media3.exoplayer.ExoPlaybackException.createForUnexpected(
             androidx.media3.exoplayer.ExoTimeoutException(androidx.media3.exoplayer.ExoTimeoutException.TIMEOUT_OPERATION_DETACH_SURFACE),
@@ -88,6 +111,7 @@ class PlaybackRecoveryTest {
         TestData.seed(app)
         val vm = AppViewModel(app).also { made.add(it) }
         idleUntil("a channel") { vm.currentKey != null }
+        vm.decoders.allSoftware = true
         val first = vm.player
         val item = first.currentMediaItem
         val err = PlaybackException("stuck", null, PlaybackException.ERROR_CODE_TIMEOUT)
