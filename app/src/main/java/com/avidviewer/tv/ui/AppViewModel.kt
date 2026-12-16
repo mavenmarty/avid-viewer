@@ -767,6 +767,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun buildPlayer(): ExoPlayer = getApplication<android.app.Application>().let { app -> ExoPlayer.Builder(app)
         .setBandwidthMeter(bandwidth)
+        // Dec 15, 2026 (ERROR_CODE_TIMEOUT on Fire TV Stick 4K Max): the TV's decoder can take longer than the default
+        // 0.5 s to let go, and a player that gives up waiting is stuck from then on.
+        .setReleaseTimeoutMs(3_000)
         .apply {
             if (lightStart) setLoadControl(
                 androidx.media3.exoplayer.DefaultLoadControl.Builder()
@@ -7142,23 +7145,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     internal fun playerFailedForTests(error: PlaybackException) = playerFailed(error)
 
-    /** When the player was last built again, for not doing it over and over. */
-    private var rebuiltAt = 0L
+    /** When the player was built again lately, for not doing it over and over. */
+    private val rebuiltAt = ArrayDeque<Long>()
     /** How many times the player has been built again (for tests and Stream info). */
     var playerRebuilds = 0; private set
 
     /**
      * Dec 15, 2026 (AVR-eddf9139, Fire TV Stick 4K Max): ERROR_CODE_TIMEOUT means the player's own thread is stuck
      * (usually in the TV's video decoder), and from then on every channel failed the same way for 40 minutes, until the
-     * app was restarted. The player is released and a new one built, and the stream started again; once in 10 minutes.
+     * app was restarted. The player is released and a new one built, and the stream started again; up to 3 times in 10 minutes.
      */
     private fun recoverFromStuckPlayer(error: PlaybackException): Boolean {
         if (error.errorCode != PlaybackException.ERROR_CODE_TIMEOUT) return false
         val now = android.os.SystemClock.elapsedRealtime()
-        val again = rebuiltAt > 0 && now - rebuiltAt < 10 * 60_000L
+        while (rebuiltAt.isNotEmpty() && now - rebuiltAt.first() > 10 * 60_000L) rebuiltAt.removeFirst()
+        // Dec 15, 2026 (AVR-70ba8be4): it can happen several times in a few minutes on the same TV; up to 3 in 10 minutes.
+        val again = rebuiltAt.size >= 3
         playback.playerRebuilt(error.errorCodeName, again)
         if (again) return false
-        rebuiltAt = now
+        rebuiltAt.addLast(now)
         trail("new player after ${error.errorCodeName}")
         rebuildPlayer()
         return true
