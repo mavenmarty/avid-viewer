@@ -28,6 +28,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import kotlin.math.roundToInt
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -61,6 +68,8 @@ fun AppRoot(vm: AppViewModel) {
             .leftGoesBack(vm)
             .holdToAccelerate(),
     ) {
+        // Dec 15, 2026: the one video window, under everything; the screens leave its place see-through.
+        VideoHost(vm)
         val rescueFm = androidx.compose.ui.platform.LocalFocusManager.current
         LaunchedEffect(vm.focusRescue) {
             if (vm.focusRescue == 0) return@LaunchedEffect
@@ -254,7 +263,39 @@ fun AppRoot(vm: AppViewModel) {
     }
 }
 
-/** Video surface for the shared player. Several screens can show it; only one at a time is on screen. */
+/**
+ * Where the video goes on this screen (Dec 15, 2026): the box reports its place and size, and the one video window
+ * ([VideoHost]) is drawn there, under it. Draw nothing opaque in it; [content] (messages, hints) shows on the video.
+ */
+@Composable
+fun VideoSlotBox(
+    vm: AppViewModel,
+    modifier: Modifier = Modifier,
+    fullScreen: Boolean = false,
+    fit: Boolean = true,
+    content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {},
+) {
+    val id = remember { vm.newVideoSlotId() }
+    androidx.compose.runtime.DisposableEffect(id) { onDispose { vm.dropVideoSlot(id) } }
+    Box(modifier.onGloballyPositioned { vm.putVideoSlot(AppViewModel.VideoSlot(id, it.boundsInRoot(), fullScreen, fit)) }, content = content)
+}
+
+/** The one video window, at the current [AppViewModel.videoSlot]; very small and out of sight when there's none. */
+@Composable
+fun VideoHost(vm: AppViewModel) {
+    var origin by remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val slot = vm.videoSlot
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }) {
+        val place = if (slot == null) Modifier.size(1.dp) else with(density) {
+            Modifier.offset { androidx.compose.ui.unit.IntOffset((slot.bounds.left - origin.x).roundToInt(), (slot.bounds.top - origin.y).roundToInt()) }
+                .size(slot.bounds.width.toDp(), slot.bounds.height.toDp())
+        }
+        VideoSurface(vm, place.testTag("video-window"), fit = slot?.fit ?: true, fullScreen = slot?.fullScreen == true)
+    }
+}
+
+/** Video surface for the shared player: drawn once, by [VideoHost]. */
 /**
  * A preview window the remote can move onto: it shows a focus ring and an "OK · Full screen" hint,
  * and OK opens what's playing full screen. [overlay] draws on top (e.g. a LIVE tag).
@@ -269,12 +310,16 @@ fun PreviewWindow(
     Focusable(
         modifier = modifier,
         shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-        color = Color.Black,
-        focusedColor = Color.Black,
+        // See-through: the video window is under it (Dec 15, 2026).
+        color = Color.Transparent,
+        focusedColor = Color.Transparent,
         onClick = onOpen,
     ) { focused ->
-        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().padding(if (focused) 3.dp else 0.dp)) {
-            VideoSurface(vm, Modifier.fillMaxSize())
+        VideoSlotBox(vm, androidx.compose.ui.Modifier.fillMaxSize().padding(if (focused) 3.dp else 0.dp)) {
+            // Dec 15, 2026 (owner): why a channel doesn't play shows here too, not only full screen.
+            vm.playerError?.let {
+                Text(it, color = C.Soft, fontSize = 12.sp, maxLines = 4, modifier = Modifier.align(androidx.compose.ui.Alignment.Center).padding(10.dp).testTag("preview-error"))
+            }
             overlay()
             if (focused) Text(
                 "OK · Full screen",

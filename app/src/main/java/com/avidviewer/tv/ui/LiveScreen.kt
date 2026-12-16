@@ -116,7 +116,7 @@ private fun PreviewPane(vm: AppViewModel, modifier: Modifier) {
     val (now, next) = vm.nowNext(c)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))) {
-            VideoSurface(vm, Modifier.fillMaxSize())
+            VideoSlotBox(vm, Modifier.fillMaxSize())
             if (vm.player.mediaItemCount == 0) Label("Press OK on a channel to preview it", size = 12.sp, color = C.Muted, lines = 2, modifier = Modifier.align(Alignment.Center).padding(10.dp))
             vm.playerError?.let {
                 Label(it, size = 12.sp, color = C.Soft, lines = 4, modifier = Modifier.align(Alignment.Center).padding(10.dp))
