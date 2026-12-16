@@ -1173,7 +1173,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { paused = !playWhenReady }
             override fun onPlayerError(error: PlaybackException) = playerFailed(error)
             // Nov 22, 2026: a movie or episode that plays to its end is watched, even when the stream gives no length.
-            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) markEndedWatched() }
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED) markEndedWatched()
+                if (state == Player.STATE_READY) connectTries = 0
+            }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying
@@ -2476,6 +2479,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             http != null -> "The provider's server had a problem with this channel (HTTP $http). Try again in a moment." to false
             chain.any { it is java.net.UnknownHostException } -> "Can't find the provider's server. Check the TV's internet connection (or DNS) and try again." to true
             chain.any { it is java.net.SocketTimeoutException || it is java.net.ConnectException } -> "The provider's server isn't answering. Try again in a moment." to false
+            // Dec 16, 2026: other failed connections (dropped, reset, secure connection) after the tries again.
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
+                "Couldn't connect to the provider's server (${chain.firstNotNullOfOrNull { it as? java.io.IOException }?.let { PlaybackMonitor.describe(it) } ?: "no answer"}). " +
+                    "Check the TV's internet connection, or try again in a moment." to false
             else -> "Can't play this channel (${error.errorCodeName}). Try another channel, or switch Stream format in Settings." to false
         }
     }
@@ -7152,6 +7159,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun playerFailed(error: PlaybackException) {
         if (recoverFromStuckPlayer(error)) return
         if (recoverFromDecoderError(error)) return
+        if (retryConnection(error)) return
         // Nov 28, 2026: a combined channel tries its next version before showing the error.
         if (vodPlaying == null && tryNextVersion("it failed (${error.errorCodeName})")) return
         // #58 (Dec 8, 2026): a movie whose file this TV can't read plays another copy of it, when there is one.
@@ -7162,6 +7170,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (refused && vodPlaying == null) currentKey?.let { noteFailedChannel(it, true) }
     }
     internal fun playerFailedForTests(error: PlaybackException) = playerFailed(error)
+
+    /** Connection tries since the stream last played (Dec 16, 2026). */
+    private var connectTries = 0
+    /** The stream the tries are for: another one starts over. */
+    private var connectTriesFor: android.net.Uri? = null
+    private var connectRetryJob: Job? = null
+
+    /**
+     * Dec 16, 2026 (owner's TV, ERROR_CODE_IO_NETWORK_CONNECTION_FAILED): a stream whose connection fails is tried again
+     * quietly, 3 times over about 10 s (1, 3 and 6 s apart), before the viewer is told: most of these are a moment's
+     * drop at the provider or on the TV's network.
+     */
+    private fun retryConnection(error: PlaybackException): Boolean {
+        if (error.errorCode != PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED &&
+            error.errorCode != PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT) return false
+        val p = player
+        val uri = p.currentMediaItem?.localConfiguration?.uri ?: return false
+        if (uri != connectTriesFor) { connectTriesFor = uri; connectTries = 0 }
+        if (connectTries >= CONNECT_RETRIES.size) return false
+        val wait = CONNECT_RETRIES[connectTries++]
+        val why = (error.cause as? java.io.IOException)?.let { PlaybackMonitor.describe(it) } ?: error.errorCodeName
+        playback.connectRetry(connectTries, CONNECT_RETRIES.size, why)
+        trail("connection failed ($why): try $connectTries again in ${wait / 1000} s")
+        val live = vodPlaying == null
+        val pos = p.currentPosition
+        connectRetryJob?.cancel()
+        connectRetryJob = viewModelScope.launch {
+            delay(wait)
+            // Another channel or title since: nothing to do.
+            if (player !== p || p.currentMediaItem?.localConfiguration?.uri != uri) return@launch
+            p.prepare()
+            if (!live && pos > 0) p.seekTo(pos)
+            p.playWhenReady = true
+        }
+        return true
+    }
+
+    /** How long to wait before each quiet try again of a failed connection (Dec 16, 2026). */
+    private val CONNECT_RETRIES = longArrayOf(1_000, 3_000, 6_000)
 
     /** When the stream was started again after a slow window change (Dec 15, 2026), for not doing it over and over. */
     private val surfaceRetries = ArrayDeque<Long>()

@@ -65,6 +65,24 @@ class PlaybackRecoveryTest {
     }
 
     @Test
+    fun aFailedConnectionIsTriedAgainQuietlyThreeTimesBeforeTheViewerIsTold() {
+        // Dec 16, 2026 (owner's TV): ERROR_CODE_IO_NETWORK_CONNECTION_FAILED was shown on the first failed connection.
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("a channel") { vm.currentKey != null && vm.player.currentMediaItem != null }
+        val err = PlaybackException("x", java.net.SocketException("Connection reset"), PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
+        repeat(3) {
+            vm.playerFailedForTests(err)
+            assertNull("try ${it + 1} is quiet", vm.playerError)
+        }
+        assertEquals(3, vm.playbackLog.entries().count { it.kind == PlaybackLog.RECOVER && it.text.startsWith("Couldn't connect (connection dropped): trying again") })
+        vm.playerFailedForTests(err)
+        val shown = vm.playerError.orEmpty()
+        assertTrue(shown, shown.startsWith("Couldn't connect to the provider's server (connection dropped)"))
+        assertFalse(shown.contains("Stream format"))
+    }
+
+    @Test
     fun aDecoderThatNeverStartsSwitchesEverythingToTheSoftwareDecoder() {
         // AVR-25cc8876 (Dec 15, 2026): black on every channel; no decoder ever started, the player timed out.
         TestData.seed(app)

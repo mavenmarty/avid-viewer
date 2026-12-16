@@ -227,6 +227,11 @@ class PlaybackMonitor(
         reconnectAt = clock(); reconnectWhy = "decoding error"
     }
 
+    /** Dec 16, 2026: the connection failed ([why]); trying again quietly, try [n] of [of]. */
+    fun connectRetry(n: Int, of: Int, why: String) {
+        put(PlaybackLog.RECOVER, "Couldn't connect ($why): trying again ($n of $of).")
+    }
+
     /** Dec 15, 2026: the TV's own video decoder isn't answering; the app plays with the software one from now on. */
     fun hardwareDecoderStuck(error: String) {
         endStall(left = false); endPicture()
