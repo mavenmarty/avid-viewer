@@ -746,6 +746,15 @@ class UsabilityTest {
             // Coming down from the account isn't a change made on the TV.
             assertEquals("{}", vm.account.hidesChanged)
 
+            // Dec 16, 2026 (Maven on the Google TV Streamer): the TV loses the hide without changing it itself (a reset);
+            // the account's unchanged profiles put it back.
+            rule.runOnIdle { vm.updatePrefs { it.copy(hiddenGroups = emptySet()) } }
+            vm.account.hidesChanged = "{}"
+            assertFalse(vm.isGroupHidden(TestData.P1, "SPORTS | NFL"))
+            rule.runOnIdle { vm.applyAccountProfiles(org.json.JSONArray(vm.account.profilesJson)) }
+            waitFor("the lost hide put back") { vm.isGroupHidden(TestData.P1, "SPORTS | NFL") }
+            assertEquals("{}", vm.account.hidesChanged)
+
             // Dad hides NEWS on the TV: nothing goes up at once.
             rule.runOnIdle { vm.setGroupsHidden(TestData.P1, listOf("NEWS"), true) }
             assertTrue(org.json.JSONObject(vm.account.hidesChanged).has(vm.profile.id))
