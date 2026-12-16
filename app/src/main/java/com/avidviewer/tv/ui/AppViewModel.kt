@@ -3690,6 +3690,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // #46 (Nov 28, 2026): a settings file on this TV couldn't be read at start: put the account's hidden
                 // items back (the profiles are asked for even if unchanged).
                 if (store.settingsRecovered) { store.settingsRecovered = false; restoreAccountHides = true }
+                // Dec 16, 2026 (owner, Maven on the Google TV Streamer): once each time the app starts, the profiles are
+                // asked for even if unchanged, so hidden items this TV lost are put back (see missingAccountHides).
+                if (!profilesCheckedThisRun) { profilesCheckedThisRun = true; account.profilesHash = "" }
                 // Until the one-time repair has run, ask for the profiles even if they haven't changed.
                 val box = withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.inbox2(token, account.profilesHash.ifEmpty { null }?.takeIf { account.hidesRepaired && !restoreAccountHides }, accountApi) }
                 box.profiles?.let { list ->
@@ -3868,6 +3871,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     /** Set when a settings file couldn't be read at start, until the account's hidden items are put back. */
     private var restoreAccountHides = false
+    /** The profiles were asked for in full once since the app started (Dec 16, 2026). */
+    private var profilesCheckedThisRun = false
+
+    /**
+     * Dec 16, 2026 (owner): whether profile [p] on this TV is missing some of the account's hidden items ([hidden]) that
+     * it believes it has. Only account hides came down as "already applied" were never put back, so a TV that lost them
+     * (a new TV, settings reset) showed every category. Not while this TV has its own unsent changes for [p].
+     */
+    private fun missingAccountHides(p: Profile, hidden: Set<String>): Boolean {
+        if (hidden.isEmpty() || p.acctHidden != hidden) return false
+        val pending = runCatching { org.json.JSONObject(account.hidesChanged).has(p.id) }.getOrDefault(false)
+        if (pending) return false
+        val pr = if (p.id == profile.id) prefs else store.loadPrefs(p.id)
+        return hidden.any { h ->
+            when {
+                h.startsWith("g:") -> h.substring(2) !in pr.hiddenGroups
+                h.startsWith("c:") -> h.substring(2) !in pr.hiddenChannels
+                h.startsWith("v:") -> h.substring(2) !in pr.vodHiddenCats
+                else -> false
+            }
+        }
+    }
 
     internal fun applyAccountProfiles(list: org.json.JSONArray) {
         val cur = profiles.list
@@ -3925,7 +3950,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     allowedVodCats = p.allowedVodCats.filterNot { it.split('|').getOrNull(1) in acctLocal }.toSet() + allowVod)
             }
             // restore: every hide the account has is added again (the TV's own hides stay).
-            if (repair || restore || p.acctHidden != hidden) { putAccountHides(p, p.acctHidden, hidden, if (repair) acctLocal else null); p = p.copy(acctHidden = hidden) }
+            val lost = missingAccountHides(p, hidden)
+            if (lost) trail("profile ${p.name}: put back hidden items this TV had lost")
+            if (repair || restore || lost || p.acctHidden != hidden) {
+                // Lost ones: added again on top of what the TV has (nothing it hid itself is taken away).
+                putAccountHides(p, if (lost) emptySet() else p.acctHidden, hidden, if (repair) acctLocal else null); p = p.copy(acctHidden = hidden)
+            }
             out += p
         }
         val before = profile
