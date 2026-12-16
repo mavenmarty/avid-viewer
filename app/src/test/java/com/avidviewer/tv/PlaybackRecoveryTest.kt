@@ -65,6 +65,28 @@ class PlaybackRecoveryTest {
     }
 
     @Test
+    fun aSubscriptionInUseOnAnotherDeviceSaysSoAndIsntMarkedAsRefused() {
+        // Dec 16, 2026 (owner): HTTP 458, one stream allowed and it's playing on another device.
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("a channel") { vm.currentKey != null && vm.player.currentMediaItem != null }
+        val spec = androidx.media3.datasource.DataSpec(android.net.Uri.parse("http://127.0.0.1:9/s.ts"))
+        val e458 = PlaybackException("x", androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException(458, "", null, emptyMap(), spec, ByteArray(0)),
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS)
+        val (text, refused) = vm.playErrorText(e458)
+        assertTrue(text, text.startsWith("This subscription is in use on another device"))
+        assertFalse("not a channel the provider refused", refused)
+        val key = vm.currentKey!!
+        vm.playerFailedForTests(e458)
+        val u = vm.inUse
+        assertTrue("the in-use message", u != null)
+        assertEquals("not linked: no devices to name", emptyList<String>(), u!!.others)
+        assertFalse(vm.failedRecently(key))
+        vm.dismissInUse()
+        assertNull(vm.inUse)
+    }
+
+    @Test
     fun aFailedConnectionIsTriedAgainQuietlyThreeTimesBeforeTheViewerIsTold() {
         // Dec 16, 2026 (owner's TV): ERROR_CODE_IO_NETWORK_CONNECTION_FAILED was shown on the first failed connection.
         TestData.seed(app)

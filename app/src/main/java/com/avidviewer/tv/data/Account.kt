@@ -302,6 +302,16 @@ object AccountApi {
      * Watching now: which playlist and profile are playing (never the channel or title), or nothing. Answers true when
      * the account asked this device to stop.
      */
+    /**
+     * Dec 16, 2026: the other devices of this account playing account playlist [playlistId] now (name and profile), for
+     * "in use on another device" (HTTP 458); with [stop], they're asked to stop (within about 15 s).
+     */
+    fun inUse(token: String, playlistId: String, stop: Boolean, base: String = BASE): JSONObject {
+        val (code, o) = call(base, "/api/tv/in-use", JSONObject().put("playlistId", playlistId).put("stop", stop), token)
+        if (code != 200) failed(code, o)
+        return o
+    }
+
     fun playing(token: String, data: JSONObject, base: String = BASE): Boolean {
         val (code, o) = call(base, "/api/tv/playing", data, token)
         if (code != 200) failed(code, o)
