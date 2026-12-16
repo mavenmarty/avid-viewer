@@ -770,6 +770,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Dec 15, 2026 (ERROR_CODE_TIMEOUT on Fire TV Stick 4K Max): the TV's decoder can take longer than the default
         // 0.5 s to let go, and a player that gives up waiting is stuck from then on.
         .setReleaseTimeoutMs(3_000)
+        // ...and to let go of the window when the picture moves between the guide's preview and full screen
+        // (default 2 s; AVR-25cc8876).
+        .setDetachSurfaceTimeoutMs(4_000)
         .apply {
             if (lightStart) setLoadControl(
                 androidx.media3.exoplayer.DefaultLoadControl.Builder()
@@ -7145,6 +7148,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     internal fun playerFailedForTests(error: PlaybackException) = playerFailed(error)
 
+    /** When the stream was started again after a slow window change (Dec 15, 2026), for not doing it over and over. */
+    private val surfaceRetries = ArrayDeque<Long>()
     /** When the player was built again lately, for not doing it over and over. */
     private val rebuiltAt = ArrayDeque<Long>()
     /** How many times the player has been built again (for tests and Stream info). */
@@ -7158,6 +7163,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun recoverFromStuckPlayer(error: PlaybackException): Boolean {
         if (error.errorCode != PlaybackException.ERROR_CODE_TIMEOUT) return false
         val now = android.os.SystemClock.elapsedRealtime()
+        // Dec 15, 2026 (AVR-25cc8876, Fire TV Stick 4K Max): "Detaching surface timed out" every time the picture moved
+        // between the guide's preview and full screen, on new players too. The player isn't stuck: the TV's decoder
+        // took longer than the wait to let go of the old window. The stream is just started again, in the new window.
+        val timeout = error.cause as? androidx.media3.exoplayer.ExoTimeoutException
+        if (timeout?.timeoutOperation == androidx.media3.exoplayer.ExoTimeoutException.TIMEOUT_OPERATION_DETACH_SURFACE) {
+            while (surfaceRetries.isNotEmpty() && now - surfaceRetries.first() > 10 * 60_000L) surfaceRetries.removeFirst()
+            if (surfaceRetries.size >= 20) return false
+            surfaceRetries.addLast(now)
+            playback.surfaceSlow()
+            trail("restart after a slow window change")
+            if (player.currentMediaItem != null) {
+                val live = vodPlaying == null
+                val pos = player.currentPosition
+                player.prepare()
+                if (!live && pos > 0) player.seekTo(pos)
+                player.playWhenReady = true
+            }
+            playerError = null
+            return true
+        }
         while (rebuiltAt.isNotEmpty() && now - rebuiltAt.first() > 10 * 60_000L) rebuiltAt.removeFirst()
         // Dec 15, 2026 (AVR-70ba8be4): it can happen several times in a few minutes on the same TV; up to 3 in 10 minutes.
         val again = rebuiltAt.size >= 3
