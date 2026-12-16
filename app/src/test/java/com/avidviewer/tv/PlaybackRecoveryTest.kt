@@ -65,7 +65,7 @@ class PlaybackRecoveryTest {
     }
 
     @Test
-    fun aPlayerThatStopsAnsweringIsBuiltAgainOnce() {
+    fun aPlayerThatStopsAnsweringIsBuiltAgainUpTo3TimesIn10Minutes() {
         // AVR-eddf9139 (Dec 15, 2026): after ERROR_CODE_TIMEOUT every channel failed the same way until the app restarted.
         TestData.seed(app)
         val vm = AppViewModel(app).also { made.add(it) }
@@ -80,11 +80,13 @@ class PlaybackRecoveryTest {
         assertEquals(item?.localConfiguration?.uri, vm.player.currentMediaItem?.localConfiguration?.uri)
         assertTrue(vm.playbackLog.entries().any { it.kind == PlaybackLog.RECOVER && it.text.startsWith("The player stopped answering") })
         assertTrue("the monitor watches the new player", vm.playback.player === vm.player)
-        // Again within 10 minutes: not rebuilt over and over.
-        val second = vm.player
+        // Up to 3 in 10 minutes, then not over and over.
+        vm.playerFailedForTests(err); vm.playerFailedForTests(err)
+        assertEquals(3, vm.playerRebuilds)
+        val last = vm.player
         vm.playerFailedForTests(err)
-        assertTrue(vm.player === second)
-        assertEquals(1, vm.playerRebuilds)
+        assertTrue(vm.player === last)
+        assertEquals(3, vm.playerRebuilds)
     }
 
     /**

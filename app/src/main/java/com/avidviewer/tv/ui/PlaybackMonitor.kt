@@ -228,7 +228,7 @@ class PlaybackMonitor(
     /** Dec 15, 2026: the player stopped answering ([error]) and the app built a new one ([again]: it had already, lately). */
     fun playerRebuilt(error: String, again: Boolean) {
         endStall(left = false); endPicture()
-        put(PlaybackLog.RECOVER, if (again) "The player stopped answering again ($error): not rebuilt a second time within 10 minutes."
+        put(PlaybackLog.RECOVER, if (again) "The player stopped answering again ($error): not started over again, 3 new players in 10 minutes already."
             else "The player stopped answering ($error): started a new player and the stream again.")
         if (!again) { reconnectAt = clock(); reconnectWhy = "a new player" }
     }
@@ -346,6 +346,8 @@ class PlaybackMonitor(
     override fun onPlayerError(eventTime: AnalyticsListener.EventTime, error: PlaybackException) {
         endStall(left = false)
         val cause = generateSequence(error.cause) { it.cause }.firstOrNull { it is IOException }?.let { describe(it as IOException) }
+            // Dec 15, 2026: which step timed out ("Detaching surface timed out.", "Player release timed out.").
+            ?: error.cause?.message?.takeIf { error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_TIMEOUT }?.trimEnd('.')?.take(80)
         note(PlaybackLog.ERROR, "Player stopped: ${error.errorCodeName}" + (cause?.let { " ($it)" } ?: "") + ".", 0)
     }
 
