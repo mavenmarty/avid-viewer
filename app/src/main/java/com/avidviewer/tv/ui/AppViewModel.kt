@@ -1175,7 +1175,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // Nov 22, 2026: a movie or episode that plays to its end is watched, even when the stream gives no length.
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) markEndedWatched()
-                if (state == Player.STATE_READY) connectTries = 0
+                if (state == Player.STATE_READY) { connectTries = 0; if (inUse != null) { inUse = null; inUseJob?.cancel() } }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -2475,6 +2475,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val chain = generateSequence<Throwable>(error) { it.cause }.toList()
         val http = chain.firstNotNullOfOrNull { it as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException }?.responseCode
         return when {
+            // Dec 16, 2026 (owner): 458 is the provider's "all of this subscription's streams are in use".
+            http == 458 -> "This subscription is in use on another device (HTTP 458). Stop it there, then try again." to false
             http != null && http in 400..499 -> "The provider refused this channel (HTTP $http). It may not be part of your subscription, or it's off the air. Try another channel." to true
             http != null -> "The provider's server had a problem with this channel (HTTP $http). Try again in a moment." to false
             chain.any { it is java.net.UnknownHostException } -> "Can't find the provider's server. Check the TV's internet connection (or DNS) and try again." to true
@@ -7191,9 +7193,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (recoverFromDecoderError(error)) return
         if (retryConnection(error)) return
         // Nov 28, 2026: a combined channel tries its next version before showing the error.
+        // While waiting for another device to stop (HTTP 458), the same answer is expected: no other copy, no new message.
+        if (inUse?.stopping == true && streamsInUse(error)) return
         if (vodPlaying == null && tryNextVersion("it failed (${error.errorCodeName})")) return
         // #58 (Dec 8, 2026): a movie whose file this TV can't read plays another copy of it, when there is one.
         if (vodPlaying != null && tryOtherCopy(error)) return
+        if (streamsInUse(error)) return
         val (text, refused) = playErrorText(error)
         playerError = if (vodPlaying == null) text else vodErrorText(error, text)
         // #29: a live channel the provider refused (or whose server can't be found) is marked in the guide.
@@ -7236,6 +7241,77 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         return true
     }
+
+    /**
+     * Dec 16, 2026 (owner): "in use on another device": the provider answered HTTP 458 (a subscription that allows one
+     * stream, already playing elsewhere). [others]: this account's devices playing that playlist now, as "Name (profile)";
+     * null while being looked up, or when this TV can't ask (not linked, or a playlist typed on this TV).
+     */
+    data class InUse(val playlist: String, val others: List<String>?, val stopping: Boolean = false, val gaveUp: Boolean = false)
+    var inUse by mutableStateOf<InUse?>(null); private set
+    private var inUseJob: Job? = null
+
+    private fun streamsInUse(error: PlaybackException): Boolean {
+        val http = generateSequence<Throwable>(error) { it.cause }.firstNotNullOfOrNull { it as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException }?.responseCode
+        if (http != 458) return false
+        playerError = playErrorText(error).first
+        // While it waits for the other device to stop, a 458 is expected: keep waiting.
+        if (inUse?.stopping == true && inUse?.gaveUp == false) return true
+        val pid = vodPlaying?.playlistId ?: currentKey?.substringBefore(':')
+        val pl = playlists.firstOrNull { it.id == pid }
+        trail("in use on another device (HTTP 458)")
+        inUse = InUse(pl?.name ?: "This playlist", if (account.linked && pl?.remoteId?.isNotEmpty() == true) null else emptyList())
+        val token = account.token
+        if (pl != null && pl.remoteId.isNotEmpty() && token != null) {
+            inUseJob?.cancel()
+            inUseJob = viewModelScope.launch {
+                val o = runCatching { withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.inUse(token, pl.remoteId, false, accountApi) } }.getOrNull()
+                inUse = inUse?.copy(others = othersOf(o))
+            }
+        }
+        return true
+    }
+
+    private fun othersOf(o: org.json.JSONObject?): List<String> {
+        val a = o?.optJSONArray("others") ?: return emptyList()
+        return List(a.length()) { i -> a.getJSONObject(i).let { x -> x.optString("name", "Another device") + x.optString("profile").takeIf { it.isNotBlank() && it != "null" }?.let { " ($it)" }.orEmpty() } }
+    }
+
+    /** "Stop it there and watch here": asks the other devices to stop, then tries this stream every 5 s for a minute. */
+    fun stopOtherAndWatch() {
+        val cur = inUse ?: return
+        val pid = vodPlaying?.playlistId ?: currentKey?.substringBefore(':')
+        val pl = playlists.firstOrNull { it.id == pid } ?: return
+        val token = account.token ?: return
+        inUse = cur.copy(stopping = true, gaveUp = false)
+        trail("in use: stopping it on the other device")
+        inUseJob?.cancel()
+        inUseJob = viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.inUse(token, pl.remoteId, true, accountApi) } }
+            // The other device checks every 15 s, and the provider may take a few seconds more to free the stream.
+            repeat(12) {
+                delay(5_000)
+                if (inUse == null) return@launch
+                playerError = null
+                player.prepare(); player.playWhenReady = true
+            }
+            if (inUse != null) inUse = inUse?.copy(gaveUp = true)
+        }
+    }
+
+    /** "Try again" (when the other device was stopped by hand, or isn't on this account). */
+    fun tryAgainInUse() {
+        inUse = inUse?.copy(stopping = true, gaveUp = false)
+        inUseJob?.cancel()
+        inUseJob = viewModelScope.launch {
+            playerError = null
+            player.prepare(); player.playWhenReady = true
+            delay(8_000)
+            if (inUse != null) inUse = inUse?.copy(gaveUp = true)
+        }
+    }
+
+    fun dismissInUse() { inUse = null; inUseJob?.cancel() }
 
     /** How long to wait before each quiet try again of a failed connection (Dec 16, 2026). */
     private val CONNECT_RETRIES = longArrayOf(1_000, 3_000, 6_000)

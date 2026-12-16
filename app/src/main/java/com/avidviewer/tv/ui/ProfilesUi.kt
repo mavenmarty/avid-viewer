@@ -371,6 +371,40 @@ fun StreamStoppedDialog(vm: AppViewModel) {
     LaunchedEffect(Unit) { focusWhenReady(vm) { runCatching { first.requestFocus() }.isSuccess } }
 }
 
+/**
+ * Dec 16, 2026 (owner): the provider says the subscription's streams are all in use (HTTP 458): where, and a way to stop
+ * it on the other device when it's on this account.
+ */
+@Composable
+fun InUseDialog(vm: AppViewModel) {
+    val u = vm.inUse ?: return
+    val first = remember { FocusRequester() }
+    val where = u.others
+    val body = when {
+        u.gaveUp -> "It's still in use. The other device may be offline, or not on your Avid Viewer account: stop it there, then try again."
+        u.stopping -> if (where.isNullOrEmpty()) "Trying again…" else "Stopping it on ${where.joinToString()}… This takes up to about 20 seconds."
+        where == null -> "${u.playlist} allows one stream at a time, and it's playing on another device. Looking for it on your account…"
+        where.isEmpty() -> "${u.playlist} allows one stream at a time, and it's playing on another device. Stop it there, then try again."
+        else -> "${u.playlist} allows one stream at a time, and it's playing on ${where.joinToString()}."
+    }
+    AlertDialog(
+        onDismissRequest = { vm.dismissInUse() },
+        containerColor = C.Surface,
+        modifier = Modifier.testTag("in-use"),
+        title = { Text("In use on another device", color = C.Text, fontWeight = FontWeight.Bold) },
+        text = { Label(body, size = 15.sp, color = C.Soft, lines = 5) },
+        confirmButton = {
+            when {
+                u.stopping && !u.gaveUp -> TvButton("Cancel", primary = true, modifier = Modifier.focusRequester(first)) { vm.dismissInUse() }
+                !where.isNullOrEmpty() && !u.gaveUp -> TvButton("Stop it there and watch here", primary = true, modifier = Modifier.focusRequester(first).testTag("in-use-stop")) { vm.stopOtherAndWatch() }
+                else -> TvButton("Try again", primary = true, modifier = Modifier.focusRequester(first)) { vm.tryAgainInUse() }
+            }
+        },
+        dismissButton = { if (!(u.stopping && !u.gaveUp)) TvButton("Not now") { vm.dismissInUse() } },
+    )
+    LaunchedEffect(u.stopping, u.gaveUp, where?.size) { focusWhenReady(vm) { runCatching { first.requestFocus() }.isSuccess } }
+}
+
 /** Name, colour, Kids or Parent, and a Kids profile's categories. */
 private fun LazyListScope.profileEditor(vm: AppViewModel, p: Profile) {
     item(key = "profile-edit-${p.id}") {
