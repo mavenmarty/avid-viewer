@@ -760,6 +760,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var lightStart = com.avidviewer.tv.data.DeviceClass.isSmall(app)
 
     /**
+     * Dec 15, 2026 (owner): one video window for the whole app. The preview windows and full screen only say where it
+     * goes ([VideoSlot]); the window itself stays, and moves and changes size. Before, each was a window of its own,
+     * and moving between them made the TV's decoder let go of one and take the next (on some TVs it took too long and
+     * failed, "Detaching surface timed out"), with a moment of black each time.
+     */
+    data class VideoSlot(val id: Int, val bounds: androidx.compose.ui.geometry.Rect, val fullScreen: Boolean, val fit: Boolean)
+    /** Where the video window goes; null: nowhere on screen (it waits, very small, out of sight). */
+    var videoSlot by mutableStateOf<VideoSlot?>(null); private set
+    private var slotIds = 0
+    fun newVideoSlotId() = ++slotIds
+    fun putVideoSlot(slot: VideoSlot) { if (videoSlot != slot) videoSlot = slot }
+    /** A place that's going away: only if it's still the current one (the next screen's may have come first). */
+    fun dropVideoSlot(id: Int) { if (videoSlot?.id == id) videoSlot = null }
+
+    /**
      * The player. Dec 15, 2026: it can be built again ([rebuildPlayer]) when it stops answering (ERROR_CODE_TIMEOUT: its
      * playback thread is stuck, usually in the TV's video decoder, and every channel after fails the same way).
      */

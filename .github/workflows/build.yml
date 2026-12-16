@@ -53,6 +53,15 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
+      # Dec 15, 2026: Robolectric fetches its Android files (android-all-instrumented, about 100 MB each) from Maven
+      # Central, which answered HTTP 429 (too many requests from GitHub's shared addresses) and failed the tests.
+      # Kept between runs here, so they're downloaded once. Change the key when the Robolectric version changes.
+      - name: Keep Robolectric's Android files
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-4.14.1-v1
+
       - name: Usability tests (remote navigation + crash hunting)
         run: gradle --no-daemon testDebugUnitTest
 

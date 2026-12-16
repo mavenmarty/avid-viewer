@@ -79,7 +79,7 @@ fun PlayerScreen(vm: AppViewModel) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            // See-through since Dec 15, 2026: the one video window is under it (it draws its own black).
             .focusRequester(focus)
             // Back while the panel is open closes it. Taken here, before the panel's rows see it:
             // Compose can use Back to move the highlight out of a group and never report it as Back.
@@ -142,7 +142,7 @@ fun PlayerScreen(vm: AppViewModel) {
             }
             .focusable(),
     ) {
-        VideoSurface(vm, Modifier.fillMaxSize(), fullScreen = true)
+        VideoSlotBox(vm, Modifier.fillMaxSize(), fullScreen = true)
 
         vm.playerError?.let {
             Text(it, color = C.Soft, fontSize = 15.sp, modifier = Modifier.align(Alignment.Center).padding(40.dp))
