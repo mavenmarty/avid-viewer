@@ -77,6 +77,8 @@ jobs:
       # without a device. Test builds only; adds a commit, never rewrites the branch.
       - name: Save screenshots
         if: always() && github.ref == 'refs/heads/next'
+        # Dec 15, 2026: two builds of next at once (a push and a beta) raced to push here and failed the beta.
+        continue-on-error: true
         run: |
           d=app/build/reports/tests/testDebugUnitTest/screens
           ls $d/*.png >/dev/null 2>&1 || exit 0
