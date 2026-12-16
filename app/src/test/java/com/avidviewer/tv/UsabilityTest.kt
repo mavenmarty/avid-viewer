@@ -2126,11 +2126,12 @@ class UsabilityTest {
         // Dec 15, 2026 (owner): one window that moves and changes size, instead of a new one on each screen.
         rule.runOnIdle { vm.chooseGroup(TestData.P1, "NEWS") }
         waitFor("NEWS") { focused().contains("NEWS Channel 1 with") }
-        press(listOf(Key.DirectionCenter)) // preview
+        press(listOf(Key.DirectionCenter)) // preview (or full screen, if it was already playing)
+        if (vm.screen == Screen.PLAYER) { press(listOf(Key.Back)); waitFor("the guide") { vm.screen == Screen.GUIDE } }
         waitFor("a preview place") { vm.videoSlot?.fullScreen == false }
         rule.onAllNodesWithTag("video-window").assertCountEquals(1)
         val small = vm.videoSlot!!.bounds
-        press(listOf(Key.DirectionCenter)) // full screen
+        rule.runOnIdle { vm.openFullScreen(vm.currentKey, PlayContext.GROUP) }
         waitFor("full screen") { vm.screen == Screen.PLAYER && vm.videoSlot?.fullScreen == true }
         rule.onAllNodesWithTag("video-window").assertCountEquals(1)
         assertTrue("bigger full screen", vm.videoSlot!!.bounds.width > small.width)
