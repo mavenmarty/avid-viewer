@@ -225,6 +225,13 @@ class PlaybackMonitor(
         reconnectAt = clock(); reconnectWhy = "decoding error"
     }
 
+    /** Dec 15, 2026: the TV's decoder was slow to move the picture to another window; the stream started again. */
+    fun surfaceSlow() {
+        endStall(left = false); endPicture()
+        put(PlaybackLog.RECOVER, "The TV's decoder was slow to move the picture to the new window: started the stream again.")
+        reconnectAt = clock(); reconnectWhy = "a slow window change"
+    }
+
     /** Dec 15, 2026: the player stopped answering ([error]) and the app built a new one ([again]: it had already, lately). */
     fun playerRebuilt(error: String, again: Boolean) {
         endStall(left = false); endPicture()

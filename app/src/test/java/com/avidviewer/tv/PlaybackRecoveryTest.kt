@@ -65,6 +65,24 @@ class PlaybackRecoveryTest {
     }
 
     @Test
+    fun aSlowWindowChangeStartsTheStreamAgainOnTheSamePlayer() {
+        // AVR-25cc8876 (Dec 15, 2026): "Detaching surface timed out" on every move between preview and full screen.
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("a channel") { vm.currentKey != null }
+        val first = vm.player
+        val err = androidx.media3.exoplayer.ExoPlaybackException.createForUnexpected(
+            androidx.media3.exoplayer.ExoTimeoutException(androidx.media3.exoplayer.ExoTimeoutException.TIMEOUT_OPERATION_DETACH_SURFACE),
+            PlaybackException.ERROR_CODE_TIMEOUT)
+        repeat(5) { vm.playerFailedForTests(err) }
+        assertTrue("the same player", vm.player === first)
+        assertEquals(0, vm.playerRebuilds)
+        assertNull(vm.playerError)
+        assertTrue(first.playWhenReady)
+        assertEquals(5, vm.playbackLog.entries().count { it.kind == PlaybackLog.RECOVER && it.text.startsWith("The TV's decoder was slow") })
+    }
+
+    @Test
     fun aPlayerThatStopsAnsweringIsBuiltAgainUpTo3TimesIn10Minutes() {
         // AVR-eddf9139 (Dec 15, 2026): after ERROR_CODE_TIMEOUT every channel failed the same way until the app restarted.
         TestData.seed(app)
