@@ -801,15 +801,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // A decoder that can't start hands over to the next one on the list instead of failing.
                 .setEnableDecoderFallback(true)
         )
-        .setMediaSourceFactory(
-            DefaultMediaSourceFactory(app).setDataSourceFactory(
-                DefaultHttpDataSource.Factory().setUserAgent(USER_AGENT).setAllowCrossProtocolRedirects(true)
-                    .setConnectTimeoutMs(15000).setReadTimeoutMs(20000)
-                    // When data last arrived, for reconnecting a stream that stopped (PlaybackMonitor).
-                    .setTransferListener(PlaybackMonitor.transfer)
-            )
-        )
+        .setMediaSourceFactory(streamSources(app))
         .build() }
+
+    /**
+     * How streams are read. Dec 17, 2026 (owner: some Marcos channels showed their first picture and then waited for ever,
+     * on a Fire TV and a Google TV Streamer, with .ts and HLS alike, and played on an iPad): MPEG-TS streams are read
+     * accepting key frames that aren't marked the standard way (IDR) and finding frame boundaries in streams that don't
+     * mark them; without these the player can wait for a marker the stream never sends. The usual settings for IPTV.
+     */
+    private fun streamSources(app: android.app.Application): androidx.media3.exoplayer.source.MediaSource.Factory {
+        val http = DefaultHttpDataSource.Factory().setUserAgent(USER_AGENT).setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15000).setReadTimeoutMs(20000)
+            // When data last arrived, for reconnecting a stream that stopped (PlaybackMonitor).
+            .setTransferListener(PlaybackMonitor.transfer)
+        val tsFlags = androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+            androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+        val extractors = androidx.media3.extractor.DefaultExtractorsFactory().setTsExtractorFlags(tsFlags)
+        val plain = DefaultMediaSourceFactory(http, extractors)
+        val hls = androidx.media3.exoplayer.hls.HlsMediaSource.Factory(http)
+            .setExtractorFactory(androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory(tsFlags, true))
+        return object : androidx.media3.exoplayer.source.MediaSource.Factory by plain {
+            override fun createMediaSource(mediaItem: androidx.media3.common.MediaItem): androidx.media3.exoplayer.source.MediaSource {
+                val c = mediaItem.localConfiguration
+                val isHls = c?.mimeType == androidx.media3.common.MimeTypes.APPLICATION_M3U8 ||
+                    androidx.media3.common.util.Util.inferContentType(c?.uri ?: return plain.createMediaSource(mediaItem)) == androidx.media3.common.C.CONTENT_TYPE_HLS
+                return if (isHls) hls.createMediaSource(mediaItem) else plain.createMediaSource(mediaItem)
+            }
+        }
+    }
 
     // ---------------- playback log (1.5.0) ----------------
     val playbackLog = com.avidviewer.tv.data.PlaybackLog(java.io.File(app.filesDir, "playback-log.txt"))
