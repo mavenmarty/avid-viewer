@@ -66,6 +66,8 @@ class PlaybackMonitor(
     private var startCheckFrom = 0L
     /** Called when the stream shows a picture but hasn't started playing 8 s after it began. */
     var onNeverStarted: (() -> Unit)? = null
+    /** Called when the stream's sound was lined up with its picture (Dec 17, 2026). */
+    var onRetimed: (() -> Unit)? = null
     private var audioDecoder = ""
     private var picLogged = false
     private var lastRendered = -1
@@ -134,7 +136,10 @@ class PlaybackMonitor(
             if (n != alignedSeen) {
                 alignedSeen = n
                 val g = com.avidviewer.tv.data.SoundAlign.lastGapUs
-                put(PlaybackLog.RECOVER, "The stream's sound was stamped ${"%.1f".format(kotlin.math.abs(g) / 1e6)} s ${if (g > 0) "before" else "after"} its picture: lined it up with the picture.")
+                val extra = com.avidviewer.tv.data.SoundAlign.extraUs
+                put(PlaybackLog.RECOVER, "The stream's sound was stamped ${"%.1f".format(kotlin.math.abs(g) / 1e6)} s ${if (g > 0) "before" else "after"} its picture: lined it up with the picture" +
+                    (if (extra != 0L) ", then ${"%.1f".format(kotlin.math.abs(extra) / 1e6)} s ${if (extra > 0) "later" else "earlier"} (Sound timing)" else "") + ".")
+                onRetimed?.invoke()
             }
         }
         val buffered = player.totalBufferedDuration

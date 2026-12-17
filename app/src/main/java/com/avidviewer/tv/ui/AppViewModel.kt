@@ -1159,6 +1159,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         player.addAnalyticsListener(playback)
         playback.onClockStuck = { soundStuck() }
         playback.onNeverStarted = { neverStarted() }
+        playback.onRetimed = { soundRetimed = true }
         if (startSplash) viewModelScope.launch {
             val t0 = android.os.SystemClock.uptimeMillis()
             fun waited() = android.os.SystemClock.uptimeMillis() - t0
@@ -1237,6 +1238,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** A new stream: its sound is on again (it may be a format the TV plays). */
+    // ---------------- sound timing (Dec 17, 2026) ----------------
+    private val soundPrefs by lazy { getApplication<android.app.Application>().getSharedPreferences("sound-timing", 0) }
+    /** The current stream's sound was lined up with its picture (SoundAlign): Picture & sound shows Sound timing. */
+    var soundRetimed by mutableStateOf(false); private set
+    /** The playlist the sound timing is for (the playing stream's). */
+    private var soundTimingFor: String? = null
+
+    /** How much later (ms) the sound of lined-up streams of playlist [pid] plays: the viewer's setting. */
+    fun soundDelayMs(pid: String?): Long = pid?.let { soundPrefs.getLong(it, 0L) } ?: 0L
+    val soundDelayNow: Long get() = soundDelayMs(soundTimingFor)
+
+    /** A stream of playlist [pid] is starting: its lined-up sound is moved by the playlist's setting. */
+    private fun soundTimingStarting(pid: String?) {
+        soundTimingFor = pid
+        soundRetimed = false
+        com.avidviewer.tv.data.SoundAlign.extraUs = soundDelayMs(pid) * 1000
+    }
+
+    /** Picture & sound › Sound timing: saved for the playlist, and the stream starts again with it. */
+    fun setSoundDelay(ms: Long) {
+        val pid = soundTimingFor ?: return
+        soundPrefs.edit().putLong(pid, ms).apply()
+        com.avidviewer.tv.data.SoundAlign.extraUs = ms * 1000
+        trail("sound timing ${ms / 1000.0} s")
+        reconnectStream(live = vodPlaying == null, full = true)
+    }
+
     private fun soundBackOn() {
         // A sound track chosen for the last stream (Dec 17, 2026) isn't this one's.
         if (soundTrackTried) {
@@ -3790,8 +3818,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     else if (item.action != "remove") status = "Couldn't add ${item.name.ifBlank { "a playlist" }} from your account: ${problem.trimEnd('.')}. Details at avidviewer.app/playlists."
                     runCatching { withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.ack(token, item, problem, accountApi) } }
                 }
-                // A playlist that just arrived: map the profiles' hidden categories onto it.
-                if (changed && box.profiles == null && account.profilesJson.isNotEmpty()) {
+                // A playlist that just arrived: map the profiles' hidden categories onto it. Dec 17, 2026 (owner: Maven
+                // added to the Fire TV Cube saw every category): also when the profiles came in the same check, as they
+                // do when a profile is added to a TV; they were applied before the playlists were here.
+                if (changed && account.profilesJson.isNotEmpty()) {
                     runCatching { applyAccountProfiles(org.json.JSONArray(account.profilesJson)) }
                 }
                 runCatching { mergeDuplicateAccountPlaylists() }
@@ -6418,6 +6448,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         vodPlaying = item
         playerError = null
         soundBackOn()
+        soundTimingStarting(item.playlistId)
         playback.started(item.key, live = false)
         decoders.startingNow(item.key); decoderRetried = null
         player.setMediaItem(MediaItem.fromUri(com.avidviewer.tv.data.ServerAddresses.move(item.url)), if (fromStart) 0L else resumeOf(item.key))
@@ -7016,6 +7047,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         watchVersionStart(c.key)
         val item = liveItem(vs?.getOrNull(versionPlaying)?.url ?: c.url)
         soundBackOn()
+        soundTimingStarting((vs?.getOrNull(versionPlaying)?.key ?: c.key).substringBefore(':'))
         playback.started(c.key, live = true)
         decoders.startingNow(c.key); decoderRetried = null
         player.setMediaItem(item)

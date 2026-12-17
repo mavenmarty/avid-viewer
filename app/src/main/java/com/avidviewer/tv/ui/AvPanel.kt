@@ -69,6 +69,17 @@ fun BoxScope.AvPanel(vm: AppViewModel) {
                 hint = when (vm.audioTracks.size) { 0 -> "Audio tracks show here once it's playing"; 1 -> "Only one audio track here"; else -> "${vm.audioTracks.size} audio tracks, incl. secondary audio (SAP) when the channel sends it" },
             ) { vm.setAudioTrack(it) }
 
+            // Dec 17, 2026 (owner, one provider's channels: sound 20-25 s ahead): only on a stream whose sound was
+            // stamped far from its picture and lined up by the app; saved for the playlist.
+            if (vm.soundRetimed || vm.soundDelayNow != 0L) {
+                val steps = (-120..120).map { it * 500L }
+                ChoiceRow(
+                    "sound-timing", "Sound timing", steps, steps.minBy { kotlin.math.abs(it - vm.soundDelayNow) },
+                    { ms -> when { ms == 0L -> "As lined up"; ms > 0 -> "Sound %.1f s later".format(ms / 1000.0); else -> "Sound %.1f s earlier".format(-ms / 1000.0) } },
+                    hint = "This channel's sound came stamped far from its picture. If they don't match, move the sound; it's kept for this playlist's channels like it.",
+                ) { vm.setSoundDelay(it) }
+            }
+
             // With no caption tracks found yet, "On" still means: show them when they appear.
             val cc: List<AvTrack?> = listOf(null) + vm.captionTracks.ifEmpty { listOf(vm.anyCaptions) }
             val ccNow = if (choice.captions == true && vm.captionTracks.isEmpty()) vm.anyCaptions else vm.currentCaptions()

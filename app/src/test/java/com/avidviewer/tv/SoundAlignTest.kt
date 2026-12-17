@@ -51,20 +51,26 @@ class SoundAlignTest {
     }
 
     @Test
-    fun theFirstPictureIsLinedUpWithTheSoundThatCameWithItNotTheFirstSound() {
-        // Dec 17, 2026 (owner: still more than 2 s out): the first full picture comes 3 s into the stream; the sound
-        // sent with it is the newest, not the first.
-        val raw = Outs()
-        val out = SoundAlign.Out(raw)
-        val v = out.track(1, C.TRACK_TYPE_VIDEO)
-        val a = out.track(2, C.TRACK_TYPE_AUDIO)
-        out.endTracks()
-        var t = 254_000_000L
-        while (t <= 257_000_000L) { a.sample(t); t += 23_000 }
-        val last = t - 23_000
-        v.sample(3_000_000)
-        assertEquals(3_000_000L - last, out.gap)
-        assertEquals(3_000_000L, raw.tracks[2]!!.samples.last().first)
+    fun theViewersSoundTimingMovesLinedUpSoundOnly() {
+        // Dec 17, 2026 (owner: sound 20-25 s ahead after lining up): the viewer's setting moves the sound later.
+        SoundAlign.extraUs = 22_000_000
+        try {
+            val raw = Outs()
+            val out = SoundAlign.Out(raw)
+            val v = out.track(1, C.TRACK_TYPE_VIDEO)
+            val a = out.track(2, C.TRACK_TYPE_AUDIO)
+            out.endTracks()
+            v.sample(0); a.sample(402_000_000)
+            assertEquals(22_000_000L, raw.tracks[2]!!.samples.single().first)
+            // A stream that lines up by itself isn't moved.
+            val raw2 = Outs()
+            val out2 = SoundAlign.Out(raw2)
+            val v2 = out2.track(1, C.TRACK_TYPE_VIDEO)
+            val a2 = out2.track(2, C.TRACK_TYPE_AUDIO)
+            out2.endTracks()
+            v2.sample(1_000_000); a2.sample(1_300_000)
+            assertEquals(1_300_000L, raw2.tracks[2]!!.samples.single().first)
+        } finally { SoundAlign.extraUs = 0 }
     }
 
     @Test

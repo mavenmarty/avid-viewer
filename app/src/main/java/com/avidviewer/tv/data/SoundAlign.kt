@@ -37,6 +37,11 @@ object SoundAlign {
 
     /** The last gap applied to a stream's sound (µs) and how many times, for the playback log. */
     @Volatile var lastGapUs = 0L; private set
+    /**
+     * How much later the sound of a lined-up stream plays (µs; negative: earlier), set by the viewer for the playlist
+     * playing (Dec 17, 2026). Only streams that were lined up are moved by it.
+     */
+    @Volatile var extraUs = 0L
     @Volatile var applied = 0; private set
 
     /** Extractors as [inner] makes them, with each MPEG-TS one wrapped. */
@@ -95,22 +100,22 @@ object SoundAlign {
         /** The gap is known: every sound track lets its waiting samples go, moved. */
         internal fun decide(gapUs: Long) {
             if (gap != null) return
-            gap = gapUs
+            val g = if (gapUs != 0L) gapUs + extraUs else 0L
+            gap = g
             if (gapUs != 0L) { lastGapUs = gapUs; applied++ }
-            sounds.forEach { it.release(gapUs) }
+            sounds.forEach { it.release(g) }
         }
 
-        /** The newest sound sample's time so far (the one sent with the picture that comes now). */
-        internal fun latestSound(): Long? = sounds.firstNotNullOfOrNull { it.lastUs }
+        internal fun firstSound(): Long? = sounds.firstNotNullOfOrNull { it.firstUs }
 
         private inner class Video(private val t: TrackOutput) : TrackOutput by t {
             override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
                 if (firstVideoUs == null) {
                     firstVideoUs = timeUs
-                    // Dec 17, 2026 (owner: still more than 2 s out after lining up the first sound with the first
-                    // picture): the first picture can only be a full one, seconds into the stream, while the sound
-                    // starts at once. What belongs with this picture is the sound that came with it, the newest so far.
-                    val a = latestSound()
+                    // The first sound with the first picture. Dec 17, 2026: the stamps tell nothing (402 s, 254 s), and
+                    // on one provider this left the sound 20-25 s ahead on every channel alike: the viewer sets that
+                    // once (Picture & sound › Sound timing, [extraUs]).
+                    val a = firstSound()
                     if (a != null) decide(if (kotlin.math.abs(timeUs - a) > GAP_US) timeUs - a else 0L)
                 }
                 t.sampleMetadata(timeUs, flags, size, offset, cryptoData)
