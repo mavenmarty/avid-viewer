@@ -1247,7 +1247,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** How much later (ms) the sound of lined-up streams of playlist [pid] plays: the viewer's setting. */
     fun soundDelayMs(pid: String?): Long = pid?.let { soundPrefs.getLong(it, 0L) } ?: 0L
-    val soundDelayNow: Long get() = soundDelayMs(soundTimingFor)
+    /** The value being chosen, before it's applied (the stream starts again 1.5 s after the last press). */
+    private var soundDelayChoosing by mutableStateOf<Long?>(null)
+    private var soundDelayJob: Job? = null
+    val soundDelayNow: Long get() = soundDelayChoosing ?: soundDelayMs(soundTimingFor)
 
     /** A stream of playlist [pid] is starting: its lined-up sound is moved by the playlist's setting. */
     private fun soundTimingStarting(pid: String?) {
@@ -1259,10 +1262,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Picture & sound › Sound timing: saved for the playlist, and the stream starts again with it. */
     fun setSoundDelay(ms: Long) {
         val pid = soundTimingFor ?: return
-        soundPrefs.edit().putLong(pid, ms).apply()
-        com.avidviewer.tv.data.SoundAlign.extraUs = ms * 1000
-        trail("sound timing ${ms / 1000.0} s")
-        reconnectStream(live = vodPlaying == null, full = true)
+        soundDelayChoosing = ms
+        soundDelayJob?.cancel()
+        soundDelayJob = viewModelScope.launch {
+            delay(1_500)
+            soundPrefs.edit().putLong(pid, ms).apply()
+            soundDelayChoosing = null
+            com.avidviewer.tv.data.SoundAlign.extraUs = ms * 1000
+            trail("sound timing ${ms / 1000.0} s")
+            reconnectStream(live = vodPlaying == null, full = true)
+        }
     }
 
     private fun soundBackOn() {
