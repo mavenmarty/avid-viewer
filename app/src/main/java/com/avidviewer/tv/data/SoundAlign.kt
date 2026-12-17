@@ -29,11 +29,19 @@ import androidx.media3.extractor.ts.TsExtractor
 object SoundAlign {
     /** A gap between the first sound and the first picture beyond this is a mistake in the stream, not a delay. */
     const val GAP_US = 3_000_000L
-    /** How many sound samples wait for the first picture before going on unmoved (about 2 s of AAC). */
-    const val HOLD_MAX = 100
+    /**
+     * How many sound samples wait for the first picture before going on unmoved: about 14 s of AAC (Dec 17, 2026:
+     * these channels send a full picture only every few seconds, and the wait was 2 s).
+     */
+    const val HOLD_MAX = 600
 
     /** The last gap applied to a stream's sound (µs) and how many times, for the playback log. */
     @Volatile var lastGapUs = 0L; private set
+    /**
+     * How much later the sound of a lined-up stream plays (µs; negative: earlier), set by the viewer for the playlist
+     * playing (Dec 17, 2026). Only streams that were lined up are moved by it.
+     */
+    @Volatile var extraUs = 0L
     @Volatile var applied = 0; private set
 
     /** Extractors as [inner] makes them, with each MPEG-TS one wrapped. */
@@ -92,9 +100,10 @@ object SoundAlign {
         /** The gap is known: every sound track lets its waiting samples go, moved. */
         internal fun decide(gapUs: Long) {
             if (gap != null) return
-            gap = gapUs
+            val g = if (gapUs != 0L) gapUs + extraUs else 0L
+            gap = g
             if (gapUs != 0L) { lastGapUs = gapUs; applied++ }
-            sounds.forEach { it.release(gapUs) }
+            sounds.forEach { it.release(g) }
         }
 
         internal fun firstSound(): Long? = sounds.firstNotNullOfOrNull { it.firstUs }
@@ -103,6 +112,9 @@ object SoundAlign {
             override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
                 if (firstVideoUs == null) {
                     firstVideoUs = timeUs
+                    // The first sound with the first picture. Dec 17, 2026: the stamps tell nothing (402 s, 254 s), and
+                    // on one provider this left the sound 20-25 s ahead on every channel alike: the viewer sets that
+                    // once (Picture & sound › Sound timing, [extraUs]).
                     val a = firstSound()
                     if (a != null) decide(if (kotlin.math.abs(timeUs - a) > GAP_US) timeUs - a else 0L)
                 }
@@ -116,10 +128,11 @@ object SoundAlign {
          */
         inner class Sound(private val t: TrackOutput) : TrackOutput {
             var firstUs: Long? = null; private set
+            var lastUs: Long? = null; private set
             private var written = 0L
             private val held = ArrayList<Held>()
 
-            fun reset() { firstUs = null; held.clear() }
+            fun reset() { firstUs = null; lastUs = null; held.clear() }
 
             override fun format(format: Format) = t.format(format)
 
@@ -135,6 +148,7 @@ object SoundAlign {
             }
 
             override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
+                lastUs = timeUs
                 if (firstUs == null) {
                     firstUs = timeUs
                     // The picture came first: decided now.

@@ -1198,7 +1198,8 @@ class UsabilityTest {
             rule.runOnIdle { vm.syncAccountPlaylists() }
             waitFor("adopted") { vm.playlists.first { it.id == TestData.P1 }.remoteId == "acctMine" }
             assertEquals(1, vm.playlists.count { it.name == "My provider" })
-            assertTrue(site.acks.any { it.getString("playlistId") == "acctMine" && it.getBoolean("ok") })
+            // The answer goes back just after the playlist is taken in.
+            waitFor("answered") { site.acks.any { it.getString("playlistId") == "acctMine" && it.getBoolean("ok") } }
         }
     }
 
