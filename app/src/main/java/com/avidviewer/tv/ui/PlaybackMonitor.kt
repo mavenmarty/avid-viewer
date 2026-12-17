@@ -60,6 +60,12 @@ class PlaybackMonitor(
     private var clockLogged = false
     /** Called once a stream's clock has been stuck for 4 s (the app then plays it without its sound). */
     var onClockStuck: (() -> Unit)? = null
+    /** Dec 17, 2026: a picture is showing but the stream never started playing; logged once per stream. */
+    private var neverStartedLogged = false
+    /** From when "not playing yet" is counted: the stream's start, or the last thing tried. */
+    private var startCheckFrom = 0L
+    /** Called when the stream shows a picture but hasn't started playing 8 s after it began. */
+    var onNeverStarted: (() -> Unit)? = null
     private var audioDecoder = ""
     private var picLogged = false
     private var lastRendered = -1
@@ -114,7 +120,7 @@ class PlaybackMonitor(
         everReady = false; lastRendered = -1; dropped = 0; droppedWindow = 0; recentLoadErrors.clear()
         decoderStarts = 0; deviceLoggedAt = startedAt; bytesSeenAt = 0L; bufferAtBytes = 0L; softwareBehind = 0
         stats = StreamStats()
-        clockStuckSince = 0L; clockLogged = false; audioDecoder = ""
+        clockStuckSince = 0L; clockLogged = false; audioDecoder = ""; neverStartedLogged = false; startCheckFrom = startedAt
         log.add(PlaybackLog.START, name, if (live) "live channel" else "movie or episode")
     }
 
@@ -147,6 +153,17 @@ class PlaybackMonitor(
                 onClockStuck?.invoke()
             }
         } else clockStuckSince = 0L
+        // Dec 17, 2026 (owner, Marcos channels on the bedroom Fire TV): the first picture shows, then the player waits
+        // for ever with data arriving, and nothing was logged. Said with what the player knows, once per stream.
+        if (!everReady && !neverStartedLogged && rendered > 0 && player.playbackState == Player.STATE_BUFFERING && now - startCheckFrom >= 8_000) {
+            neverStartedLogged = true
+            val ahead = (player.bufferedPosition - pos).coerceAtLeast(0)
+            val flowing = DataFlow.lastBytesAt > 0 && now - DataFlow.lastBytesAt < 2_000
+            put(PlaybackLog.STALL, "Showing a picture but not playing ${(now - startedAt) / 1000} s after it started: buffer ${buffered / 1000.0} s " +
+                "(${ahead / 1000.0} s ahead), ${if (flowing) "data arriving" else "no data arriving"}, ${if (player.isLoading) "loading" else "not loading"}, " +
+                "$rendered frames shown, sound ${player.audioFormat?.let { audioText(it) } ?: "none yet"}${videoText().let { if (it.isBlank()) "" else ", $it" }}.")
+            onNeverStarted?.invoke()
+        }
         lastRendered = rendered; lastPosition = pos
         // Dec 8, 2026: a freeze whose "ready again" never came was closed only when the channel was left (one log had
         // "Waited 3687 s for data" over an hour that played normally). Playing steadily for 2 s ends it, at the moment
@@ -250,6 +267,12 @@ class PlaybackMonitor(
     /** Dec 16, 2026: the connection failed ([why]); trying again quietly, try [n] of [of]. */
     fun connectRetry(n: Int, of: Int, why: String) {
         put(PlaybackLog.RECOVER, "Couldn't connect ($why): trying again ($n of $of).")
+    }
+
+    /** Dec 17, 2026: what the app tries for a stream that shows a picture but never plays. */
+    fun neverStartedTry(what: String, again: Boolean = true) {
+        put(PlaybackLog.RECOVER, "Not playing: $what.")
+        if (again) { neverStartedLogged = false; startCheckFrom = clock() }
     }
 
     /** Dec 15, 2026: the TV's own video decoder isn't answering; the app plays with the software one from now on. */

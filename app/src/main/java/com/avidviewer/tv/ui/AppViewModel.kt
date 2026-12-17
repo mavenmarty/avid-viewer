@@ -1137,6 +1137,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         watchQuietStart()
         player.addAnalyticsListener(playback)
         playback.onClockStuck = { soundStuck() }
+        playback.onNeverStarted = { neverStarted() }
         if (startSplash) viewModelScope.launch {
             val t0 = android.os.SystemClock.uptimeMillis()
             fun waited() = android.os.SystemClock.uptimeMillis() - t0
@@ -1180,6 +1181,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         trail("sound off: the TV's sound output isn't taking this stream's sound")
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, true).build()
         showNotice("This TV can't play this channel's sound: playing it without sound.", 6000)
+    }
+
+    /** The stream ([playingKey]) and how many things were tried for it not starting (Dec 17, 2026). */
+    private var neverStartedKey: String? = null
+    private var neverStartedTries = 0
+
+    /**
+     * Dec 17, 2026 (owner, some Marcos channels on a Fire TV, fine on an iPad): a picture shows, then nothing plays.
+     * First the other video decoder is tried, then the stream without its sound; each is logged.
+     */
+    private fun neverStarted() {
+        val key = playingKey() ?: return
+        if (key != neverStartedKey) { neverStartedKey = key; neverStartedTries = 0 }
+        when (neverStartedTries++) {
+            0 -> { playback.neverStartedTry("trying the other video decoder"); reconnectStream(live = vodPlaying == null, full = true, otherDecoder = true) }
+            1 -> { playback.neverStartedTry("trying without its sound"); soundStuck(); reconnectStream(live = vodPlaying == null, full = true) }
+            else -> playback.neverStartedTry("nothing more to try on this TV", again = false)
+        }
     }
 
     /** A new stream: its sound is on again (it may be a format the TV plays). */
