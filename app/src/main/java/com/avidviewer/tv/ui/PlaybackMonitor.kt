@@ -124,9 +124,19 @@ class PlaybackMonitor(
         log.add(PlaybackLog.START, name, if (live) "live channel" else "movie or episode")
     }
 
+    private var alignedSeen = com.avidviewer.tv.data.SoundAlign.applied
+
     /** Every second: buffer, speed, frames; spots a picture that stopped while playback goes on. */
     fun sample() {
         val now = clock()
+        // Dec 17, 2026: the stream's sound was stamped far from its picture and was lined up with it.
+        com.avidviewer.tv.data.SoundAlign.applied.let { n ->
+            if (n != alignedSeen) {
+                alignedSeen = n
+                val g = com.avidviewer.tv.data.SoundAlign.lastGapUs
+                put(PlaybackLog.RECOVER, "The stream's sound was stamped ${"%.1f".format(kotlin.math.abs(g) / 1e6)} s ${if (g > 0) "before" else "after"} its picture: lined it up with the picture.")
+            }
+        }
         val buffered = player.totalBufferedDuration
         lastBuffered = buffered
         val counters = player.videoDecoderCounters
