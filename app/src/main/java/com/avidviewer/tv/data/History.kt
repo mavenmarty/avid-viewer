@@ -43,5 +43,7 @@ object History {
     fun episodeMatch(series: String, season: String, episode: String) = "e|" + Tmdb.normalize(series) + "|" + season.trimStart('0') + "|" + episode.trimStart('0')
 
     /** The account's answer to [AccountApi.history]. */
-    class Answer(val enabled: Boolean, val key: JSONObject?, val tmdb: JSONObject?, val profiles: JSONArray)
+    class Answer(val enabled: Boolean, val key: JSONObject?, val tmdb: JSONObject?, val profiles: JSONArray,
+                 /** Dec 17, 2026: the account's TVs still without the history key ({id, pubkey}), for this TV to lock it for. */
+                 val needKey: JSONArray = JSONArray())
 }

@@ -1312,6 +1312,36 @@ class UsabilityTest {
     }
 
     /**
+     * Dec 17, 2026 (#67): a TV added to the account gets the history key from a TV that has it, locked with the new TV's
+     * own public key (never readable on the website), so it has My List, Discover and the TMDB key without the passkey.
+     */
+    @Test
+    fun aTvWithTheHistoryKeyPassesItToANewTv() {
+        FakeAvidSite().use { site ->
+            linkForTest(site)
+            site.profileMap = mapOf("main" to "acctDad")
+            site.profiles = org.json.JSONArray().put(org.json.JSONObject().put("id", "acctDad").put("name", "Dad").put("parent", true).put("color", 0).put("pin", "")
+                .put("playlists", org.json.JSONArray()).put("visibility", org.json.JSONObject()))
+            rule.runOnIdle { vm.syncAccountPlaylists() }
+            waitFor("managed") { vm.profiles.managed && site.report?.has("pubkey") == true }
+            val h = ByteArray(32).also { java.util.Random(11).nextBytes(it) }
+            site.historySealed = sealFor(site.report!!.getString("pubkey"), org.json.JSONObject().put("historyKey", android.util.Base64.encodeToString(h, android.util.Base64.NO_WRAP)))
+            val (pub, priv) = com.avidviewer.tv.data.DeviceKey.generate()
+            site.needKey = org.json.JSONArray().put(org.json.JSONObject().put("id", "newCube").put("pubkey", pub))
+            rule.runOnIdle { vm.syncAccountPlaylists() }
+            waitFor("key received") { vm.account.historyKey != null }
+            rule.runOnIdle { vm.syncAccountPlaylists() }
+            waitFor("locked for the new TV") { site.historyPosts.any { it.optJSONArray("seal")?.length() == 1 } }
+            val post = site.historyPosts.first { it.has("seal") }
+            assertFalse("the key is never sent readable", post.toString().contains(android.util.Base64.encodeToString(h, android.util.Base64.NO_WRAP)))
+            val it0 = post.getJSONArray("seal").getJSONObject(0)
+            assertEquals("newCube", it0.getString("deviceId"))
+            val opened = com.avidviewer.tv.data.DeviceKey.open(com.avidviewer.tv.data.DeviceKey.load(pub, priv), it0.getJSONObject("sealed"))
+            assertEquals(android.util.Base64.encodeToString(h, android.util.Base64.NO_WRAP), opened.getString("historyKey"))
+        }
+    }
+
+    /**
      * 1.17.0: pick up where you left off. Places and finished episodes go to the account locked with the history key
      * (never readable there); places from other TVs come back by playlist or by title, with the TV's name; My List and
      * Discover settings follow the profile; the account's TMDB key arrives; Remove on the TV removes it everywhere.

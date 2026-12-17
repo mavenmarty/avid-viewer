@@ -54,6 +54,8 @@ class FakeAvidSite : AutoCloseable {
     /** 1.17.0: the history key locked for this device, what devices sent, and the account's locked entries. */
     @Volatile var historySealed: org.json.JSONObject? = null
     @Volatile var historyEnabled = true
+    /** Dec 17, 2026: the account's TVs still without the history key ({id, pubkey}), sent to a TV that has it. */
+    @Volatile var needKey: org.json.JSONArray? = null
     @Volatile var tmdbBlob: String? = null
     val historyPosts = java.util.Collections.synchronizedList(mutableListOf<org.json.JSONObject>())
     val historyItems = java.util.concurrent.ConcurrentHashMap<String, org.json.JSONObject>() // "profile|item"
@@ -200,7 +202,8 @@ class FakeAvidSite : AutoCloseable {
                         .apply { discoverOk?.let { put("discoverOk", it) } })
                 }
                 200 to org.json.JSONObject().put("enabled", historyEnabled).put("key", historySealed ?: org.json.JSONObject.NULL)
-                    .put("tmdb", tmdbBlob?.let { org.json.JSONObject().put("blob", it).put("at", now) } ?: org.json.JSONObject.NULL).put("profiles", out).toString()
+                    .put("tmdb", tmdbBlob?.let { org.json.JSONObject().put("blob", it).put("at", now) } ?: org.json.JSONObject.NULL).put("profiles", out)
+                    .apply { if (historySealed != null && b.optJSONArray("seal") == null) needKey?.let { put("needKey", it) } }.toString()
             }
             path == "/api/tv/visibility" -> {
                 val b = org.json.JSONObject(body); visibilityPosts += b

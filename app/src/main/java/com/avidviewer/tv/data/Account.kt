@@ -289,7 +289,8 @@ object AccountApi {
     fun history(token: String, data: JSONObject, base: String = BASE): History.Answer {
         val (code, o) = call(base, "/api/tv/history", data, token)
         if (code != 200) failed(code, o)
-        return History.Answer(o.optBoolean("enabled"), o.optJSONObject("key"), o.optJSONObject("tmdb"), o.optJSONArray("profiles") ?: JSONArray())
+        return History.Answer(o.optBoolean("enabled"), o.optJSONObject("key"), o.optJSONObject("tmdb"), o.optJSONArray("profiles") ?: JSONArray(),
+            o.optJSONArray("needKey") ?: JSONArray())
     }
 
     /** A playlist's categories and channels (names and counts only), for choosing what each profile sees on the website. */
@@ -306,6 +307,13 @@ object AccountApi {
      * Dec 16, 2026: the other devices of this account playing account playlist [playlistId] now (name and profile), for
      * "in use on another device" (HTTP 458); with [stop], they're asked to stop (within about 15 s).
      */
+    /** Dec 17, 2026 (#67): a postal code chosen on this TV becomes the account's, for TVs added later. Returns its time there. */
+    fun postal(token: String, code: String, base: String = BASE): Long {
+        val (c, o) = call(base, "/api/tv/postal", JSONObject().put("code", code), token)
+        if (c != 200) failed(c, o)
+        return o.optJSONObject("postal")?.optLong("at") ?: 0L
+    }
+
     fun inUse(token: String, playlistId: String, stop: Boolean, base: String = BASE): JSONObject {
         val (code, o) = call(base, "/api/tv/in-use", JSONObject().put("playlistId", playlistId).put("stop", stop), token)
         if (code != 200) failed(code, o)
