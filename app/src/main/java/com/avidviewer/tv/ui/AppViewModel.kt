@@ -1214,15 +1214,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun neverStarted() {
         val key = playingKey() ?: return
         if (key != neverStartedKey) { neverStartedKey = key; neverStartedTries = 0 }
+        // Dec 17, 2026 (beta 10 on the Google TV Streamer): without its sound it played, so another sound track comes
+        // first, when the stream has one, before going without sound.
+        val sound = player.currentTracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO }
+        val playingAt = sound.indexOfFirst { it.isSelected }
         when (neverStartedTries++) {
             0 -> { playback.neverStartedTry("trying the other video decoder"); reconnectStream(live = vodPlaying == null, full = true, otherDecoder = true) }
-            1 -> { playback.neverStartedTry("trying without its sound"); soundStuck(); reconnectStream(live = vodPlaying == null, full = true) }
+            1 -> if (sound.size > 1) {
+                val next = sound[(playingAt + 1).mod(sound.size)]
+                playback.neverStartedTry("trying its other sound track (${playback.trackText(next)})")
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setOverrideForType(androidx.media3.common.TrackSelectionOverride(next.mediaTrackGroup, 0)).build()
+                reconnectStream(live = vodPlaying == null, full = true)
+            } else { neverStartedTries++; neverStarted() }
+            2 -> { playback.neverStartedTry("trying without its sound"); soundStuck(); reconnectStream(live = vodPlaying == null, full = true) }
             else -> playback.neverStartedTry("nothing more to try on this TV", again = false)
         }
     }
 
     /** A new stream: its sound is on again (it may be a format the TV plays). */
     private fun soundBackOn() {
+        // A sound track chosen for the last stream (Dec 17, 2026) isn't this one's.
+        if (player.trackSelectionParameters.overrides.keys.any { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO } && neverStartedTries > 0)
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_AUDIO).build()
         if (!playingWithoutSound) return
         playingWithoutSound = false
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, false).build()

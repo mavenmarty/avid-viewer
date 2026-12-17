@@ -120,7 +120,7 @@ class PlaybackMonitor(
         everReady = false; lastRendered = -1; dropped = 0; droppedWindow = 0; recentLoadErrors.clear()
         decoderStarts = 0; deviceLoggedAt = startedAt; bytesSeenAt = 0L; bufferAtBytes = 0L; softwareBehind = 0
         stats = StreamStats()
-        clockStuckSince = 0L; clockLogged = false; audioDecoder = ""; neverStartedLogged = false; startCheckFrom = startedAt
+        clockStuckSince = 0L; clockLogged = false; audioDecoder = ""; neverStartedLogged = false; startCheckFrom = startedAt; soundTracksLogged = ""
         log.add(PlaybackLog.START, name, if (live) "live channel" else "movie or episode")
     }
 
@@ -436,6 +436,18 @@ class PlaybackMonitor(
 
     override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
         put(PlaybackLog.FORMAT, formatText(format))
+    }
+
+    private var soundTracksLogged = ""
+    fun trackText(g: androidx.media3.common.Tracks.Group): String = g.getTrackFormat(0).let { f -> listOfNotNull(f.language?.takeIf { it != "und" }, audioText(f)).joinToString(" ") }
+    // Dec 17, 2026: which sound tracks a stream has (a channel whose sound held it up had to be played without sound).
+    override fun onTracksChanged(eventTime: AnalyticsListener.EventTime, tracks: androidx.media3.common.Tracks) {
+        val sound = tracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO }
+        if (sound.isEmpty()) return
+        val text = sound.joinToString("; ") { g -> g.getTrackFormat(0).let { f -> listOfNotNull(f.language?.takeIf { it != "und" }, audioText(f)).joinToString(" ") } + if (g.isSelected) " (playing)" else "" }
+        if (text == soundTracksLogged) return
+        soundTracksLogged = text
+        put(PlaybackLog.FORMAT, "Sound tracks (${sound.size}): $text")
     }
 
     // Dec 17, 2026: the sound's format and decoder too (only the video's were logged).
