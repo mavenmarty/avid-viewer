@@ -14,7 +14,17 @@ object Crypto {
     private const val ALIAS = "avid_viewer_secrets"
     private const val TRANSFORM = "AES/GCM/NoPadding"
 
-    private fun key(): SecretKey {
+    // Dec 17, 2026 (#62, #63): every look at a saved secret asked the Android Keystore (a call into the system) on the
+    // screen's thread; on a TV short of memory one took 8 s inside a remote press. The key and what was opened are kept
+    // in memory now (only for this run; nothing new is written anywhere).
+    @Volatile private var cachedKey: SecretKey? = null
+    private val opened = object : LinkedHashMap<String, String>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 64
+    }
+
+    private fun key(): SecretKey = cachedKey ?: synchronized(this) { cachedKey ?: makeKey().also { cachedKey = it } }
+
+    private fun makeKey(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
@@ -43,10 +53,12 @@ object Crypto {
 
     fun decrypt(stored: String): String = try {
         if (stored.isEmpty()) "" else if (TESTS && stored.startsWith("test:")) stored.removePrefix("test:") else {
-            val parts = stored.split(":")
-            val c = Cipher.getInstance(TRANSFORM)
-            c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)))
-            String(c.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), Charsets.UTF_8)
+            synchronized(opened) { opened[stored] } ?: run {
+                val parts = stored.split(":")
+                val c = Cipher.getInstance(TRANSFORM)
+                c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)))
+                String(c.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), Charsets.UTF_8).also { synchronized(opened) { opened[stored] = it } }
+            }
         }
     } catch (e: Exception) {
         ""

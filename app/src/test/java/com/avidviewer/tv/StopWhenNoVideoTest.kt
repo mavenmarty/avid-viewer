@@ -43,6 +43,22 @@ class StopWhenNoVideoTest {
         }
     }
 
+    /** Dec 17, 2026 (#62, #63): short of memory away from Search, the search results are let go (searched again later). */
+    @Test
+    fun shortOfMemoryAwayFromSearchLetsGoOfItsResults() {
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("channels") { vm.channels.isNotEmpty() }
+        vm.navSelect(Screen.SEARCH); idle(200)
+        vm.typeSearch("news"); vm.search("news")
+        idleUntil("results") { vm.searchResults != null && !vm.searching }
+        vm.freeMemory("test")
+        assertTrue("kept while Search is showing", vm.searchResults != null)
+        vm.navSelect(Screen.SETTINGS); idle(200)
+        vm.freeMemory("test")
+        assertEquals(null, vm.searchResults)
+    }
+
     @Test
     fun theStreamStopsWhenNoVideoIsOnScreenAndOnlyAChannelStartsItAgain() {
         TestData.seed(app)

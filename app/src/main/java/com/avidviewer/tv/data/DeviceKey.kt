@@ -27,7 +27,8 @@ import javax.crypto.spec.SecretKeySpec
  * (ECDH through the Keystore itself needs Android 12, and Fire OS 7 is Android 9, so the key is a software key.)
  */
 object DeviceKey {
-    private const val INFO = "avidviewer-playlist:v1"
+    /** What the website locks playlists and the history key with (Dec 17, 2026: TVs lock the history key with it too). */
+    const val INFO = "avidviewer-playlist:v1"
 
     class Pair(val publicRaw: ByteArray, val private: ECPrivateKey) {
         val publicB64: String get() = Base64.encodeToString(publicRaw, Base64.NO_WRAP)

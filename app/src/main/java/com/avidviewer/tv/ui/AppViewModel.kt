@@ -1118,7 +1118,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Memory in use, every 30 s while on screen, so a hard close shows what it was just before (CrashLog).
         if (android.os.Build.FINGERPRINT != "robolectric") viewModelScope.launch {
             // #20: every 5 s for the first 2 minutes (when most hard closes happened), then every 30 s.
-            while (true) { delay(if (System.currentTimeMillis() - startedAt < 120_000L) 5_000 else 30_000); com.avidviewer.tv.data.CrashLog.tick(getApplication()) }
+            while (true) {
+                delay(if (System.currentTimeMillis() - startedAt < 120_000L) 5_000 else 30_000); com.avidviewer.tv.data.CrashLog.tick(getApplication())
+                // Dec 17, 2026 (#62, #63): close to the app's memory limit, let go of what isn't on screen.
+                val rt = Runtime.getRuntime()
+                if (rt.totalMemory() - rt.freeMemory() > rt.maxMemory() * 85 / 100) freeMemory("the app's memory nearly full")
+            }
         }
         viewModelScope.launch {
             // Playlists sent from avidviewer.app/playlists: once a minute while the app is on screen (1.14.0).
@@ -1436,18 +1441,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * so a code chosen later on the TV (Settings › Location & weather) stays until the website's changes again.
      */
     fun takeAccountPostal(m: com.avidviewer.tv.data.AccountApi.Me) {
-        val code = m.postalCode ?: return
+        val code = m.postalCode
+        // Dec 17, 2026 (#67): the account has none yet but this TV does: it becomes the account's, for TVs added later.
+        if (code == null) { if (prefs.postalCode.isNotBlank()) sendPostal(prefs.postalCode); return }
         if (m.postalAt <= prefs.postalAccountAt) return
         updatePrefs { it.copy(postalAccountAt = m.postalAt) }
-        if (!code.equals(prefs.postalCode, ignoreCase = true)) setPostalCode(code)
+        if (!code.equals(prefs.postalCode, ignoreCase = true)) setPostalCode(code, fromAccount = true)
     }
 
-    fun setPostalCode(code: String) {
+    /** Dec 17, 2026 (#67): a postal code chosen on this TV goes to the account (the most recent change wins). */
+    private fun sendPostal(code: String) {
+        val token = account.token ?: return
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.postal(token, code, accountApi) } }
+                .onSuccess { at -> if (at > 0) updatePrefs { it.copy(postalAccountAt = at) } }
+        }
+    }
+
+    fun setPostalCode(code: String, fromAccount: Boolean = false) {
         val c = code.trim().uppercase()
         if (c.isEmpty()) {
             updatePrefs { it.copy(postalCode = "", placeName = "", placeTz = "", lat = 0.0, lon = 0.0) }
             weather = null
             postalStatus = "Postal code removed."
+            if (!fromAccount) sendPostal("")
             return
         }
         viewModelScope.launch {
@@ -1463,6 +1480,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             updatePrefs { it.copy(postalCode = c, placeName = place.name, placeTz = place.timeZone, lat = place.lat, lon = place.lon) }
+            if (!fromAccount) sendPostal(c)
             postalStatus = "Found ${place.name}."
             refreshWeather()
             refreshSuggestions()
@@ -2802,6 +2820,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             guideSearchHits = res
             favDataTick++
         }
+    }
+
+    /**
+     * Dec 17, 2026 (#62, #63): the TV closed the app to free memory twice on a 2 GB Fire TV (the app at 365 of 384 MB
+     * on Settings, after searching). Lets go of what isn't on screen and can be fetched again: search results and the
+     * other playlists' matches when the search isn't showing, other playlists' channels kept for Favorites, Discover's
+     * rows and where-to-watch answers away from Discover, and pictures held in memory. Runs when the TV says memory is
+     * low (MainActivity.onTrimMemory) and when the app nears its own limit.
+     */
+    fun freeMemory(why: String, pictures: Boolean = true) {
+        val before = Runtime.getRuntime().let { it.totalMemory() - it.freeMemory() } / 1_048_576
+        if (screen != Screen.SEARCH) { searchJob?.cancel(); searchResults = null; searchedFor = ""; searching = false }
+        if (guideQuery.isBlank()) { guideSearchJob?.cancel(); searchLive = emptyMap(); searchPool = emptyList(); guideSearchHits = GuideHits() }
+        if (screen != Screen.DISCOVER) { discoverLists = emptyMap(); discoverLoadedAt.clear(); whereCache = emptyMap() }
+        if (screen != Screen.GUIDE && screen != Screen.LIVE && screen != Screen.PLAYER && screen != Screen.SPORTS && player.mediaItemCount == 0) { otherLive.clear(); favDataTick++ }
+        if (pictures) runCatching { coil.Coil.imageLoader(getApplication()).memoryCache?.clear() }
+        com.avidviewer.tv.data.CrashLog.note(getApplication(), "Freed memory ($why): ${before} MB in use before")
     }
 
     /** Search box closed: let go of the other playlists' matches. */
@@ -4903,6 +4938,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val HK: ByteArray = H
+        // Dec 17, 2026 (#67): the account's TVs that don't have the key yet get it from this one, locked with their own
+        // public key (as the website does with the passkey), so a new TV has My List, Discover and the TMDB key at once.
+        if (res.needKey.length() > 0) runCatching {
+            val seal = org.json.JSONArray()
+            val inner = org.json.JSONObject().put("historyKey", android.util.Base64.encodeToString(HK, android.util.Base64.NO_WRAP))
+            for (i in 0 until minOf(res.needKey.length(), 20)) {
+                val d = res.needKey.optJSONObject(i) ?: continue
+                runCatching { com.avidviewer.tv.data.DeviceKey.seal(d.optString("pubkey"), inner, com.avidviewer.tv.data.DeviceKey.INFO) }
+                    .onSuccess { seal.put(org.json.JSONObject().put("deviceId", d.optString("id")).put("sealed", it)) }
+            }
+            if (seal.length() > 0) {
+                withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.history(token, org.json.JSONObject().put("profiles", org.json.JSONArray()).put("seal", seal), accountApi) }
+                trail("history key passed to ${seal.length()} new TV(s)")
+            }
+        }
         // The account's TMDB key.
         res.tmdb?.optString("blob")?.takeIf { it.isNotEmpty() }?.let { b ->
             val k = runCatching { com.avidviewer.tv.data.History.open(HK, b).optString("tmdb") }.getOrNull()

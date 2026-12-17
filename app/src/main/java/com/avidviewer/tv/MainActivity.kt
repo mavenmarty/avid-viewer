@@ -68,6 +68,13 @@ class MainActivity : ComponentActivity() {
         android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER,
     )
 
+    /** Dec 17, 2026 (#62, #63): the TV is short of memory: let go of what isn't on screen before it closes the app. */
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) vm.freeMemory("the TV is low on memory (level $level)")
+    }
+
     override fun onStop() {
         super.onStop()
         com.avidviewer.tv.data.CrashLog.leftNormally(this)
