@@ -1,0 +1,74 @@
+package com.avidviewer.tv
+
+import androidx.media3.common.C
+import androidx.media3.common.DataReader
+import androidx.media3.common.Format
+import androidx.media3.common.util.ParsableByteArray
+import androidx.media3.extractor.ExtractorOutput
+import androidx.media3.extractor.SeekMap
+import androidx.media3.extractor.TrackOutput
+import com.avidviewer.tv.data.SoundAlign
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** Dec 17, 2026: sound stamped minutes away from the picture is lined up with it; normal streams are untouched. */
+class SoundAlignTest {
+    private class Rec : TrackOutput {
+        val samples = ArrayList<Pair<Long, Int>>() // time, offset
+        var written = 0
+        override fun format(format: Format) {}
+        override fun sampleData(input: DataReader, length: Int, allowEndOfInput: Boolean, sampleDataPart: Int): Int { written += length; return length }
+        override fun sampleData(data: ParsableByteArray, length: Int, sampleDataPart: Int) { written += length }
+        override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) { samples.add(timeUs to offset) }
+    }
+
+    private class Outs : ExtractorOutput {
+        val tracks = HashMap<Int, Rec>()
+        override fun track(id: Int, type: Int): TrackOutput = tracks.getOrPut(id) { Rec() }
+        override fun endTracks() {}
+        override fun seekMap(seekMap: SeekMap) {}
+    }
+
+    private fun TrackOutput.sample(timeUs: Long, size: Int = 10) { sampleData(ParsableByteArray(size), size); sampleMetadata(timeUs, C.BUFFER_FLAG_KEY_FRAME, size, 0, null) }
+
+    @Test
+    fun soundFourMinutesAwayFromThePictureIsLinedUp() {
+        val raw = Outs()
+        val out = SoundAlign.Out(raw)
+        val v = out.track(1, C.TRACK_TYPE_VIDEO)
+        val a = out.track(2, C.TRACK_TYPE_AUDIO)
+        out.endTracks()
+        // Sound first, 254 s after the picture's clock; held until the picture comes.
+        a.sample(254_000_000); a.sample(254_021_000)
+        assertEquals(0, raw.tracks[2]!!.samples.size)
+        v.sample(0)
+        a.sample(254_042_000)
+        assertEquals(-254_000_000L, out.gap)
+        assertEquals(listOf(0L, 21_000L, 42_000L), raw.tracks[2]!!.samples.map { it.first })
+        // A held sample's place in the bytes: the bytes written after it are counted.
+        assertEquals(listOf(10, 0, 0), raw.tracks[2]!!.samples.map { it.second })
+        assertEquals(listOf(0L), raw.tracks[1]!!.samples.map { it.first })
+    }
+
+    @Test
+    fun soundThatLinesUpIsLeftAlone() {
+        val raw = Outs()
+        val out = SoundAlign.Out(raw)
+        val v = out.track(1, C.TRACK_TYPE_VIDEO)
+        val a = out.track(2, C.TRACK_TYPE_AUDIO)
+        out.endTracks()
+        v.sample(1_000_000); a.sample(1_400_000); a.sample(1_421_000)
+        assertEquals(0L, out.gap)
+        assertEquals(listOf(1_400_000L, 1_421_000L), raw.tracks[2]!!.samples.map { it.first })
+    }
+
+    @Test
+    fun soundOnlyStreamsAreLeftAlone() {
+        val raw = Outs()
+        val out = SoundAlign.Out(raw)
+        val a = out.track(2, C.TRACK_TYPE_AUDIO)
+        out.endTracks()
+        a.sample(500_000_000)
+        assertEquals(listOf(500_000_000L), raw.tracks[2]!!.samples.map { it.first })
+    }
+}

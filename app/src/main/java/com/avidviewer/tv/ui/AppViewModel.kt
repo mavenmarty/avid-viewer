@@ -817,7 +817,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .setTransferListener(PlaybackMonitor.transfer)
         val tsFlags = androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
             androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
-        val extractors = androidx.media3.extractor.DefaultExtractorsFactory().setTsExtractorFlags(tsFlags)
+        // Dec 17, 2026: sound stamped minutes away from the picture is lined up with it (SoundAlign).
+        val extractors = com.avidviewer.tv.data.SoundAlign.factory(androidx.media3.extractor.DefaultExtractorsFactory().setTsExtractorFlags(tsFlags))
         val plain = DefaultMediaSourceFactory(http, extractors)
         val hls = androidx.media3.exoplayer.hls.HlsMediaSource.Factory(http)
             .setExtractorFactory(androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory(tsFlags, true))
