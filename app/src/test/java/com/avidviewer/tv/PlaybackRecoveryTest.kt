@@ -65,6 +65,15 @@ class PlaybackRecoveryTest {
     }
 
     @Test
+    fun theSoundFormatIsDescribedForThePlaybackLog() {
+        // Dec 17, 2026: only the video's format was logged.
+        val ac3 = androidx.media3.common.Format.Builder().setSampleMimeType("audio/ac3").setChannelCount(6).setSampleRate(48_000).build()
+        assertEquals("AC-3 (Dolby Digital) · 6 channels · 48 kHz", PlaybackMonitor.audioText(ac3))
+        val mp2 = androidx.media3.common.Format.Builder().setSampleMimeType("audio/mpeg-L2").setChannelCount(2).setSampleRate(44_100).build()
+        assertEquals("MPEG audio layer 2 · 2 channels · 44 kHz", PlaybackMonitor.audioText(mp2))
+    }
+
+    @Test
     fun aSubscriptionInUseOnAnotherDeviceSaysSoAndIsntMarkedAsRefused() {
         // Dec 16, 2026 (owner): HTTP 458, one stream allowed and it's playing on another device.
         TestData.seed(app)

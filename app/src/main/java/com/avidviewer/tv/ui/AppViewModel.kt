@@ -1136,6 +1136,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         watchQuietStart()
         player.addAnalyticsListener(playback)
+        playback.onClockStuck = { soundStuck() }
         if (startSplash) viewModelScope.launch {
             val t0 = android.os.SystemClock.uptimeMillis()
             fun waited() = android.os.SystemClock.uptimeMillis() - t0
@@ -1167,6 +1168,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (tick % 60 == 45) maybeSendSecurityAlert()
             }
         }
+    }
+
+    /** Dec 17, 2026: the sound of the current stream is turned off because the TV couldn't play it (stuck clock). */
+    var playingWithoutSound by mutableStateOf(false); private set
+
+    /** The stream's clock stuck (no sound, picture still): play it without its sound, until the next stream. */
+    private fun soundStuck() {
+        if (playingWithoutSound) return
+        playingWithoutSound = true
+        trail("sound off: the TV's sound output isn't taking this stream's sound")
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, true).build()
+        showNotice("This TV can't play this channel's sound: playing it without sound.", 6000)
+    }
+
+    /** A new stream: its sound is on again (it may be a format the TV plays). */
+    private fun soundBackOn() {
+        if (!playingWithoutSound) return
+        playingWithoutSound = false
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, false).build()
     }
 
     private val playerListener = object : Player.Listener {
@@ -6338,6 +6358,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!vodFallback) vodTried.clear()
         vodPlaying = item
         playerError = null
+        soundBackOn()
         playback.started(item.key, live = false)
         decoders.startingNow(item.key); decoderRetried = null
         player.setMediaItem(MediaItem.fromUri(com.avidviewer.tv.data.ServerAddresses.move(item.url)), if (fromStart) 0L else resumeOf(item.key))
@@ -6935,6 +6956,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         versionsTried = mutableSetOf(versionPlaying)
         watchVersionStart(c.key)
         val item = liveItem(vs?.getOrNull(versionPlaying)?.url ?: c.url)
+        soundBackOn()
         playback.started(c.key, live = true)
         decoders.startingNow(c.key); decoderRetried = null
         player.setMediaItem(item)

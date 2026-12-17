@@ -55,6 +55,12 @@ class PlaybackMonitor(
     private var bufferBefore = 0L
     private var lastBuffered = 0L
     private var picStuckSince = 0L
+    /** Dec 17, 2026: "playing" but the position hasn't moved (no sound, picture still): since when, and logged yet. */
+    private var clockStuckSince = 0L
+    private var clockLogged = false
+    /** Called once a stream's clock has been stuck for 4 s (the app then plays it without its sound). */
+    var onClockStuck: (() -> Unit)? = null
+    private var audioDecoder = ""
     private var picLogged = false
     private var lastRendered = -1
     private var lastPosition = 0L
@@ -108,6 +114,7 @@ class PlaybackMonitor(
         everReady = false; lastRendered = -1; dropped = 0; droppedWindow = 0; recentLoadErrors.clear()
         decoderStarts = 0; deviceLoggedAt = startedAt; bytesSeenAt = 0L; bufferAtBytes = 0L; softwareBehind = 0
         stats = StreamStats()
+        clockStuckSince = 0L; clockLogged = false; audioDecoder = ""
         log.add(PlaybackLog.START, name, if (live) "live channel" else "movie or episode")
     }
 
@@ -127,6 +134,19 @@ class PlaybackMonitor(
                 if (!picLogged && now - picStuckSince >= 3_000) picLogged = true
             } else endPicture()
         } else if (!player.isPlaying) endPicture()
+        // Dec 17, 2026 (owner, some channels of one playlist on a Fire TV): ready and "playing", but the position doesn't
+        // move: the picture sits on its first frame and there's no sound. The clock follows the sound, and the TV's
+        // sound output takes none. Nothing else was logged, the player believing it was playing.
+        if (player.isPlaying && player.playbackState == Player.STATE_READY && stallAt == 0L && kotlin.math.abs(pos - lastPosition) < 100) {
+            if (clockStuckSince == 0L) clockStuckSince = now
+            if (!clockLogged && now - clockStuckSince >= 4_000) {
+                clockLogged = true
+                val a = player.audioFormat
+                put(PlaybackLog.PICTURE, "Playing, but the stream hasn't moved for 4 s (no sound, picture still): the TV's sound output isn't taking " +
+                    "this stream's sound (${a?.let { audioText(it) } ?: "no sound format"}${if (audioDecoder.isNotEmpty()) ", $audioDecoder" else ""}). Playing it without sound.")
+                onClockStuck?.invoke()
+            }
+        } else clockStuckSince = 0L
         lastRendered = rendered; lastPosition = pos
         // Dec 8, 2026: a freeze whose "ready again" never came was closed only when the channel was left (one log had
         // "Waited 3687 s for data" over an hour that played normally). Playing steadily for 2 s ends it, at the moment
@@ -370,6 +390,8 @@ class PlaybackMonitor(
         val cause = generateSequence(error.cause) { it.cause }.firstOrNull { it is IOException }?.let { describe(it as IOException) }
             // Dec 15, 2026: which step timed out ("Detaching surface timed out.", "Player release timed out.").
             ?: error.cause?.message?.takeIf { error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_TIMEOUT }?.trimEnd('.')?.take(80)
+            // Dec 17, 2026: what failed (ERROR_CODE_FAILED_RUNTIME_CHECK said nothing more).
+            ?: error.cause?.let { c -> c.javaClass.simpleName + (c.message?.let { ": " + it.take(100) } ?: "") }
         note(PlaybackLog.ERROR, "Player stopped: ${error.errorCodeName}" + (cause?.let { " ($it)" } ?: "") + ".", 0)
     }
 
@@ -391,6 +413,24 @@ class PlaybackMonitor(
 
     override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
         put(PlaybackLog.FORMAT, formatText(format))
+    }
+
+    // Dec 17, 2026: the sound's format and decoder too (only the video's were logged).
+    override fun onAudioInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
+        put(PlaybackLog.FORMAT, "Sound: " + audioText(format))
+    }
+
+    override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+        audioDecoder = decoderName
+        put(PlaybackLog.FORMAT, "Sound decoder: $decoderName")
+    }
+
+    override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: Exception) {
+        put(PlaybackLog.LOAD, "The TV's sound output failed: " + (audioSinkError.message ?: audioSinkError.javaClass.simpleName).take(120))
+    }
+
+    override fun onAudioCodecError(eventTime: AnalyticsListener.EventTime, audioCodecError: Exception) {
+        put(PlaybackLog.LOAD, "The sound decoder failed: " + (audioCodecError.message ?: audioCodecError.javaClass.simpleName).take(120))
     }
 
     override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
@@ -426,6 +466,18 @@ class PlaybackMonitor(
          * Why the stream should be reconnected now, or null (see checkReconnect): the picture still for 5 s, or no
          * data for 4 s with under 8 s buffered; never in the first 10 s of a channel or of a reconnect.
          */
+        /** "AC-3 · 6 channels · 48 kHz" (Dec 17, 2026). */
+        fun audioText(f: Format): String = listOfNotNull(
+            when (val m = f.sampleMimeType ?: f.containerMimeType) {
+                "audio/mp4a-latm" -> "AAC" + (f.codecs?.let { " ($it)" } ?: "")
+                "audio/ac3" -> "AC-3 (Dolby Digital)"; "audio/eac3" -> "E-AC-3 (Dolby Digital Plus)"; "audio/eac3-joc" -> "E-AC-3 JOC (Atmos)"
+                "audio/ac4" -> "AC-4"; "audio/mpeg" -> "MP3"; "audio/mpeg-L2" -> "MPEG audio layer 2"; "audio/opus" -> "Opus"
+                "audio/vnd.dts" -> "DTS"; "audio/raw" -> "PCM"; null -> "unknown sound"; else -> m
+            },
+            f.channelCount.takeIf { it > 0 }?.let { "$it channel" + if (it == 1) "" else "s" },
+            f.sampleRate.takeIf { it > 0 }?.let { "${it / 1000} kHz" },
+        ).joinToString(" · ")
+
         fun reconnectReason(now: Long, startedAt: Long, reconnectAt: Long, picStuckSince: Long, lastBytesAt: Long, bufferedMs: Long, everReady: Boolean,
                             stallingSince: Long = 0L, bufferGrewAt: Long = now, stopsIn30s: Int = 0, drainedMs: Long = Long.MAX_VALUE): String? {
             if (now - startedAt < 10_000 || (reconnectAt > 0 && now - reconnectAt < 10_000)) return null
