@@ -1206,6 +1206,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The stream ([playingKey]) and how many things were tried for it not starting (Dec 17, 2026). */
     private var neverStartedKey: String? = null
     private var neverStartedTries = 0
+    /** The app chose another sound track for the last stream (not the viewer). */
+    private var soundTrackTried = false
 
     /**
      * Dec 17, 2026 (owner, some Marcos channels on a Fire TV, fine on an iPad): a picture shows, then nothing plays.
@@ -1223,6 +1225,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             1 -> if (sound.size > 1) {
                 val next = sound[(playingAt + 1).mod(sound.size)]
                 playback.neverStartedTry("trying its other sound track (${playback.trackText(next)})")
+                soundTrackTried = true
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                     .setOverrideForType(androidx.media3.common.TrackSelectionOverride(next.mediaTrackGroup, 0)).build()
                 reconnectStream(live = vodPlaying == null, full = true)
@@ -1235,8 +1238,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A new stream: its sound is on again (it may be a format the TV plays). */
     private fun soundBackOn() {
         // A sound track chosen for the last stream (Dec 17, 2026) isn't this one's.
-        if (player.trackSelectionParameters.overrides.keys.any { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO } && neverStartedTries > 0)
+        if (soundTrackTried) {
+            soundTrackTried = false
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_AUDIO).build()
+        }
         if (!playingWithoutSound) return
         playingWithoutSound = false
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, false).build()
