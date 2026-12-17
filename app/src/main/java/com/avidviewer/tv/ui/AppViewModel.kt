@@ -801,15 +801,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // A decoder that can't start hands over to the next one on the list instead of failing.
                 .setEnableDecoderFallback(true)
         )
-        .setMediaSourceFactory(
-            DefaultMediaSourceFactory(app).setDataSourceFactory(
-                DefaultHttpDataSource.Factory().setUserAgent(USER_AGENT).setAllowCrossProtocolRedirects(true)
-                    .setConnectTimeoutMs(15000).setReadTimeoutMs(20000)
-                    // When data last arrived, for reconnecting a stream that stopped (PlaybackMonitor).
-                    .setTransferListener(PlaybackMonitor.transfer)
-            )
-        )
+        .setMediaSourceFactory(streamSources(app))
         .build() }
+
+    /**
+     * How streams are read. Dec 17, 2026 (owner: some Marcos channels showed their first picture and then waited for ever,
+     * on a Fire TV and a Google TV Streamer, with .ts and HLS alike, and played on an iPad): MPEG-TS streams are read
+     * accepting key frames that aren't marked the standard way (IDR) and finding frame boundaries in streams that don't
+     * mark them; without these the player can wait for a marker the stream never sends. The usual settings for IPTV.
+     */
+    private fun streamSources(app: android.app.Application): androidx.media3.exoplayer.source.MediaSource.Factory {
+        val http = DefaultHttpDataSource.Factory().setUserAgent(USER_AGENT).setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15000).setReadTimeoutMs(20000)
+            // When data last arrived, for reconnecting a stream that stopped (PlaybackMonitor).
+            .setTransferListener(PlaybackMonitor.transfer)
+        val tsFlags = androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+            androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+        val extractors = androidx.media3.extractor.DefaultExtractorsFactory().setTsExtractorFlags(tsFlags)
+        val plain = DefaultMediaSourceFactory(http, extractors)
+        val hls = androidx.media3.exoplayer.hls.HlsMediaSource.Factory(http)
+            .setExtractorFactory(androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory(tsFlags, true))
+        return object : androidx.media3.exoplayer.source.MediaSource.Factory by plain {
+            override fun createMediaSource(mediaItem: androidx.media3.common.MediaItem): androidx.media3.exoplayer.source.MediaSource {
+                val c = mediaItem.localConfiguration
+                val isHls = c?.mimeType == androidx.media3.common.MimeTypes.APPLICATION_M3U8 ||
+                    androidx.media3.common.util.Util.inferContentType(c?.uri ?: return plain.createMediaSource(mediaItem)) == androidx.media3.common.C.CONTENT_TYPE_HLS
+                return if (isHls) hls.createMediaSource(mediaItem) else plain.createMediaSource(mediaItem)
+            }
+        }
+    }
 
     // ---------------- playback log (1.5.0) ----------------
     val playbackLog = com.avidviewer.tv.data.PlaybackLog(java.io.File(app.filesDir, "playback-log.txt"))
@@ -1186,6 +1206,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The stream ([playingKey]) and how many things were tried for it not starting (Dec 17, 2026). */
     private var neverStartedKey: String? = null
     private var neverStartedTries = 0
+    /** The app chose another sound track for the last stream (not the viewer). */
+    private var soundTrackTried = false
 
     /**
      * Dec 17, 2026 (owner, some Marcos channels on a Fire TV, fine on an iPad): a picture shows, then nothing plays.
@@ -1194,15 +1216,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun neverStarted() {
         val key = playingKey() ?: return
         if (key != neverStartedKey) { neverStartedKey = key; neverStartedTries = 0 }
+        // Dec 17, 2026 (beta 10 on the Google TV Streamer): without its sound it played, so another sound track comes
+        // first, when the stream has one, before going without sound.
+        val sound = player.currentTracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO }
+        val playingAt = sound.indexOfFirst { it.isSelected }
         when (neverStartedTries++) {
             0 -> { playback.neverStartedTry("trying the other video decoder"); reconnectStream(live = vodPlaying == null, full = true, otherDecoder = true) }
-            1 -> { playback.neverStartedTry("trying without its sound"); soundStuck(); reconnectStream(live = vodPlaying == null, full = true) }
+            1 -> if (sound.size > 1) {
+                val next = sound[(playingAt + 1).mod(sound.size)]
+                playback.neverStartedTry("trying its other sound track (${playback.trackText(next)})")
+                soundTrackTried = true
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setOverrideForType(androidx.media3.common.TrackSelectionOverride(next.mediaTrackGroup, 0)).build()
+                reconnectStream(live = vodPlaying == null, full = true)
+            } else { neverStartedTries++; neverStarted() }
+            2 -> { playback.neverStartedTry("trying without its sound"); soundStuck(); reconnectStream(live = vodPlaying == null, full = true) }
             else -> playback.neverStartedTry("nothing more to try on this TV", again = false)
         }
     }
 
     /** A new stream: its sound is on again (it may be a format the TV plays). */
     private fun soundBackOn() {
+        // A sound track chosen for the last stream (Dec 17, 2026) isn't this one's.
+        if (soundTrackTried) {
+            soundTrackTried = false
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_AUDIO).build()
+        }
         if (!playingWithoutSound) return
         playingWithoutSound = false
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, false).build()
