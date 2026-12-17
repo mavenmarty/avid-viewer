@@ -51,6 +51,23 @@ class SoundAlignTest {
     }
 
     @Test
+    fun theFirstPictureIsLinedUpWithTheSoundThatCameWithItNotTheFirstSound() {
+        // Dec 17, 2026 (owner: still more than 2 s out): the first full picture comes 3 s into the stream; the sound
+        // sent with it is the newest, not the first.
+        val raw = Outs()
+        val out = SoundAlign.Out(raw)
+        val v = out.track(1, C.TRACK_TYPE_VIDEO)
+        val a = out.track(2, C.TRACK_TYPE_AUDIO)
+        out.endTracks()
+        var t = 254_000_000L
+        while (t <= 257_000_000L) { a.sample(t); t += 23_000 }
+        val last = t - 23_000
+        v.sample(3_000_000)
+        assertEquals(3_000_000L - last, out.gap)
+        assertEquals(3_000_000L, raw.tracks[2]!!.samples.last().first)
+    }
+
+    @Test
     fun soundThatLinesUpIsLeftAlone() {
         val raw = Outs()
         val out = SoundAlign.Out(raw)

@@ -29,8 +29,11 @@ import androidx.media3.extractor.ts.TsExtractor
 object SoundAlign {
     /** A gap between the first sound and the first picture beyond this is a mistake in the stream, not a delay. */
     const val GAP_US = 3_000_000L
-    /** How many sound samples wait for the first picture before going on unmoved (about 2 s of AAC). */
-    const val HOLD_MAX = 100
+    /**
+     * How many sound samples wait for the first picture before going on unmoved: about 14 s of AAC (Dec 17, 2026:
+     * these channels send a full picture only every few seconds, and the wait was 2 s).
+     */
+    const val HOLD_MAX = 600
 
     /** The last gap applied to a stream's sound (µs) and how many times, for the playback log. */
     @Volatile var lastGapUs = 0L; private set
@@ -97,13 +100,17 @@ object SoundAlign {
             sounds.forEach { it.release(gapUs) }
         }
 
-        internal fun firstSound(): Long? = sounds.firstNotNullOfOrNull { it.firstUs }
+        /** The newest sound sample's time so far (the one sent with the picture that comes now). */
+        internal fun latestSound(): Long? = sounds.firstNotNullOfOrNull { it.lastUs }
 
         private inner class Video(private val t: TrackOutput) : TrackOutput by t {
             override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
                 if (firstVideoUs == null) {
                     firstVideoUs = timeUs
-                    val a = firstSound()
+                    // Dec 17, 2026 (owner: still more than 2 s out after lining up the first sound with the first
+                    // picture): the first picture can only be a full one, seconds into the stream, while the sound
+                    // starts at once. What belongs with this picture is the sound that came with it, the newest so far.
+                    val a = latestSound()
                     if (a != null) decide(if (kotlin.math.abs(timeUs - a) > GAP_US) timeUs - a else 0L)
                 }
                 t.sampleMetadata(timeUs, flags, size, offset, cryptoData)
@@ -116,10 +123,11 @@ object SoundAlign {
          */
         inner class Sound(private val t: TrackOutput) : TrackOutput {
             var firstUs: Long? = null; private set
+            var lastUs: Long? = null; private set
             private var written = 0L
             private val held = ArrayList<Held>()
 
-            fun reset() { firstUs = null; held.clear() }
+            fun reset() { firstUs = null; lastUs = null; held.clear() }
 
             override fun format(format: Format) = t.format(format)
 
@@ -135,6 +143,7 @@ object SoundAlign {
             }
 
             override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
+                lastUs = timeUs
                 if (firstUs == null) {
                     firstUs = timeUs
                     // The picture came first: decided now.
