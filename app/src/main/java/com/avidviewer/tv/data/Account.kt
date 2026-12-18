@@ -48,6 +48,9 @@ object AccountApi {
         val maps: List<MapRef> = emptyList(),
         /** Dec 5, 2026: the provider address in use and the other addresses moved to it (null: nothing to move). */
         val serverMove: Pair<String, List<String>>? = null,
+        /** Dec 18, 2026: "Suggest local channels" as chosen on one of the account's TVs, and when (null: never chosen). */
+        val suggest: Boolean? = null,
+        val suggestAt: Long = 0L,
     )
     /**
      * A shared channel map ([id], built [rev]) for account playlist [pl]; [build]: this TV (an admin's) is asked to
@@ -120,11 +123,12 @@ object AccountApi {
                 val postal = o.optJSONObject("postal")
                 Me(o.optString("email"), o.optString("name"), b?.optBoolean("in") == true, b?.optString("tag")?.takeIf { it.isNotBlank() && it != "null" }, o.optBoolean("sendLog"),
                     hosts, renew, o.optBoolean("reloadChannels"), o.optBoolean("checkSubscription"),
-                    postal?.optString("code")?.trim(), postal?.optLong("at") ?: 0L, fixChecksOf(o.optJSONArray("verify")),
+                    postal?.takeIf { it.has("code") }?.optString("code")?.trim(), postal?.optLong("at") ?: 0L, fixChecksOf(o.optJSONArray("verify")),
                     o.optJSONArray("liveOrder")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } },
                     mapRefsOf(o.optJSONArray("maps")),
                     o.optJSONObject("serverAddresses")?.let { sa -> sa.optString("to").takeIf { it.isNotBlank() }?.let { to ->
                         to to (sa.optJSONArray("from")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()) } })
+                    .copy(suggest = postal?.takeIf { it.has("suggest") }?.optBoolean("suggest"), suggestAt = postal?.optLong("suggestAt") ?: 0L)
             }
             401 -> null
             else -> throw Problem("avidviewer.app answered $code.")
@@ -308,6 +312,13 @@ object AccountApi {
      * "in use on another device" (HTTP 458); with [stop], they're asked to stop (within about 15 s).
      */
     /** Dec 17, 2026 (#67): a postal code chosen on this TV becomes the account's, for TVs added later. Returns its time there. */
+    /** Dec 18, 2026: "Suggest local channels" chosen on this TV becomes the account's. Returns its time there. */
+    fun suggestLocal(token: String, on: Boolean, base: String = BASE): Long {
+        val (c, o) = call(base, "/api/tv/postal", JSONObject().put("suggest", on), token)
+        if (c != 200) failed(c, o)
+        return o.optJSONObject("postal")?.optLong("suggestAt") ?: 0L
+    }
+
     fun postal(token: String, code: String, base: String = BASE): Long {
         val (c, o) = call(base, "/api/tv/postal", JSONObject().put("code", code), token)
         if (c != 200) failed(c, o)
