@@ -91,6 +91,9 @@ class PlaybackRecoveryTest {
         assertTrue("the in-use message", u != null)
         assertEquals("not linked: no devices to name", emptyList<String>(), u!!.others)
         assertFalse(vm.failedRecently(key))
+        // Dec 17, 2026: while it tries again by itself, another 458 keeps the same message (and its 2-minute count).
+        vm.playerFailedForTests(e458)
+        assertEquals(u, vm.inUse)
         vm.dismissInUse()
         assertNull(vm.inUse)
     }

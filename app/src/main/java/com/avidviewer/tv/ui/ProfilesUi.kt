@@ -380,11 +380,12 @@ fun InUseDialog(vm: AppViewModel) {
     val u = vm.inUse ?: return
     val first = remember { FocusRequester() }
     val where = u.others
+    // Dec 17, 2026 (owner: no Stop button when no other TV was found): says what was checked and what happens now.
     val body = when {
-        u.gaveUp -> "It's still in use. The other device may be offline, or not on your Avid Viewer account: stop it there, then try again."
+        u.gaveUp -> "${u.playlist} is still in use somewhere else. If it isn't one of your TVs, it may be another app, a phone or tablet, or someone else using the same subscription: stop it there, then try again."
         u.stopping -> if (where.isNullOrEmpty()) "Trying again…" else "Stopping it on ${where.joinToString()}… This takes up to about 20 seconds."
-        where == null -> "${u.playlist} allows one stream at a time, and it's playing on another device. Looking for it on your account…"
-        where.isEmpty() -> "${u.playlist} allows one stream at a time, and it's playing on another device. Stop it there, then try again."
+        where == null -> "${u.playlist} allows one stream at a time, and it's playing on another device. Looking for it on your TVs…"
+        where.isEmpty() -> "${u.playlist} allows one stream at a time, and it's playing somewhere else, not on one of your Avid Viewer TVs: maybe another app, a phone or tablet, or a stream that just stopped (the provider can take a minute to free it).\n\nTrying again by itself every 10 seconds for 2 minutes."
         else -> "${u.playlist} allows one stream at a time, and it's playing on ${where.joinToString()}."
     }
     AlertDialog(
