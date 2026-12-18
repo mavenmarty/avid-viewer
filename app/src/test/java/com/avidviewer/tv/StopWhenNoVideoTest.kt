@@ -43,6 +43,22 @@ class StopWhenNoVideoTest {
         }
     }
 
+    /** Dec 17, 2026 (owner): Sound timing is kept per channel; yesterday's playlist value is where a channel starts. */
+    @Test
+    fun soundTimingIsKeptPerChannel() {
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("channels") { vm.channels.isNotEmpty() }
+        val keys = vm.channels.take(2).map { it.key }
+        val pid = keys[0].substringBefore(':')
+        app.getSharedPreferences("sound-timing", 0).edit().putLong(pid, 22_000L).apply()
+        vm.selectChannel(keys[0], com.avidviewer.tv.ui.PlayContext.GROUP); idle(200)
+        assertEquals(22_000L, vm.soundDelayNow)
+        vm.setSoundDelay(18_000L); idle(2_000)
+        assertEquals(18_000L, vm.soundDelayMs(keys[0], pid))
+        assertEquals("another channel keeps the playlist's starting value", 22_000L, vm.soundDelayMs(keys[1], pid))
+    }
+
     /** Dec 17, 2026 (#62, #63): short of memory away from Search, the search results are let go (searched again later). */
     @Test
     fun shortOfMemoryAwayFromSearchLetsGoOfItsResults() {
