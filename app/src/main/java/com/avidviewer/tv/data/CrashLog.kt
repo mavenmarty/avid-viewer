@@ -182,7 +182,9 @@ object CrashLog {
         // Nov 17 (AVR-9276c15f, 1.17.0 → 1.17.1): this runs from the Application, before MainActivity sets [version],
         // so the version is read here; and an install after the marker's last tick is an update too.
         val now = version.ifEmpty { installedVersion(context) }
-        val was = Regex("^Avid Viewer (\\S+) ·").find(marker.lineSequence().firstOrNull().orEmpty())?.groupValues?.get(1)
+        // Dec 18, 2026 (two reports from the Google TV after installing betas, 1.33.0 beta 3 → 10 and beta 9 → 10): the
+        // whole version, "1.33.0 beta 3", not just "1.33.0", so an update from one beta to the next counts too.
+        val was = Regex("^Avid Viewer (.+?) ·").find(marker.lineSequence().firstOrNull().orEmpty())?.groupValues?.get(1)?.trim()
         if (was != null && now.isNotEmpty() && was != now) return false
         if (updatedAfter(context, markerAt)) return false
         val reason = exitReason(context, markerAt)

@@ -370,7 +370,8 @@ class PlaybackRecoveryTest {
         fun why(buf: Long, drained: Long) = PlaybackMonitor.reconnectReason(60_000, 0, 0, 0, 40_000, buf, true, drainedMs = drained)
         assertEquals("a buffer steady at 7 s for 20 s isn't being played: not the data", null, why(7_000, 0))
         assertEquals(null, why(7_000, 1_500))
-        assertTrue("a buffer running down with no data: reconnect", why(3_000, 5_000)!!.startsWith("no data for 20 s"))
+        assertTrue("a buffer running out with no data: reconnect", why(2_000, 5_000)!!.startsWith("no data for 20 s"))
+        assertEquals("#48: 7 s still left covers the pause; no reconnect yet", null, why(7_000, 5_000))
     }
 
     @Test

@@ -506,6 +506,8 @@ class PlaybackMonitor(
 
     companion object {
         const val DEVICE_EVERY_MS = 120_000L
+        /** #48: "no data" reconnects only once less than this is left in the buffer. */
+        const val NO_DATA_LEFT_MS = 3_000L
         /** After 3 reconnects in 3 minutes, the shortest gap between reconnects (BUG-058). */
         const val SLOW_RECONNECT_MS = 30_000L
         /** A wait that starts this soon after a reconnect is the stream starting again, not a freeze of its own. */
@@ -543,7 +545,10 @@ class PlaybackMonitor(
             // Nov 22, 2026: only when the buffer is running down. One that holds steady while no data comes isn't being
             // played (the decoder is behind, or playback is waiting): reconnecting threw it away and froze the picture
             // for 2–3 s, about 90 times a day on two TVs ("no data for 22 s with 7 s left").
-            if (everReady && quiet >= 4_000 && bufferedMs < 8_000 && drainedMs >= 2_000) return "no data for ${quiet / 1000} s with ${bufferedMs / 1000} s left in the buffer"
+            // #48, Dec 18, 2026: not while 3 s or more is left. Almost every one was "with 7 s left", and reconnecting threw
+            // those 7 s away (a 1-2 s freeze) when the provider often came back before they ran out. Now it waits until
+            // the buffer is nearly gone, so a pause the buffer covers costs nothing.
+            if (everReady && quiet >= 4_000 && bufferedMs < NO_DATA_LEFT_MS && drainedMs >= 2_000) return "no data for ${quiet / 1000} s with ${bufferedMs / 1000} s left in the buffer"
             // #23: waiting 6 s with the buffer not growing, though a few bytes keep arriving (the provider trickling).
             // (#31: not with 8 s or more buffered: a full buffer doesn't grow because it's full.)
             if (everReady && stallingSince > 0 && now - stallingSince >= 6_000 && now - bufferGrewAt >= 6_000 && bufferedMs < 8_000) return "waiting ${(now - stallingSince) / 1000} s with the buffer not growing"

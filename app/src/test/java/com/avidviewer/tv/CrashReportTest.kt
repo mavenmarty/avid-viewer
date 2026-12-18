@@ -78,6 +78,13 @@ class CrashReportTest {
         log.runningVersion = "1.16.0" // the new version starts
         assertFalse(log.adoptUncleanExit(app))
         assertEquals(null, log.read(app))
+        // Dec 18, 2026: from one beta to the next of the same version is an update too.
+        log.runningVersion = "1.33.0 beta 3"
+        log.inUse(app); log.note(app, "Screen: guide")
+        Thread.sleep(300)
+        log.runningVersion = "1.33.0 beta 10"
+        assertFalse(log.adoptUncleanExit(app))
+        assertEquals(null, log.read(app))
         // The same version closed while on screen is still reported.
         log.inUse(app); log.note(app, "Screen: guide")
         Thread.sleep(300)
