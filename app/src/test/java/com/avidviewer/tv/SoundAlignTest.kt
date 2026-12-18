@@ -13,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Dec 17, 2026: sound stamped minutes away from the picture is lined up with it; normal streams are untouched. */
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 class SoundAlignTest {
     private class Rec : TrackOutput {
         val samples = ArrayList<Pair<Long, Int>>() // time, offset
@@ -28,6 +29,63 @@ class SoundAlignTest {
         override fun track(id: Int, type: Int): TrackOutput = tracks.getOrPut(id) { Rec() }
         override fun endTracks() {}
         override fun seekMap(seekMap: SeekMap) {}
+    }
+
+    /**
+     * Dec 18, 2026 (beta 9: every channel stopped with ERROR_CODE_IO_UNSPECIFIED on the Google TV): real MPEG-TS
+     * files go through the TS reader and SoundAlign, both ways of reading; each sample's bytes must have been written,
+     * in order, as the player's sample queue requires.
+     */
+    private class Strict : TrackOutput {
+        var written = 0L; var lastEnd = 0L; var count = 0
+        override fun format(format: Format) {}
+        override fun sampleData(input: DataReader, length: Int, allowEndOfInput: Boolean, sampleDataPart: Int): Int {
+            val b = ByteArray(length); val n = input.read(b, 0, length); if (n > 0) written += n; return n
+        }
+        override fun sampleData(data: ParsableByteArray, length: Int, sampleDataPart: Int) { data.skipBytes(length); written += length }
+        override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
+            val start = written - offset - size
+            assertTrue("sample $count starts at $start, before the last one ended ($lastEnd) or before 0", start >= lastEnd && start >= 0)
+            lastEnd = start + size; count++
+        }
+    }
+
+    private fun readAll(name: String, flags: Int, extraUs: Long = 0): Map<Int, Strict> {
+        SoundAlign.extraUs = extraUs
+        try {
+            val bytes = javaClass.getResourceAsStream("/ts/$name")!!.readBytes()
+            val tracks = HashMap<Int, Strict>()
+            val raw = object : ExtractorOutput {
+                override fun track(id: Int, type: Int): TrackOutput = tracks.getOrPut(id) { Strict() }
+                override fun endTracks() {}
+                override fun seekMap(seekMap: SeekMap) {}
+            }
+            val ts = androidx.media3.extractor.ts.TsExtractor(androidx.media3.extractor.ts.TsExtractor.MODE_SINGLE_PMT,
+                androidx.media3.common.util.TimestampAdjuster(0), androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory(flags))
+            val ex = SoundAlign.Ex(ts)
+            ex.init(raw)
+            val src = androidx.media3.datasource.ByteArrayDataSource(bytes)
+            src.open(androidx.media3.datasource.DataSpec(android.net.Uri.parse("test://ts")))
+            val input = androidx.media3.extractor.DefaultExtractorInput(src, 0, C.LENGTH_UNSET.toLong())
+            val pos = androidx.media3.extractor.PositionHolder()
+            var r = 0
+            while (r != androidx.media3.extractor.Extractor.RESULT_END_OF_INPUT) {
+                r = ex.read(input, pos)
+                assertTrue("no seeking in a live stream", r != androidx.media3.extractor.Extractor.RESULT_SEEK)
+            }
+            return tracks
+        } finally { SoundAlign.extraUs = 0 }
+    }
+
+    @Test
+    fun realStreamsGoThroughBothWaysOfReading() {
+        val iptv = androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+            androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
+        for (f in listOf("sample_h264.ts", "sample_h264_no_access_unit_delimiters.ts", "sample_h264_mpeg_audio.ts", "bbb_2500ms.ts"))
+            for (flags in listOf(0, iptv)) for (extra in listOf(0L, 1_000_000L)) {
+                val t = readAll(f, flags, extra)
+                assertTrue("$f flags=$flags: samples came out", t.values.sumOf { it.count } > 0)
+            }
     }
 
     private fun TrackOutput.sample(timeUs: Long, size: Int = 10) { sampleData(ParsableByteArray(size), size); sampleMetadata(timeUs, C.BUFFER_FLAG_KEY_FRAME, size, 0, null) }
