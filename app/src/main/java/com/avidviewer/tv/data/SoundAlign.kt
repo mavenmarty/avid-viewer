@@ -54,11 +54,21 @@ object SoundAlign {
     @Volatile var lastWaitUs = 0L; private set
 
     /** Extractors as [inner] makes them, with each MPEG-TS one wrapped. */
-    fun factory(inner: ExtractorsFactory): ExtractorsFactory = object : ExtractorsFactory {
-        override fun createExtractors(): Array<Extractor> = inner.createExtractors().map(::wrap).toTypedArray()
+    /** Pictures the stream has sent (for the playback log: more than its frame rate means it's split oddly). */
+    val picturesIn = java.util.concurrent.atomic.AtomicLong()
+
+    /**
+     * Dec 18, 2026 (owner's Google TV Streamer: choppy on every channel since the TS reading settings, 1,000-1,700
+     * frames dropped every 10 s, more than the channels have; his Fire TVs were fine): the stream-reading settings
+     * ([alt]) are used only for a stream that shows a picture but doesn't play ([useAlt]); others are read as before.
+     */
+    @Volatile var useAlt = false
+    fun factory(plain: ExtractorsFactory, alt: ExtractorsFactory): ExtractorsFactory = object : ExtractorsFactory {
+        override fun createExtractors(): Array<Extractor> = (if (useAlt) alt else plain).createExtractors().map(::wrap).toTypedArray()
         override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> =
-            inner.createExtractors(uri, responseHeaders).map(::wrap).toTypedArray()
+            (if (useAlt) alt else plain).createExtractors(uri, responseHeaders).map(::wrap).toTypedArray()
     }
+    fun factory(inner: ExtractorsFactory): ExtractorsFactory = factory(inner, inner)
 
     private fun wrap(e: Extractor): Extractor = if (e is TsExtractor) Ex(e) else e
 
@@ -162,6 +172,7 @@ object SoundAlign {
             }
 
             override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
+                picturesIn.incrementAndGet()
                 if (firstVideoUs == null) {
                     firstVideoUs = timeUs
                     // The first sound with the first picture. Dec 17, 2026: the stamps tell nothing (402 s, 254 s); what's

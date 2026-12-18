@@ -818,7 +818,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val tsFlags = androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
             androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
         // Dec 17, 2026: sound stamped minutes away from the picture is lined up with it (SoundAlign).
-        val extractors = com.avidviewer.tv.data.SoundAlign.factory(androidx.media3.extractor.DefaultExtractorsFactory().setTsExtractorFlags(tsFlags))
+        val extractors = com.avidviewer.tv.data.SoundAlign.factory(androidx.media3.extractor.DefaultExtractorsFactory(),
+            androidx.media3.extractor.DefaultExtractorsFactory().setTsExtractorFlags(tsFlags))
         val plain = DefaultMediaSourceFactory(http, extractors)
         val hls = androidx.media3.exoplayer.hls.HlsMediaSource.Factory(http)
             .setExtractorFactory(androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory(tsFlags, true))
@@ -1229,7 +1230,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val playingAt = sound.indexOfFirst { it.isSelected }
         when (neverStartedTries++) {
             0 -> { playback.neverStartedTry("trying the other video decoder"); reconnectStream(live = vodPlaying == null, full = true, otherDecoder = true) }
-            1 -> if (sound.size > 1) {
+            // Dec 18, 2026: the stream-reading settings (key frames not marked the standard way, frame edges found by
+            // reading) only for a stream that needs them; read that way, one TV dropped most frames on every channel.
+            1 -> { playback.neverStartedTry("reading the stream another way"); com.avidviewer.tv.data.SoundAlign.useAlt = true; reconnectStream(live = vodPlaying == null, full = true) }
+            2 -> if (sound.size > 1) {
                 val next = sound[(playingAt + 1).mod(sound.size)]
                 playback.neverStartedTry("trying its other sound track (${playback.trackText(next)})")
                 soundTrackTried = true
@@ -1237,7 +1241,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     .setOverrideForType(androidx.media3.common.TrackSelectionOverride(next.mediaTrackGroup, 0)).build()
                 reconnectStream(live = vodPlaying == null, full = true)
             } else { neverStartedTries++; neverStarted() }
-            2 -> { playback.neverStartedTry("trying without its sound"); soundStuck(); reconnectStream(live = vodPlaying == null, full = true) }
+            3 -> { playback.neverStartedTry("trying without its sound"); soundStuck(); reconnectStream(live = vodPlaying == null, full = true) }
             else -> playback.neverStartedTry("nothing more to try on this TV", again = false)
         }
     }
@@ -1273,6 +1277,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (key != null && shownKey != null && shownKey != key && !soundPrefs.contains("c:$key") && soundPrefs.contains("c:$shownKey"))
             soundPrefs.edit().putLong("c:$key", soundPrefs.getLong("c:$shownKey", 0L)).apply()
         soundTimingFor = key; soundTimingPid = pid
+        com.avidviewer.tv.data.SoundAlign.useAlt = false // a new stream is read the usual way first
         soundRetimed = false
         soundDelayJob?.cancel(); soundDelayChoosing = null
         com.avidviewer.tv.data.SoundAlign.extraUs = soundDelayMs(key, pid) * 1000
