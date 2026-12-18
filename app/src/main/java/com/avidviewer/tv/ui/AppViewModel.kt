@@ -1950,12 +1950,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         else allSuggestions.filter { !inAnyList(it.key) && it.key !in prefs.dismissedSuggestions && channel(it.key) != null }.take(12)
 
     /** For tests: suggestions without a postal code lookup. */
-    internal fun setSuggestionsForTests(l: List<com.avidviewer.tv.data.Suggestion>) { allSuggestions = l }
+    // Tests: kept even when the guide reloads and looks again (it cleared them, which made a test flaky).
+    private var suggestionsFixedForTests = false
+    internal fun setSuggestionsForTests(l: List<com.avidviewer.tv.data.Suggestion>) { allSuggestions = l; suggestionsFixedForTests = true }
 
     fun suggestionPlace(): String = LocalSuggest.parsePlace(prefs.placeName).let { (city, _, abbr) -> if (abbr != null) "$city, $abbr" else city }
 
     fun refreshSuggestions() {
         val place = prefs.placeName
+        if (suggestionsFixedForTests) return
         if (place.isBlank()) { allSuggestions = emptyList(); return }
         viewModelScope.launch {
             // One playlist at a time, so only one channel list is in memory.
@@ -1964,7 +1967,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val chs = liveFor(p).first
                 found.addAll(withContext(Dispatchers.Default) { LocalSuggest.find(listOf(p to chs), place, { raw -> groupName(raw) }) })
             }
-            allSuggestions = found.take(40)
+            if (!suggestionsFixedForTests) allSuggestions = found.take(40)
             favDataTick++
         }
     }
