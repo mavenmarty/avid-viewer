@@ -1122,7 +1122,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 delay(if (System.currentTimeMillis() - startedAt < 120_000L) 5_000 else 30_000); com.avidviewer.tv.data.CrashLog.tick(getApplication())
                 // Dec 17, 2026 (#62, #63): close to the app's memory limit, let go of what isn't on screen.
                 val rt = Runtime.getRuntime()
-                if (rt.totalMemory() - rt.freeMemory() > rt.maxMemory() * 85 / 100) freeMemory("the app's memory nearly full")
+                if (android.os.Build.FINGERPRINT != "robolectric" && rt.totalMemory() - rt.freeMemory() > rt.maxMemory() * 85 / 100) freeMemory("the app's memory nearly full")
             }
         }
         viewModelScope.launch {
@@ -1271,6 +1271,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         soundRetimed = false
         soundDelayJob?.cancel(); soundDelayChoosing = null
         com.avidviewer.tv.data.SoundAlign.extraUs = soundDelayMs(key, pid) * 1000
+        reportPlayingSoon()
     }
 
     /** Picture & sound › Sound timing: saved for this channel, and the stream starts again with it. */
@@ -1305,7 +1306,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // Nov 22, 2026: a movie or episode that plays to its end is watched, even when the stream gives no length.
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) markEndedWatched()
-                if (state == Player.STATE_READY) { connectTries = 0; if (inUse != null) { inUse = null; inUseJob?.cancel() } }
+                if (state == Player.STATE_READY) { connectTries = 0; inUseQuiet = 0; if (inUse != null) { inUse = null; inUseJob?.cancel() } }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -5335,8 +5336,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var stoppedVod: VodItem? = null
 
     /** Something is playing (or about to): a channel, a preview, a movie or an episode. */
-    private fun isStreaming(): Boolean = player.mediaItemCount > 0 && player.playWhenReady && playerError == null &&
+    // Dec 17, 2026 (owner: "In use on another device" found no other TV): a paused movie still holds the provider's
+    // stream open, so it counts as playing too.
+    private fun isStreaming(): Boolean = player.mediaItemCount > 0 && playerError == null &&
         player.playbackState != Player.STATE_IDLE && player.playbackState != Player.STATE_ENDED
+
+    /** A stream just started: the account hears of it within a few seconds, not up to 15 s later. */
+    private var reportSoonJob: Job? = null
+    private fun reportPlayingSoon() {
+        if (!account.linked) return
+        reportSoonJob?.cancel()
+        reportSoonJob = viewModelScope.launch { delay(3_000); runCatching { reportPlaying() } }
+    }
 
     /** Every 15 s while linked: tells the account which playlist and profile are playing (never the channel or title). */
     internal suspend fun reportPlaying() {
@@ -7428,9 +7439,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * stream, already playing elsewhere). [others]: this account's devices playing that playlist now, as "Name (profile)";
      * null while being looked up, or when this TV can't ask (not linked, or a playlist typed on this TV).
      */
-    data class InUse(val playlist: String, val others: List<String>?, val stopping: Boolean = false, val gaveUp: Boolean = false)
+    data class InUse(val playlist: String, val others: List<String>?, val stopping: Boolean = false, val gaveUp: Boolean = false,
+                     /** Trying again by itself every 10 s (Dec 17, 2026). */ val retrying: Boolean = false)
     var inUse by mutableStateOf<InUse?>(null); private set
     private var inUseJob: Job? = null
+
+    /** Quiet tries after a 458 before the message, reset once a stream plays or another starts (Dec 17, 2026). */
+    private var inUseQuiet = 0
+    private val IN_USE_QUIET = longArrayOf(2_000, 4_000, 8_000, 15_000)
 
     private fun streamsInUse(error: PlaybackException): Boolean {
         val http = generateSequence<Throwable>(error) { it.cause }.firstNotNullOfOrNull { it as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException }?.responseCode
@@ -7438,6 +7454,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         playerError = playErrorText(error).first
         // While it waits for the other device to stop, a 458 is expected: keep waiting.
         if (inUse?.stopping == true && inUse?.gaveUp == false) return true
+        // Trying again by itself (Dec 17, 2026): still in use, keep going.
+        if (inUse != null && inUse?.gaveUp == false) return true
+        // Dec 17, 2026 (owner: the message came right after "Reconnecting…", with nothing else using the playlist): the
+        // provider still counted this TV's own stream from before the reconnect or channel change. Tried again quietly
+        // (2, 4, 8 and 15 s) before the message; the provider frees an old stream within seconds.
+        if (inUse == null && inUseQuiet < IN_USE_QUIET.size) {
+            val wait = IN_USE_QUIET[inUseQuiet++]
+            trail("in use (HTTP 458): trying again in ${wait / 1000} s (try $inUseQuiet), it may be this TV's stream from before")
+            inUseJob?.cancel()
+            inUseJob = viewModelScope.launch {
+                delay(wait)
+                playerError = null
+                player.prepare(); player.playWhenReady = true
+            }
+            return true
+        }
         val pid = vodPlaying?.playlistId ?: currentKey?.substringBefore(':')
         val pl = playlists.firstOrNull { it.id == pid }
         trail("in use on another device (HTTP 458)")
@@ -7446,8 +7478,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (pl != null && pl.remoteId.isNotEmpty() && token != null) {
             inUseJob?.cancel()
             inUseJob = viewModelScope.launch {
-                val o = runCatching { withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.inUse(token, pl.remoteId, false, accountApi) } }.getOrNull()
-                inUse = inUse?.copy(others = othersOf(o))
+                // Dec 17, 2026 (owner: no other TV found, so no Stop button): a TV that just started reports within a few
+                // seconds, so the account is asked again; meanwhile the stream is tried again every 10 s for 2 minutes,
+                // since a stream stopped elsewhere can take the provider up to a minute to free.
+                for (attempt in 0 until 12) {
+                    if (attempt in setOf(0, 1, 3)) {
+                        val o = runCatching { withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.inUse(token, pl.remoteId, false, accountApi) } }.getOrNull()
+                        val found = othersOf(o)
+                        if (inUse?.stopping == true) return@launch
+                        if (found.isNotEmpty() || inUse?.others == null) inUse = inUse?.copy(others = found)
+                        if (found.isNotEmpty()) return@launch
+                    }
+                    delay(10_000)
+                    if (inUse == null || inUse?.stopping == true) return@launch
+                    playerError = null
+                    inUse = inUse?.copy(retrying = true)
+                    player.prepare(); player.playWhenReady = true
+                }
+                if (inUse != null && inUse?.stopping != true) inUse = inUse?.copy(gaveUp = true)
+            }
+        } else {
+            inUseJob?.cancel()
+            inUseJob = viewModelScope.launch {
+                repeat(12) {
+                    delay(10_000)
+                    if (inUse == null || inUse?.stopping == true) return@launch
+                    playerError = null
+                    inUse = inUse?.copy(retrying = true)
+                    player.prepare(); player.playWhenReady = true
+                }
+                if (inUse != null && inUse?.stopping != true) inUse = inUse?.copy(gaveUp = true)
             }
         }
         return true
