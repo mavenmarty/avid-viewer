@@ -1355,7 +1355,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // Nov 22, 2026: a movie or episode that plays to its end is watched, even when the stream gives no length.
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) markEndedWatched()
-                if (state == Player.STATE_READY) { connectTries = 0; inUseQuiet = 0; if (inUse != null) { inUse = null; inUseJob?.cancel() } }
+                if (state == Player.STATE_READY) { connectTries = 0; inUseQuiet = 0; inUseLookupJob?.cancel(); if (inUse != null) { inUse = null; inUseJob?.cancel() } }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -7527,6 +7527,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Quiet tries after a 458 before the message, reset once a stream plays or another starts (Dec 17, 2026). */
     private var inUseQuiet = 0
+    private var inUseLookupJob: Job? = null
     private val IN_USE_QUIET = longArrayOf(2_000, 4_000, 8_000, 15_000)
 
     private fun streamsInUse(error: PlaybackException): Boolean {
@@ -7541,6 +7542,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // provider still counted this TV's own stream from before the reconnect or channel change. Tried again quietly
         // (2, 4, 8 and 15 s) before the message; the provider frees an old stream within seconds.
         if (inUse == null && inUseQuiet < IN_USE_QUIET.size) {
+            // Dec 18, 2026 (owner: the message took about a minute): at the first one the account is asked at once; if
+            // another of the account's TVs is playing this playlist, the message (with its Stop button) shows right away.
+            if (inUseQuiet == 0) {
+                val qpid = vodPlaying?.playlistId ?: currentKey?.substringBefore(':')
+                val qpl = playlists.firstOrNull { it.id == qpid }
+                val qtoken = account.token
+                if (qpl != null && qpl.remoteId.isNotEmpty() && qtoken != null) {
+                    inUseLookupJob?.cancel()
+                    inUseLookupJob = viewModelScope.launch {
+                        val o = runCatching { withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.inUse(qtoken, qpl.remoteId, false, accountApi) } }.getOrNull()
+                        val found = othersOf(o)
+                        if (found.isNotEmpty() && inUse == null && player.playbackState != Player.STATE_READY) {
+                            inUseJob?.cancel()
+                            inUseQuiet = IN_USE_QUIET.size
+                            trail("in use on another of the account's TVs (HTTP 458)")
+                            inUse = InUse(qpl.name, found)
+                        }
+                    }
+                }
+            }
             val wait = IN_USE_QUIET[inUseQuiet++]
             trail("in use (HTTP 458): trying again in ${wait / 1000} s (try $inUseQuiet), it may be this TV's stream from before")
             inUseJob?.cancel()
