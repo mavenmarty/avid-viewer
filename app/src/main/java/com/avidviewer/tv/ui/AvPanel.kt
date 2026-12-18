@@ -76,7 +76,7 @@ fun BoxScope.AvPanel(vm: AppViewModel) {
                 ChoiceRow(
                     "sound-timing", "Sound timing", steps, steps.minBy { kotlin.math.abs(it - vm.soundDelayNow) },
                     { ms -> when { ms == 0L -> "As lined up"; ms > 0 -> "Sound %.1f s later".format(ms / 1000.0); else -> "Sound %.1f s earlier".format(-ms / 1000.0) } },
-                    hint = "This channel's sound came stamped far from its picture. If they don't match, move the sound; it's kept for this playlist's channels like it.",
+                    hint = "This channel's sound came stamped far from its picture. If they don't match, move the sound; it's kept for this channel.",
                 ) { vm.setSoundDelay(it) }
             }
 

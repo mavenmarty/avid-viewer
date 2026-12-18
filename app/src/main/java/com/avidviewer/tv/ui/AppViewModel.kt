@@ -1247,31 +1247,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val soundPrefs by lazy { getApplication<android.app.Application>().getSharedPreferences("sound-timing", 0) }
     /** The current stream's sound was lined up with its picture (SoundAlign): Picture & sound shows Sound timing. */
     var soundRetimed by mutableStateOf(false); private set
-    /** The playlist the sound timing is for (the playing stream's). */
+    /** The channel (or movie/episode) the sound timing is for, and its playlist. Dec 17, 2026 (owner): per channel. */
     private var soundTimingFor: String? = null
+    private var soundTimingPid: String? = null
 
-    /** How much later (ms) the sound of lined-up streams of playlist [pid] plays: the viewer's setting. */
-    fun soundDelayMs(pid: String?): Long = pid?.let { soundPrefs.getLong(it, 0L) } ?: 0L
+    /**
+     * How much later (ms) the lined-up sound of [key] plays: the viewer's setting for that channel. Dec 17, 2026 (owner,
+     * evening): it differs by channel, so it's kept per channel; a value set the day before for the whole playlist
+     * ("p:" + playlist, then the bare playlist id) is the starting point for channels not set yet.
+     */
+    fun soundDelayMs(key: String?, pid: String? = null): Long {
+        if (key != null && soundPrefs.contains("c:$key")) return soundPrefs.getLong("c:$key", 0L)
+        return pid?.let { soundPrefs.getLong(it, 0L) } ?: 0L
+    }
     /** The value being chosen, before it's applied (the stream starts again 1.5 s after the last press). */
     private var soundDelayChoosing by mutableStateOf<Long?>(null)
     private var soundDelayJob: Job? = null
-    val soundDelayNow: Long get() = soundDelayChoosing ?: soundDelayMs(soundTimingFor)
+    val soundDelayNow: Long get() = soundDelayChoosing ?: soundDelayMs(soundTimingFor, soundTimingPid)
 
-    /** A stream of playlist [pid] is starting: its lined-up sound is moved by the playlist's setting. */
-    private fun soundTimingStarting(pid: String?) {
-        soundTimingFor = pid
+    /** A stream starts: its lined-up sound is moved by the channel's setting. */
+    private fun soundTimingStarting(key: String?, pid: String?) {
+        soundTimingFor = key; soundTimingPid = pid
         soundRetimed = false
-        com.avidviewer.tv.data.SoundAlign.extraUs = soundDelayMs(pid) * 1000
+        soundDelayJob?.cancel(); soundDelayChoosing = null
+        com.avidviewer.tv.data.SoundAlign.extraUs = soundDelayMs(key, pid) * 1000
     }
 
-    /** Picture & sound › Sound timing: saved for the playlist, and the stream starts again with it. */
+    /** Picture & sound › Sound timing: saved for this channel, and the stream starts again with it. */
     fun setSoundDelay(ms: Long) {
-        val pid = soundTimingFor ?: return
+        val key = soundTimingFor ?: return
         soundDelayChoosing = ms
         soundDelayJob?.cancel()
         soundDelayJob = viewModelScope.launch {
             delay(1_500)
-            soundPrefs.edit().putLong(pid, ms).apply()
+            soundPrefs.edit().putLong("c:$key", ms).apply()
             soundDelayChoosing = null
             com.avidviewer.tv.data.SoundAlign.extraUs = ms * 1000
             trail("sound timing ${ms / 1000.0} s")
@@ -6507,7 +6516,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         vodPlaying = item
         playerError = null
         soundBackOn()
-        soundTimingStarting(item.playlistId)
+        soundTimingStarting(item.key, item.playlistId)
         playback.started(item.key, live = false)
         decoders.startingNow(item.key); decoderRetried = null
         player.setMediaItem(MediaItem.fromUri(com.avidviewer.tv.data.ServerAddresses.move(item.url)), if (fromStart) 0L else resumeOf(item.key))
@@ -7106,7 +7115,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         watchVersionStart(c.key)
         val item = liveItem(vs?.getOrNull(versionPlaying)?.url ?: c.url)
         soundBackOn()
-        soundTimingStarting((vs?.getOrNull(versionPlaying)?.key ?: c.key).substringBefore(':'))
+        soundTimingStarting(c.key, (vs?.getOrNull(versionPlaying)?.key ?: c.key).substringBefore(':'))
         playback.started(c.key, live = true)
         decoders.startingNow(c.key); decoderRetried = null
         player.setMediaItem(item)
