@@ -997,36 +997,31 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 
 ### 1.33.0 — December 18, 2026, 5:20 PM CT (current)
 
+**Release notes**
+
+- **"In use on another device."** When a playlist allows one stream at a time and it's already playing on another of your TVs, a message names that TV and offers **Stop it there and watch here**. If none of your TVs is playing it, the message says so, and the app keeps trying for 2 minutes. A stream the provider is still counting from just before a reconnect or channel change is tried again quietly first.
+- **Sound timing.** Some channels send their sound stamped far from their picture; the app lines them up. If the sound still doesn't match, **Picture & sound › Sound timing** moves it later or earlier for that channel. The setting is kept on your account, so every TV uses it. With the sound moved later, the channel starts once the matching picture arrives.
+- **Fewer channels that freeze or stay black.** A player that stops answering is replaced (up to 3 times in 10 minutes), the software video decoder takes over when the TV's own doesn't respond, a channel that shows a picture but won't play tries other ways to play, and a failed connection is tried again quietly before any message.
+- **One video window.** The same video moves and changes size between the previews (TV Guide, Sports) and full screen, so going full screen doesn't flash black, and the reason a channel won't play shows in the preview too.
+- **A new TV starts with your settings.** My List, Discover and your TMDB key come from your account as soon as another of your TVs is online, and your postal code (weather, suggested local channels) follows your account too. Turning **Suggest local channels** off on one TV turns it off on the others.
+- **Your favorites and lists are better protected.** A TV only replaces your account's favorites and lists when you change them on that TV, the website refuses a change that would remove most of them at once, and earlier versions are kept so they can be put back.
+- **Less likely to be closed by the TV.** On TVs short of memory the app lets go of what isn't on screen, and remote presses no longer wait on the TV's secure storage.
+- **Smoother live TV through short provider pauses.** The app keeps playing what's buffered and reconnects only when it's nearly used up.
+- **Fixes:** Remove from My List on combined channels (#66); a crash reading a playlist while it's being saved (#65); a hang in Match guide; hidden categories a TV had lost are put back; updating the app is no longer reported as a crash.
+
 **Change log**
 
-- Fix Remove from My List on combined channels (#66), a crash reading a playlist while it's saved again (#65), a screen-thread hang in Match guide, and freezes counted twice after a reconnect
-- Start a new player when the player stops answering (ERROR_CODE_TIMEOUT)
-- Start a new player up to 3 times in 10 minutes when it stops answering, and wait longer for it to let go
-- Start the stream again when the TV is slow to move the picture between the preview and full screen
-- Use the software decoder when the TV's own video decoder doesn't answer
-- One video window that moves and changes size between the previews and full screen; keep Robolectric's files between builds
-- Build: a screenshots push that loses a race doesn't fail the build
-- Try a failed connection again quietly before telling the viewer
-- Put back account hidden items a TV has lost
-- In use on another device (HTTP 458): say so, and offer to stop it there
-- Log each stream's sound format, and play without sound when the TV's sound output takes none
-- A channel that shows a picture but never starts: log it, then try the other decoder and without sound
-- Read MPEG-TS streams the usual IPTV way; try a channel's other sound track before going without sound
-- Line up a stream's sound with its picture when it's stamped far away from it
-- Let the viewer move a stream's re-timed sound, kept per playlist; re-apply profile hides when playlists arrive
-- A new TV gets My List, Discover, the TMDB key and the postal code from the account; let go of memory before the TV closes the app
-- Keep a stream's Sound timing per channel
-- With a stream's sound played later, wait for the picture that goes with it
-- In use on another device: try again quietly first, and report playing sooner
-- Keep a test's suggestions when the guide reloads
-- Keep Sound timing through updates; Suggest local channels follows the account
-- Share Sound timing across the account's TVs; never let an unchanged list overwrite the account's
-- Keep list keys already in the account's terms; keep other playlists' favorite channels in memory
-- In use on another device: show the message at once when another of the account's TVs is playing
-- With Sound timing set, hold the picture until the sound's timing is known
-- Read MPEG-TS streams the usual way first; log how many pictures a stream sends
-- Fix every channel stopping with ERROR_CODE_IO_UNSPECIFIED (beta 9)
-- Don't report a beta-to-beta update as a crash; #48 keep the buffer through a provider pause
+- In use on another device (HTTP 458): name the TV playing it and offer to stop it there; quiet retries first; keep trying for 2 minutes
+- Sound timing per channel, shared across the account's TVs; streams whose sound is stamped far from the picture are lined up
+- A stuck player is replaced; software video decoder when the TV's doesn't answer; a channel that shows a picture but won't play tries other ways to play
+- One video window between the previews and full screen
+- Failed connections are tried again quietly
+- New TVs get My List, Discover, the TMDB key and the postal code from the account; Suggest local channels follows the account
+- Favorites and lists: no silent overwrites, keys kept, website safeguards and history
+- Memory: let go of what isn't on screen when the TV is low; saved secrets opened once per run
+- Live reconnects wait until the buffer is nearly empty (#48)
+- Fixes: #65, #66, a Match guide hang, lost hidden categories put back, updates not reported as crashes
+- Playback log: sound format, pictures a stream sends, Sound timing, reconnect reasons
 
 ### 1.32.1 — December 8, 2026, 7:10 PM CT
 
