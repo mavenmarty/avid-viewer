@@ -5311,7 +5311,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val (doc, sig) = withContext(Dispatchers.Default) { listsDocOf(pr, toRemote, st?.optJSONObject("d")).let { it to sigOf(it) } }
             st?.optString("h")?.takeIf { it.isNotEmpty() }?.let { kp.put(p.remoteId, it) }
             if (st == null || st.optString("s") != sig) {
-                val at = changed.optLong(p.id, 0L).takeIf { it > 0 } ?: if (st == null) 1L else System.currentTimeMillis()
+                // Dec 18, 2026 (owner: Evan's My List went down to 4 channels from one TV): a list that differs here
+                // without a change made here (one recorded when the viewer changed it) is never newer than the account's.
+                val at = changed.optLong(p.id, 0L).takeIf { it > 0 } ?: 1L
                 sendP.put(org.json.JSONObject().put("id", p.remoteId).put("changedAt", at).put("data", doc))
             }
         }
