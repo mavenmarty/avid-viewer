@@ -1257,6 +1257,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * ("p:" + playlist, then the bare playlist id) is the starting point for channels not set yet.
      */
     fun soundDelayMs(key: String?, pid: String? = null): Long {
+        // Dec 18, 2026 (owner: "Share across TVs"): the account's value for this stream comes first.
+        soundAccountKey(key)?.let { k -> if (soundPrefs.contains("a:$k")) return soundPrefs.getLong("a:$k", 0L) }
         if (key != null && soundPrefs.contains("c:$key")) return soundPrefs.getLong("c:$key", 0L)
         return pid?.let { soundPrefs.getLong(it, 0L) } ?: 0L
     }
@@ -1277,16 +1279,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         reportPlayingSoon()
     }
 
+    /**
+     * Dec 18, 2026 (owner: "Share across TVs"): the name a stream's Sound timing has on the account: a keyed hash (with
+     * the history key) of its playlist's account id and the stream, so the website can't tell which channel it is.
+     * Null when the playlist isn't on the account or this TV has no history key: then it stays on this TV.
+     */
+    private val soundKeys = HashMap<String, String?>()
+    private fun soundAccountKey(key: String?): String? {
+        if (key == null || !account.linked) return null
+        return soundKeys.getOrPut(key) {
+            val remote = playlists.firstOrNull { it.id == key.substringBefore(':') }?.remoteId?.takeIf { it.isNotBlank() } ?: return null
+            val hk = account.historyKey ?: return null
+            val mac = javax.crypto.Mac.getInstance("HmacSHA256").apply { init(javax.crypto.spec.SecretKeySpec(hk, "HmacSHA256")) }
+            val d = mac.doFinal("sound:$remote:${key.substringAfter(':')}".toByteArray())
+            android.util.Base64.encodeToString(d.copyOf(24), android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+        }
+    }
+
+    /** The account's Sound timing values, with this TV's own from before sharing sent up once (during history sync). */
+    private suspend fun syncSoundTimings(token: String) {
+        val acct = runCatching { withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.soundTimings(token, accountApi) } }.getOrNull() ?: return
+        val e = soundPrefs.edit()
+        for ((k, v) in acct) if (soundPrefs.getLong("t:$k", 0L) < v.second) e.putLong("a:$k", v.first).putLong("t:$k", v.second)
+        e.apply()
+        // Set on this TV before sharing (1.33.0 betas 1-3): sent up unless the account already has that stream.
+        if (!soundPrefs.getBoolean("sent", false)) {
+            for ((name, v) in soundPrefs.all) {
+                if (!name.startsWith("c:") || v !is Long) continue
+                val k = soundAccountKey(name.removePrefix("c:")) ?: continue
+                if (k in acct) continue
+                runCatching { withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.saveSoundTiming(token, k, v, accountApi) } }
+                    .onSuccess { at -> soundPrefs.edit().putLong("a:$k", v).putLong("t:$k", at).apply() }
+            }
+            soundPrefs.edit().putBoolean("sent", true).apply()
+        }
+    }
+
     /** Picture & sound › Sound timing: saved for this channel, and the stream starts again with it. */
     fun setSoundDelay(ms: Long) {
         val key = soundTimingFor ?: return
         soundDelayChoosing = ms
         // Dec 18, 2026 (owner: the setting was gone after an update): saved at once, on disk before anything else
         // happens; only starting the stream again waits for the presses to stop.
-        soundPrefs.edit().putLong("c:$key", ms).commit()
+        soundPrefs.edit().putLong("c:$key", ms).apply { soundAccountKey(key)?.let { k -> putLong("a:$k", ms) } }.commit()
         soundDelayJob?.cancel()
         soundDelayJob = viewModelScope.launch {
             delay(1_500)
+            // To the account once the presses stop, for the other TVs.
+            val k = soundAccountKey(key); val token = account.token
+            if (k != null && token != null) launch {
+                runCatching { withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.saveSoundTiming(token, k, ms, accountApi) } }
+                    .onSuccess { at -> soundPrefs.edit().putLong("t:$k", at).apply() }
+            }
             soundDelayChoosing = null
             com.avidviewer.tv.data.SoundAlign.extraUs = ms * 1000
             trail("sound timing ${ms / 1000.0} s")
@@ -4979,6 +5023,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val HK: ByteArray = H
+        syncSoundTimings(token) // Dec 18, 2026: Sound timing shared by the account's TVs
         // Dec 17, 2026 (#67): the account's TVs that don't have the key yet get it from this one, locked with their own
         // public key (as the website does with the passkey), so a new TV has My List, Discover and the TMDB key at once.
         if (res.needKey.length() > 0) runCatching {
@@ -5266,7 +5311,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val (doc, sig) = withContext(Dispatchers.Default) { listsDocOf(pr, toRemote, st?.optJSONObject("d")).let { it to sigOf(it) } }
             st?.optString("h")?.takeIf { it.isNotEmpty() }?.let { kp.put(p.remoteId, it) }
             if (st == null || st.optString("s") != sig) {
-                val at = changed.optLong(p.id, 0L).takeIf { it > 0 } ?: if (st == null) 1L else System.currentTimeMillis()
+                // Dec 18, 2026 (owner: Evan's My List went down to 4 channels from one TV): a list that differs here
+                // without a change made here (one recorded when the viewer changed it) is never newer than the account's.
+                val at = changed.optLong(p.id, 0L).takeIf { it > 0 } ?: 1L
                 sendP.put(org.json.JSONObject().put("id", p.remoteId).put("changedAt", at).put("data", doc))
             }
         }
