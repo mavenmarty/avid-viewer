@@ -74,6 +74,32 @@ class SoundAlignTest {
     }
 
     @Test
+    fun withSoundPlayedLaterThePictureBeforeItIsLeftOutWhole() {
+        // Dec 17, 2026 (owner's log: +30 s, then 1,000-1,500 frames dropped every 10 s): the picture starts with the sound.
+        SoundAlign.extraUs = 22_000_000
+        try {
+            val raw = Outs()
+            val out = SoundAlign.Out(raw)
+            val v = out.track(1, C.TRACK_TYPE_VIDEO)
+            val a = out.track(2, C.TRACK_TYPE_AUDIO)
+            out.endTracks()
+            a.sample(402_000_000)
+            for (sec in 0..30) {
+                val t = sec * 1_000_000L
+                v.sampleData(ParsableByteArray(7), 7)
+                v.sampleMetadata(t, if (sec % 4 == 0) C.BUFFER_FLAG_KEY_FRAME else 0, 7, 0, null)
+                if (sec < 24) assertEquals("waiting for the picture at $sec s", true, SoundAlign.waitingForPicture)
+            }
+            val kept = raw.tracks[1]!!.samples.map { it.first }
+            assertEquals("starts at the first full picture after the moved sound", 24_000_000L, kept.first())
+            assertEquals((24..30).map { it * 1_000_000L }, kept)
+            assertEquals("only the kept pictures' bytes went on", 7 * 7, raw.tracks[1]!!.written)
+            assertEquals(false, SoundAlign.waitingForPicture)
+            assertEquals(22_000_000L, raw.tracks[2]!!.samples.single().first)
+        } finally { SoundAlign.extraUs = 0 }
+    }
+
+    @Test
     fun soundThatLinesUpIsLeftAlone() {
         val raw = Outs()
         val out = SoundAlign.Out(raw)

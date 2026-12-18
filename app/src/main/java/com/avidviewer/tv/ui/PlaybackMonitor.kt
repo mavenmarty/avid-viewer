@@ -138,7 +138,8 @@ class PlaybackMonitor(
                 val g = com.avidviewer.tv.data.SoundAlign.lastGapUs
                 val extra = com.avidviewer.tv.data.SoundAlign.extraUs
                 put(PlaybackLog.RECOVER, "The stream's sound was stamped ${"%.1f".format(kotlin.math.abs(g) / 1e6)} s ${if (g > 0) "before" else "after"} its picture: lined it up with the picture" +
-                    (if (extra != 0L) ", then ${"%.1f".format(kotlin.math.abs(extra) / 1e6)} s ${if (extra > 0) "later" else "earlier"} (Sound timing)" else "") + ".")
+                    (if (extra != 0L) ", then ${"%.1f".format(kotlin.math.abs(extra) / 1e6)} s ${if (extra > 0) "later" else "earlier"} (Sound timing)" else "") +
+                    (if (extra > 0) "; waiting for the picture that goes with it" else "") + ".")
                 onRetimed?.invoke()
             }
         }
@@ -170,6 +171,8 @@ class PlaybackMonitor(
         } else clockStuckSince = 0L
         // Dec 17, 2026 (owner, Marcos channels on the bedroom Fire TV): the first picture shows, then the player waits
         // for ever with data arriving, and nothing was logged. Said with what the player knows, once per stream.
+        // Dec 17, 2026: while waiting for the picture that goes with sound played later (Sound timing), not stuck.
+        if (com.avidviewer.tv.data.SoundAlign.waitingForPicture) { startCheckFrom = now; bufferGrewAt = now }
         if (!everReady && !neverStartedLogged && rendered > 0 && player.playbackState == Player.STATE_BUFFERING && now - startCheckFrom >= 8_000) {
             neverStartedLogged = true
             val ahead = (player.bufferedPosition - pos).coerceAtLeast(0)

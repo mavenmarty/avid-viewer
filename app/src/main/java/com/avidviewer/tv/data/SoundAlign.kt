@@ -43,6 +43,15 @@ object SoundAlign {
      */
     @Volatile var extraUs = 0L
     @Volatile var applied = 0; private set
+    /**
+     * Dec 17, 2026 (owner's log: Sound timing +30 s, then 1,000-1,500 frames dropped every 10 s and reconnects). Sound
+     * played later means the player starts where that sound starts: the picture before it was skipped as late, which
+     * left nothing buffered and the stream kept stalling. The picture before the moved sound is now left out here, and
+     * the player waits for the picture that goes with the sound (as long as the delay). True while it waits.
+     */
+    @Volatile var waitingForPicture = false; private set
+    /** How long the last stream waited for its picture (µs), for the playback log. */
+    @Volatile var lastWaitUs = 0L; private set
 
     /** Extractors as [inner] makes them, with each MPEG-TS one wrapped. */
     fun factory(inner: ExtractorsFactory): ExtractorsFactory = object : ExtractorsFactory {
@@ -77,12 +86,13 @@ object SoundAlign {
         var gap: Long? = null; private set
         private val sounds = ArrayList<Sound>()
 
-        fun reset() { firstVideoUs = null; gap = null; sounds.forEach { it.reset() } }
+        fun reset() { firstVideoUs = null; gap = null; sounds.forEach { it.reset() }; videos.forEach { it.reset() } }
+        private val videos = ArrayList<Video>()
 
         override fun track(id: Int, type: Int): TrackOutput {
             val t = inner.track(id, type)
             return when (type) {
-                C.TRACK_TYPE_VIDEO -> { hasVideo = true; Video(t) }
+                C.TRACK_TYPE_VIDEO -> { hasVideo = true; Video(t).also { videos.add(it) } }
                 C.TRACK_TYPE_AUDIO -> Sound(t).also { sounds.add(it) }
                 else -> t
             }
@@ -108,16 +118,67 @@ object SoundAlign {
 
         internal fun firstSound(): Long? = sounds.firstNotNullOfOrNull { it.firstUs }
 
-        private inner class Video(private val t: TrackOutput) : TrackOutput by t {
+        /**
+         * The picture track. Until a picture is kept, its bytes wait here, so a picture before the moved sound can be
+         * left out whole; from the first kept picture (a full one, at or after the moved sound) everything goes straight on.
+         */
+        private inner class Video(private val t: TrackOutput) : TrackOutput {
+            private var passing = false
+            private var pending = ByteArray(0)
+            private var pendingLen = 0
+            private var droppedUs = 0L
+
+            fun reset() { passing = false; pendingLen = 0; droppedUs = 0L; waitingForPicture = false }
+
+            override fun format(format: Format) = t.format(format)
+
+            private fun room(n: Int) {
+                if (pendingLen + n > pending.size) pending = pending.copyOf(maxOf(pending.size * 2, pendingLen + n, 65_536))
+            }
+
+            override fun sampleData(input: DataReader, length: Int, allowEndOfInput: Boolean, sampleDataPart: Int): Int {
+                if (passing) return t.sampleData(input, length, allowEndOfInput, sampleDataPart)
+                room(length)
+                val n = input.read(pending, pendingLen, length)
+                if (n == C.RESULT_END_OF_INPUT) { if (allowEndOfInput) return n else throw java.io.EOFException() }
+                pendingLen += n
+                return n
+            }
+
+            override fun sampleData(data: ParsableByteArray, length: Int, sampleDataPart: Int) {
+                if (passing) { t.sampleData(data, length, sampleDataPart); return }
+                room(length)
+                data.readBytes(pending, pendingLen, length)
+                pendingLen += length
+            }
+
             override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
                 if (firstVideoUs == null) {
                     firstVideoUs = timeUs
-                    // The first sound with the first picture. Dec 17, 2026: the stamps tell nothing (402 s, 254 s), and
-                    // on one provider this left the sound 20-25 s ahead on every channel alike: the viewer sets that
-                    // once (Picture & sound › Sound timing, [extraUs]).
+                    // The first sound with the first picture. Dec 17, 2026: the stamps tell nothing (402 s, 254 s); what's
+                    // left is set by the viewer for the channel (Picture & sound › Sound timing, [extraUs]).
                     val a = firstSound()
                     if (a != null) decide(if (kotlin.math.abs(timeUs - a) > GAP_US) timeUs - a else 0L)
                 }
+                if (passing) { t.sampleMetadata(timeUs, flags, size, offset, cryptoData); return }
+                val g = gap
+                val a = firstSound()
+                val soundStarts = if (g != null && g != 0L && a != null) a + g else null
+                val before = soundStarts != null && (timeUs < soundStarts || flags and C.BUFFER_FLAG_KEY_FRAME == 0)
+                val start = (pendingLen - offset - size).coerceAtLeast(0)
+                if (before && timeUs < (soundStarts ?: 0L) + 120_000_000L) {
+                    // Left out: before the moved sound (or not a full picture to start from).
+                    if (!waitingForPicture) { waitingForPicture = true; droppedUs = 0L }
+                    droppedUs = timeUs - (firstVideoUs ?: timeUs)
+                    System.arraycopy(pending, start + size, pending, start, pendingLen - start - size)
+                    pendingLen -= size
+                    return
+                }
+                if (waitingForPicture) { lastWaitUs = droppedUs; waitingForPicture = false }
+                passing = true
+                t.sampleData(ParsableByteArray(pending.copyOf(pendingLen)), pendingLen, TrackOutput.SAMPLE_DATA_PART_MAIN)
+                pendingLen = 0
+                pending = ByteArray(0)
                 t.sampleMetadata(timeUs, flags, size, offset, cryptoData)
             }
         }
