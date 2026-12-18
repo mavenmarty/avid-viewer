@@ -1266,7 +1266,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val soundDelayNow: Long get() = soundDelayChoosing ?: soundDelayMs(soundTimingFor, soundTimingPid)
 
     /** A stream starts: its lined-up sound is moved by the channel's setting. */
-    private fun soundTimingStarting(key: String?, pid: String?) {
+    private fun soundTimingStarting(key: String?, pid: String?, shownKey: String? = null) {
+        // A value kept under the channel's shown key (1.33.0 beta 2-3) moves to the stream's own key.
+        if (key != null && shownKey != null && shownKey != key && !soundPrefs.contains("c:$key") && soundPrefs.contains("c:$shownKey"))
+            soundPrefs.edit().putLong("c:$key", soundPrefs.getLong("c:$shownKey", 0L)).apply()
         soundTimingFor = key; soundTimingPid = pid
         soundRetimed = false
         soundDelayJob?.cancel(); soundDelayChoosing = null
@@ -1278,10 +1281,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setSoundDelay(ms: Long) {
         val key = soundTimingFor ?: return
         soundDelayChoosing = ms
+        // Dec 18, 2026 (owner: the setting was gone after an update): saved at once, on disk before anything else
+        // happens; only starting the stream again waits for the presses to stop.
+        soundPrefs.edit().putLong("c:$key", ms).commit()
         soundDelayJob?.cancel()
         soundDelayJob = viewModelScope.launch {
             delay(1_500)
-            soundPrefs.edit().putLong("c:$key", ms).apply()
             soundDelayChoosing = null
             com.avidviewer.tv.data.SoundAlign.extraUs = ms * 1000
             trail("sound timing ${ms / 1000.0} s")
@@ -1451,12 +1456,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * so a code chosen later on the TV (Settings › Location & weather) stays until the website's changes again.
      */
     fun takeAccountPostal(m: com.avidviewer.tv.data.AccountApi.Me) {
+        takeAccountSuggest(m)
         val code = m.postalCode
         // Dec 17, 2026 (#67): the account has none yet but this TV does: it becomes the account's, for TVs added later.
         if (code == null) { if (prefs.postalCode.isNotBlank()) sendPostal(prefs.postalCode); return }
         if (m.postalAt <= prefs.postalAccountAt) return
         updatePrefs { it.copy(postalAccountAt = m.postalAt) }
         if (!code.equals(prefs.postalCode, ignoreCase = true)) setPostalCode(code, fromAccount = true)
+    }
+
+    /**
+     * Dec 18, 2026 (owner: suggested locals showed in My List on a TV once the account's postal code reached it, though
+     * they'd been turned off): "Suggest local channels" follows the account, most recent change wins. A TV that chose
+     * "off" before this existed sends it, so the others follow.
+     */
+    private fun takeAccountSuggest(m: com.avidviewer.tv.data.AccountApi.Me) {
+        val on = m.suggest
+        if (on == null) { if (!prefs.showSuggestions) sendSuggest(false); return }
+        if (m.suggestAt <= prefs.suggestAccountAt) return
+        updatePrefs { it.copy(suggestAccountAt = m.suggestAt, showSuggestions = on) }
+        if (on) refreshSuggestions()
+    }
+
+    private fun sendSuggest(on: Boolean) {
+        val token = account.token ?: return
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.suggestLocal(token, on, accountApi) } }
+                .onSuccess { at -> if (at > 0) updatePrefs { it.copy(suggestAccountAt = at) } }
+        }
     }
 
     /** Dec 17, 2026 (#67): a postal code chosen on this TV goes to the account (the most recent change wins). */
@@ -1977,6 +2004,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setShowSuggestions(on: Boolean) {
         updatePrefs { it.copy(showSuggestions = on) }
         if (on) refreshSuggestions()
+        sendSuggest(on) // Dec 18, 2026: the account's other TVs follow
     }
 
     fun restoreSuggestions() {
@@ -7129,7 +7157,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         watchVersionStart(c.key)
         val item = liveItem(vs?.getOrNull(versionPlaying)?.url ?: c.url)
         soundBackOn()
-        soundTimingStarting(c.key, (vs?.getOrNull(versionPlaying)?.key ?: c.key).substringBefore(':'))
+        // Dec 18, 2026: kept for the stream that plays (a combined channel's shown key can change between runs).
+        (vs?.getOrNull(versionPlaying)?.key ?: c.key).let { k -> soundTimingStarting(k, k.substringBefore(':'), c.key) }
         playback.started(c.key, live = true)
         decoders.startingNow(c.key); decoderRetried = null
         player.setMediaItem(item)

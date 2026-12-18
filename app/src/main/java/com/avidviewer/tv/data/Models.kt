@@ -146,6 +146,8 @@ data class Prefs(
     val postalCode: String = "",
     /** Nov 26, 2026: when the postal code set on the website was last taken (a newer one there replaces the TV's). */
     val postalAccountAt: Long = 0L,
+    /** Dec 18, 2026: when the account's "Suggest local channels" was last taken (or sent) by this TV. */
+    val suggestAccountAt: Long = 0L,
     val placeName: String = "",
     val placeTz: String = "",
     val lat: Double = 0.0,
@@ -229,7 +231,7 @@ data class Prefs(
         o.put("clearCacheOnExit", clearCacheOnExit)
         o.put("historyPaused", historyPaused)
         o.put("lastChannel", lastChannel ?: "")
-        o.put("postalCode", postalCode).put("placeName", placeName).put("placeTz", placeTz).put("postalAccountAt", postalAccountAt)
+        o.put("postalCode", postalCode).put("placeName", placeName).put("placeTz", placeTz).put("postalAccountAt", postalAccountAt).put("suggestAccountAt", suggestAccountAt)
         o.put("lat", lat).put("lon", lon).put("units", units).put("showWeather", showWeather)
         o.put("sportLeagues", JSONArray().apply { sportLeagues.forEach { put(it.toJson()) } })
         o.put("sportsShowUnmatched", sportsShowUnmatched); o.put("sportsFinalHours", sportsFinalHours); o.put("sportsShowScores", sportsShowScores)
@@ -287,6 +289,7 @@ data class Prefs(
                 lastChannel = o.optString("lastChannel").ifBlank { null },
                 postalCode = o.optString("postalCode"),
                 postalAccountAt = o.optLong("postalAccountAt", 0L),
+                suggestAccountAt = o.optLong("suggestAccountAt", 0L),
                 placeName = o.optString("placeName"),
                 placeTz = o.optString("placeTz"),
                 lat = o.optDouble("lat", 0.0),

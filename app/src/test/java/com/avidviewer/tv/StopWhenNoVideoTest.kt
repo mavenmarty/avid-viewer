@@ -57,6 +57,12 @@ class StopWhenNoVideoTest {
         vm.setSoundDelay(18_000L); idle(2_000)
         assertEquals(18_000L, vm.soundDelayMs(keys[0], pid))
         assertEquals("another channel keeps the playlist's starting value", 22_000L, vm.soundDelayMs(keys[1], pid))
+        // Dec 18, 2026 (owner: gone after an update): the app starting again finds it, even right after the press.
+        vm.setSoundDelay(19_500L)
+        val vm2 = AppViewModel(app).also { made.add(it) }
+        idleUntil("channels again") { vm2.channels.isNotEmpty() }
+        vm2.selectChannel(keys[0], com.avidviewer.tv.ui.PlayContext.GROUP); idle(200)
+        assertEquals(19_500L, vm2.soundDelayNow)
     }
 
     /** Dec 17, 2026 (#62, #63): short of memory away from Search, the search results are let go (searched again later). */
