@@ -9,6 +9,7 @@ import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.TrackOutput
 import com.avidviewer.tv.data.SoundAlign
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Dec 17, 2026: sound stamped minutes away from the picture is lined up with it; normal streams are untouched. */
@@ -70,6 +71,32 @@ class SoundAlignTest {
             out2.endTracks()
             v2.sample(1_000_000); a2.sample(1_300_000)
             assertEquals(1_300_000L, raw2.tracks[2]!!.samples.single().first)
+        } finally { SoundAlign.extraUs = 0 }
+    }
+
+    @Test
+    fun picturesBeforeTheFirstSoundWaitForTheTiming() {
+        // Dec 18, 2026 (owner's Google TV: thousands of frames dropped with Sound timing): the picture came first.
+        SoundAlign.extraUs = 22_000_000
+        try {
+            val raw = Outs()
+            val out = SoundAlign.Out(raw)
+            val v = out.track(1, C.TRACK_TYPE_VIDEO)
+            val a = out.track(2, C.TRACK_TYPE_AUDIO)
+            out.endTracks()
+            fun pic(t: Long) { v.sampleData(ParsableByteArray(5), 5); v.sampleMetadata(t, if (t % 4_000_000L == 0L) C.BUFFER_FLAG_KEY_FRAME else 0, 5, 0, null) }
+            for (t in 0L..3_000_000L step 500_000L) pic(t)
+            assertTrue("nothing goes on before the timing is known", raw.tracks[1]?.samples.isNullOrEmpty())
+            a.sample(402_000_000)
+            for (t in 3_500_000L..30_000_000L step 500_000L) pic(t)
+            val kept = raw.tracks[1]!!.samples.map { it.first }
+            assertEquals(24_000_000L, kept.first())
+            assertEquals(5 * kept.size, raw.tracks[1]!!.written)
+            // Without a sound track, pictures aren't held.
+            val raw2 = Outs(); val out2 = SoundAlign.Out(raw2)
+            val v2 = out2.track(1, C.TRACK_TYPE_VIDEO); out2.endTracks()
+            v2.sample(0)
+            assertEquals(1, raw2.tracks[1]!!.samples.size)
         } finally { SoundAlign.extraUs = 0 }
     }
 

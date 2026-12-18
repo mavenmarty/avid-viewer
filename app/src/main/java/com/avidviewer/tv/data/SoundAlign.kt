@@ -114,6 +114,7 @@ object SoundAlign {
             gap = g
             if (gapUs != 0L) { lastGapUs = gapUs; applied++ }
             sounds.forEach { it.release(g) }
+            videos.forEach { it.flush() }
         }
 
         internal fun firstSound(): Long? = sounds.firstNotNullOfOrNull { it.firstUs }
@@ -127,8 +128,16 @@ object SoundAlign {
             private var pending = ByteArray(0)
             private var pendingLen = 0
             private var droppedUs = 0L
+            /**
+             * Pictures waiting (their bytes are in [pending], in order). Dec 18, 2026 (owner's Google TV: 1,000-7,000
+             * frames dropped every 10 s with Sound timing set): when the picture came before the first sound, it went on
+             * before the timing was known and the skip-ahead came back. Pictures now wait until it's known (at most 5 s
+             * of picture or 600 of them, then they go on as they are).
+             */
+            private val held = ArrayList<LongArray>() // [timeUs, flags, size]
+            private var trailing = 0 // bytes of the next picture after the last held one
 
-            fun reset() { passing = false; pendingLen = 0; droppedUs = 0L; waitingForPicture = false }
+            fun reset() { passing = false; pendingLen = 0; droppedUs = 0L; held.clear(); trailing = 0; waitingForPicture = false }
 
             override fun format(format: Format) = t.format(format)
 
@@ -161,25 +170,41 @@ object SoundAlign {
                     if (a != null) decide(if (kotlin.math.abs(timeUs - a) > GAP_US) timeUs - a else 0L)
                 }
                 if (passing) { t.sampleMetadata(timeUs, flags, size, offset, cryptoData); return }
-                val g = gap
+                held.add(longArrayOf(timeUs, flags.toLong(), size.toLong()))
+                trailing = offset
+                // No sound track, or none heard within 5 s of picture: nothing to wait for.
+                if (gap == null && (sounds.isEmpty() || held.size >= HOLD_MAX || timeUs - (firstVideoUs ?: timeUs) > 5_000_000L)) decide(0L)
+                else flush()
+            }
+
+            /** Leaves out the pictures before the moved sound, and lets the rest go once one is kept. */
+            fun flush() {
+                if (passing || held.isEmpty()) return
+                val g = gap ?: return
                 val a = firstSound()
-                val soundStarts = if (g != null && g != 0L && a != null) a + g else null
-                val before = soundStarts != null && (timeUs < soundStarts || flags and C.BUFFER_FLAG_KEY_FRAME == 0)
-                val start = (pendingLen - offset - size).coerceAtLeast(0)
-                if (before && timeUs < (soundStarts ?: 0L) + 120_000_000L) {
-                    // Left out: before the moved sound (or not a full picture to start from).
-                    if (!waitingForPicture) { waitingForPicture = true; droppedUs = 0L }
+                val soundStarts = if (g != 0L && a != null) a + g else null
+                while (held.isNotEmpty()) {
+                    val (timeUs, flags, size) = held[0].let { Triple(it[0], it[1].toInt(), it[2].toInt()) }
+                    val before = soundStarts != null && timeUs < soundStarts + 120_000_000L &&
+                        (timeUs < soundStarts || flags and C.BUFFER_FLAG_KEY_FRAME == 0)
+                    if (!before) break
+                    if (!waitingForPicture) waitingForPicture = true
                     droppedUs = timeUs - (firstVideoUs ?: timeUs)
-                    System.arraycopy(pending, start + size, pending, start, pendingLen - start - size)
+                    System.arraycopy(pending, size, pending, 0, pendingLen - size)
                     pendingLen -= size
-                    return
+                    held.removeAt(0)
                 }
+                if (held.isEmpty()) return
                 if (waitingForPicture) { lastWaitUs = droppedUs; waitingForPicture = false }
                 passing = true
                 t.sampleData(ParsableByteArray(pending.copyOf(pendingLen)), pendingLen, TrackOutput.SAMPLE_DATA_PART_MAIN)
-                pendingLen = 0
-                pending = ByteArray(0)
-                t.sampleMetadata(timeUs, flags, size, offset, cryptoData)
+                // Each waiting picture ends this many bytes before the end of what was written.
+                var after = trailing + held.sumOf { it[2] }.toInt()
+                for (h in held) {
+                    after -= h[2].toInt()
+                    t.sampleMetadata(h[0], h[1].toInt(), h[2].toInt(), after, null)
+                }
+                held.clear(); pendingLen = 0; pending = ByteArray(0)
             }
         }
 
