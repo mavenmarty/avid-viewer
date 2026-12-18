@@ -68,6 +68,7 @@ class PlaybackMonitor(
     var onNeverStarted: (() -> Unit)? = null
     /** Called when the stream's sound was lined up with its picture (Dec 17, 2026). */
     var onRetimed: (() -> Unit)? = null
+    private var picturesAt = 0L
     private var audioDecoder = ""
     private var picLogged = false
     private var lastRendered = -1
@@ -198,7 +199,10 @@ class PlaybackMonitor(
         // Every 2 minutes while something plays: how busy the TV is.
         if (player.playWhenReady && name.isNotEmpty() && now - deviceLoggedAt >= DEVICE_EVERY_MS) { deviceLoggedAt = now; logDevice("") }
         if (droppedWindowAt > 0 && now - droppedWindowAt > 10_000) {
-            if (droppedWindow >= 30) put(PlaybackLog.DROPPED, "$droppedWindow frames dropped in 10 s (the TV struggled to decode${videoText().let { if (it.isBlank()) "" else ": $it" }})")
+            // Dec 18, 2026: with how many pictures the stream sent in that time (more than its frame rate: split oddly).
+            val sent = com.avidviewer.tv.data.SoundAlign.picturesIn.get().let { val d = it - picturesAt; picturesAt = it; d }
+            if (droppedWindow >= 30) put(PlaybackLog.DROPPED, "$droppedWindow frames dropped in 10 s (the TV struggled to decode${videoText().let { if (it.isBlank()) "" else ": $it" }}; the stream sent $sent pictures" +
+                "${player.videoFormat?.frameRate?.takeIf { it > 0 }?.let { ", ${"%.0f".format(it)} a second" } ?: ""})")
             // Nov 22, 2026: the software decoder dropping most frames can't keep up: back to the TV's own (once a stream).
             val fps = player.videoFormat?.frameRate?.takeIf { it > 0 } ?: 30f
             softwareBehind = if (com.avidviewer.tv.data.Decoders.isSoftware(decoderName) && droppedWindow >= fps * 10 / 2) softwareBehind + 1 else 0
