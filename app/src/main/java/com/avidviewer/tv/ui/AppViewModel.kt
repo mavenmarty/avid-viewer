@@ -2919,7 +2919,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (screen != Screen.SEARCH) { searchJob?.cancel(); searchResults = null; searchedFor = ""; searching = false }
         if (guideQuery.isBlank()) { guideSearchJob?.cancel(); searchLive = emptyMap(); searchPool = emptyList(); guideSearchHits = GuideHits() }
         if (screen != Screen.DISCOVER) { discoverLists = emptyMap(); discoverLoadedAt.clear(); whereCache = emptyMap() }
-        if (screen != Screen.GUIDE && screen != Screen.LIVE && screen != Screen.PLAYER && screen != Screen.SPORTS && player.mediaItemCount == 0) { otherLive.clear(); favDataTick++ }
+        // Dec 18, 2026: other playlists' favorite channels are kept (dropping them showed My List empty on a TV).
         if (pictures) runCatching { coil.Coil.imageLoader(getApplication()).memoryCache?.clear() }
         com.avidviewer.tv.data.CrashLog.note(getApplication(), "Freed memory ($why): ${before} MB in use before")
     }
@@ -5229,9 +5229,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** [p]'s favorites and lists as the account sees them (account playlists only; others stay on this device). */
     private fun listsDocOf(p: Prefs, toRemote: Map<String, String>, accountDoc: org.json.JSONObject?): org.json.JSONObject {
-        fun map(keys: List<String>) = keys.mapNotNull { k -> toRemote[k.substringBefore(':')]?.let { it + ":" + k.substringAfter(':') } }
         // Keys for account playlists this device doesn't have are kept as the account has them.
         val mine = toRemote.values.toSet()
+        // Dec 18, 2026: a key already in the account's terms is sent as it is (it used to be dropped, which emptied a list).
+        fun map(keys: List<String>) = keys.mapNotNull { k -> val pid = k.substringBefore(':'); toRemote[pid]?.let { it + ":" + k.substringAfter(':') } ?: k.takeIf { pid in mine } }
         fun keep(keys: List<String>) = keys.filter { it.substringBefore(':') !in mine }
         val accLists = accountDoc?.optJSONArray("lists")
         fun accKeys(id: String): List<String> { if (accLists == null) return emptyList(); for (i in 0 until accLists.length()) { val l = accLists.getJSONObject(i); if (l.optString("id") == id) return keep(ls(l.optJSONArray("keys"))) }; return emptyList() }
@@ -5246,7 +5247,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** [p] with the account's favorites and lists; this device's channels from playlists not in the account stay. */
     private fun withAccountLists(p: Prefs, doc: org.json.JSONObject, toLocal: Map<String, String>, toRemote: Map<String, String>): Prefs {
         fun map(keys: List<String>) = keys.mapNotNull { k -> toLocal[k.substringBefore(':')]?.let { it + ":" + k.substringAfter(':') } }
-        fun localOnly(keys: List<String>) = keys.filter { it.substringBefore(':') !in toRemote }
+        // Dec 18, 2026: a key left in the account's terms is turned into this TV's (it showed in the count, not the list).
+        fun localOnly(keys: List<String>) = keys.filter { it.substringBefore(':') !in toRemote && it.substringBefore(':') !in toLocal }
         val lists = doc.optJSONArray("lists") ?: org.json.JSONArray()
         val out = (0 until lists.length()).map { i ->
             val l = lists.getJSONObject(i); val id = l.optString("id")
