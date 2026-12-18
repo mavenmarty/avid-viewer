@@ -86,6 +86,8 @@ class PlaybackRecoveryTest {
         assertTrue(text, text.startsWith("This subscription is in use on another device"))
         assertFalse("not a channel the provider refused", refused)
         val key = vm.currentKey!!
+        // Dec 17, 2026: the first four are tried again quietly (it may be this TV's own stream from before a reconnect).
+        repeat(4) { vm.playerFailedForTests(e458); assertNull("quiet try ${it + 1}", vm.inUse) }
         vm.playerFailedForTests(e458)
         val u = vm.inUse
         assertTrue("the in-use message", u != null)

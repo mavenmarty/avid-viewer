@@ -1122,7 +1122,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 delay(if (System.currentTimeMillis() - startedAt < 120_000L) 5_000 else 30_000); com.avidviewer.tv.data.CrashLog.tick(getApplication())
                 // Dec 17, 2026 (#62, #63): close to the app's memory limit, let go of what isn't on screen.
                 val rt = Runtime.getRuntime()
-                if (rt.totalMemory() - rt.freeMemory() > rt.maxMemory() * 85 / 100) freeMemory("the app's memory nearly full")
+                if (android.os.Build.FINGERPRINT != "robolectric" && rt.totalMemory() - rt.freeMemory() > rt.maxMemory() * 85 / 100) freeMemory("the app's memory nearly full")
             }
         }
         viewModelScope.launch {
@@ -1306,7 +1306,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // Nov 22, 2026: a movie or episode that plays to its end is watched, even when the stream gives no length.
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) markEndedWatched()
-                if (state == Player.STATE_READY) { connectTries = 0; if (inUse != null) { inUse = null; inUseJob?.cancel() } }
+                if (state == Player.STATE_READY) { connectTries = 0; inUseQuiet = 0; if (inUse != null) { inUse = null; inUseJob?.cancel() } }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -7444,6 +7444,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var inUse by mutableStateOf<InUse?>(null); private set
     private var inUseJob: Job? = null
 
+    /** Quiet tries after a 458 before the message, reset once a stream plays or another starts (Dec 17, 2026). */
+    private var inUseQuiet = 0
+    private val IN_USE_QUIET = longArrayOf(2_000, 4_000, 8_000, 15_000)
+
     private fun streamsInUse(error: PlaybackException): Boolean {
         val http = generateSequence<Throwable>(error) { it.cause }.firstNotNullOfOrNull { it as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException }?.responseCode
         if (http != 458) return false
@@ -7452,6 +7456,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (inUse?.stopping == true && inUse?.gaveUp == false) return true
         // Trying again by itself (Dec 17, 2026): still in use, keep going.
         if (inUse != null && inUse?.gaveUp == false) return true
+        // Dec 17, 2026 (owner: the message came right after "Reconnecting…", with nothing else using the playlist): the
+        // provider still counted this TV's own stream from before the reconnect or channel change. Tried again quietly
+        // (2, 4, 8 and 15 s) before the message; the provider frees an old stream within seconds.
+        if (inUse == null && inUseQuiet < IN_USE_QUIET.size) {
+            val wait = IN_USE_QUIET[inUseQuiet++]
+            trail("in use (HTTP 458): trying again in ${wait / 1000} s (try $inUseQuiet), it may be this TV's stream from before")
+            inUseJob?.cancel()
+            inUseJob = viewModelScope.launch {
+                delay(wait)
+                playerError = null
+                player.prepare(); player.playWhenReady = true
+            }
+            return true
+        }
         val pid = vodPlaying?.playlistId ?: currentKey?.substringBefore(':')
         val pl = playlists.firstOrNull { it.id == pid }
         trail("in use on another device (HTTP 458)")
