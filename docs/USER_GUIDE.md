@@ -2,7 +2,7 @@
 
 <!-- The version below and the Release notes section are updated automatically after each published build
      (.github/workflows/user-guide.yml). Feature descriptions are written by hand. -->
-This guide covers **Avid Viewer 1.32.1**, the current public release. Avid Viewer is an IPTV player for Android TV and Fire TV. You bring your own provider (an Xtream Codes login or an M3U link); the app doesn't include any channels.
+This guide covers **Avid Viewer 1.33.0**, the current public release. Avid Viewer is an IPTV player for Android TV and Fire TV. You bring your own provider (an Xtream Codes login or an M3U link); the app doesn't include any channels.
 
 **Contents:** [Getting started](#1-getting-started) · [Main menu](#2-main-menu) · [TV Guide](#3-tv-guide) · [Full-screen playback](#4-full-screen-playback) · [Search](#5-search) · [Discover](#6-discover) · [Sports](#7-sports) · [Movies and Series](#8-movies-and-series) · [Settings](#9-settings) ([Profiles](#profiles)) · [Privacy](#10-privacy) · [Troubleshooting](#11-troubleshooting) · [Control4](#12-control4) · [Supplemental services](#13-supplemental-services) · [Cable & satellite](#14-using-your-cable-or-satellite-subscription) · [Free services](#15-free-services) · [Release notes](#release-notes)
 
@@ -995,7 +995,40 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 
 <!-- new-releases: entries for new builds are added automatically below this line -->
 
-### 1.32.1 — December 8, 2026, 7:10 PM CT (current)
+### 1.33.0 — December 18, 2026, 5:20 PM CT (current)
+
+**Change log**
+
+- Fix Remove from My List on combined channels (#66), a crash reading a playlist while it's saved again (#65), a screen-thread hang in Match guide, and freezes counted twice after a reconnect
+- Start a new player when the player stops answering (ERROR_CODE_TIMEOUT)
+- Start a new player up to 3 times in 10 minutes when it stops answering, and wait longer for it to let go
+- Start the stream again when the TV is slow to move the picture between the preview and full screen
+- Use the software decoder when the TV's own video decoder doesn't answer
+- One video window that moves and changes size between the previews and full screen; keep Robolectric's files between builds
+- Build: a screenshots push that loses a race doesn't fail the build
+- Try a failed connection again quietly before telling the viewer
+- Put back account hidden items a TV has lost
+- In use on another device (HTTP 458): say so, and offer to stop it there
+- Log each stream's sound format, and play without sound when the TV's sound output takes none
+- A channel that shows a picture but never starts: log it, then try the other decoder and without sound
+- Read MPEG-TS streams the usual IPTV way; try a channel's other sound track before going without sound
+- Line up a stream's sound with its picture when it's stamped far away from it
+- Let the viewer move a stream's re-timed sound, kept per playlist; re-apply profile hides when playlists arrive
+- A new TV gets My List, Discover, the TMDB key and the postal code from the account; let go of memory before the TV closes the app
+- Keep a stream's Sound timing per channel
+- With a stream's sound played later, wait for the picture that goes with it
+- In use on another device: try again quietly first, and report playing sooner
+- Keep a test's suggestions when the guide reloads
+- Keep Sound timing through updates; Suggest local channels follows the account
+- Share Sound timing across the account's TVs; never let an unchanged list overwrite the account's
+- Keep list keys already in the account's terms; keep other playlists' favorite channels in memory
+- In use on another device: show the message at once when another of the account's TVs is playing
+- With Sound timing set, hold the picture until the sound's timing is known
+- Read MPEG-TS streams the usual way first; log how many pictures a stream sends
+- Fix every channel stopping with ERROR_CODE_IO_UNSPECIFIED (beta 9)
+- Don't report a beta-to-beta update as a crash; #48 keep the buffer through a provider pause
+
+### 1.32.1 — December 8, 2026, 7:10 PM CT
 
 **Release notes**
 
