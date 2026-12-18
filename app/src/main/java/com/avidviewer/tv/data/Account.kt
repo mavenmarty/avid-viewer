@@ -312,6 +312,20 @@ object AccountApi {
      * "in use on another device" (HTTP 458); with [stop], they're asked to stop (within about 15 s).
      */
     /** Dec 17, 2026 (#67): a postal code chosen on this TV becomes the account's, for TVs added later. Returns its time there. */
+    /** Dec 18, 2026: the account's Sound timing values: hashed key → (ms, when). */
+    fun soundTimings(token: String, base: String = BASE): Map<String, Pair<Long, Long>> {
+        val (c, o) = call(base, "/api/tv/sound-timing", null, token)
+        if (c != 200) failed(c, o)
+        val a = o.optJSONArray("items") ?: return emptyMap()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.associate { it.optString("k") to (it.optLong("ms") to it.optLong("at")) }
+    }
+
+    fun saveSoundTiming(token: String, k: String, ms: Long, base: String = BASE): Long {
+        val (c, o) = call(base, "/api/tv/sound-timing", JSONObject().put("k", k).put("ms", ms), token)
+        if (c != 200) failed(c, o)
+        return o.optLong("at")
+    }
+
     /** Dec 18, 2026: "Suggest local channels" chosen on this TV becomes the account's. Returns its time there. */
     fun suggestLocal(token: String, on: Boolean, base: String = BASE): Long {
         val (c, o) = call(base, "/api/tv/postal", JSONObject().put("suggest", on), token)
