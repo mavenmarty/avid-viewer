@@ -144,10 +144,9 @@ object SoundAlign {
              * before the timing was known and the skip-ahead came back. Pictures now wait until it's known (at most 5 s
              * of picture or 600 of them, then they go on as they are).
              */
-            private val held = ArrayList<LongArray>() // [timeUs, flags, size]
-            private var trailing = 0 // bytes of the next picture after the last held one
+            private val held = ArrayList<LongArray>() // [timeUs, flags, size, end (in pending)]
 
-            fun reset() { passing = false; pendingLen = 0; droppedUs = 0L; held.clear(); trailing = 0; waitingForPicture = false }
+            fun reset() { passing = false; pendingLen = 0; droppedUs = 0L; held.clear(); waitingForPicture = false }
 
             override fun format(format: Format) = t.format(format)
 
@@ -181,8 +180,9 @@ object SoundAlign {
                     if (a != null) decide(if (kotlin.math.abs(timeUs - a) > GAP_US) timeUs - a else 0L)
                 }
                 if (passing) { t.sampleMetadata(timeUs, flags, size, offset, cryptoData); return }
-                held.add(longArrayOf(timeUs, flags.toLong(), size.toLong()))
-                trailing = offset
+                // Where it ends in what's waiting (the bytes after it belong to the next one); Dec 18, 2026: kept as a place,
+                // since the TS reader's pictures aren't always back to back (beta 9 stopped every channel).
+                held.add(longArrayOf(timeUs, flags.toLong(), size.toLong(), (pendingLen - offset).toLong()))
                 // No sound track, or none heard within 5 s of picture: nothing to wait for.
                 if (gap == null && (sounds.isEmpty() || held.size >= HOLD_MAX || timeUs - (firstVideoUs ?: timeUs) > 5_000_000L)) decide(0L)
                 else flush()
@@ -201,20 +201,19 @@ object SoundAlign {
                     if (!before) break
                     if (!waitingForPicture) waitingForPicture = true
                     droppedUs = timeUs - (firstVideoUs ?: timeUs)
-                    System.arraycopy(pending, size, pending, 0, pendingLen - size)
-                    pendingLen -= size
+                    // Left out with everything before it.
+                    val end = held[0][3].toInt()
+                    System.arraycopy(pending, end, pending, 0, pendingLen - end)
+                    pendingLen -= end
                     held.removeAt(0)
+                    for (h in held) h[3] -= end.toLong()
                 }
                 if (held.isEmpty()) return
                 if (waitingForPicture) { lastWaitUs = droppedUs; waitingForPicture = false }
                 passing = true
                 t.sampleData(ParsableByteArray(pending.copyOf(pendingLen)), pendingLen, TrackOutput.SAMPLE_DATA_PART_MAIN)
                 // Each waiting picture ends this many bytes before the end of what was written.
-                var after = trailing + held.sumOf { it[2] }.toInt()
-                for (h in held) {
-                    after -= h[2].toInt()
-                    t.sampleMetadata(h[0], h[1].toInt(), h[2].toInt(), after, null)
-                }
+                for (h in held) t.sampleMetadata(h[0], h[1].toInt(), h[2].toInt(), pendingLen - h[3].toInt(), null)
                 held.clear(); pendingLen = 0; pending = ByteArray(0)
             }
         }
