@@ -6627,9 +6627,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             true
         }
         NavMode.COLLAPSED -> { inPlaylistTree = false; navFocusKey = null; navMode = NavMode.FULL; true }
-        NavMode.FULL -> if (screen != Screen.GUIDE && channels.isNotEmpty()) {
-            screen = Screen.GUIDE; navMode = NavMode.GROUPS; guideFocusTick++; true
-        } else exitPressed()
+        // Dec 19, 2026 (owner): Back on the main menu no longer jumps to Live TV's first category; it only asks for a
+        // second Back to leave the app, on every screen.
+        NavMode.FULL -> exitPressed()
     }
 
     /** Identifies a search result, so Back can put the highlight back on it. */

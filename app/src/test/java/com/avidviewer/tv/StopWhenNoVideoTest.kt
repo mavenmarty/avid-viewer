@@ -43,6 +43,20 @@ class StopWhenNoVideoTest {
         }
     }
 
+    /** Dec 19, 2026 (owner): Back on the main menu stays put and asks for a second Back to leave, on any screen. */
+    @Test
+    fun backOnTheMainMenuOnlyAsksToExit() {
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("channels") { vm.channels.isNotEmpty() }
+        vm.navSelect(Screen.SETTINGS); idle(200)
+        vm.navMode = com.avidviewer.tv.ui.NavMode.FULL
+        assertTrue(vm.navBack())
+        assertEquals("not sent to Live TV", Screen.SETTINGS, vm.screen)
+        assertEquals("Press Back again to exit", vm.notice)
+        assertFalse("a second Back leaves", vm.navBack())
+    }
+
     /** Dec 19, 2026 (owner): a movie or series from Search opens its page, and Back goes back to the results. */
     @Test
     fun aTitleFromSearchOpensItsPageAndBackReturnsToTheResults() {
