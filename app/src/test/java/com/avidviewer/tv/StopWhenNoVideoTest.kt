@@ -43,6 +43,21 @@ class StopWhenNoVideoTest {
         }
     }
 
+    /** Dec 18, 2026 (owner): a channel in My List, opened from Continue watching, steps through My List. */
+    @Test
+    fun aMyListChannelFromContinueWatchingStepsThroughMyList() {
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("channels") { vm.channels.isNotEmpty() }
+        val a = vm.channels.first()
+        val b = vm.channels.last { it.group != a.group }
+        vm.updatePrefs { it.copy(favorites = listOf(a.key, b.key)) }
+        vm.watchRecent(a.key); idle(300)
+        assertTrue(vm.contextLabel(), vm.contextLabel().startsWith("My List"))
+        vm.step(1); idle(300)
+        assertEquals("the next channel in My List, not in its category", b.key, vm.currentKey)
+    }
+
     /** Dec 17, 2026 (owner): Sound timing is kept per channel; yesterday's playlist value is where a channel starts. */
     @Test
     fun soundTimingIsKeptPerChannel() {
