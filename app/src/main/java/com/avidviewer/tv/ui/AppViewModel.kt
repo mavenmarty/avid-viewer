@@ -6038,6 +6038,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             Updater.permissionIntent(ctx)?.let { runCatching { ctx.startActivity(it) } }
             return
         }
+        com.avidviewer.tv.data.RelaunchAfterUpdate.remember(ctx) // open again once it's installed
         viewModelScope.launch {
             updateBusy = true
             updateFile = null
