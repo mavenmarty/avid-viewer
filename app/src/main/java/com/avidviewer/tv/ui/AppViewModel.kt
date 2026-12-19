@@ -1126,6 +1126,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // Dec 17, 2026 (#62, #63): close to the app's memory limit, let go of what isn't on screen.
                 val rt = Runtime.getRuntime()
                 if (android.os.Build.FINGERPRINT != "robolectric" && rt.totalMemory() - rt.freeMemory() > rt.maxMemory() * 85 / 100) freeMemory("the app's memory nearly full")
+                // Dec 19, 2026 (#70): the settings file couldn't be read for a save: said in the playback log, which is sent.
+                if (store.ownerUnreadable > settingsUnreadableSaid) {
+                    settingsUnreadableSaid = store.ownerUnreadable
+                    playbackLog.add(com.avidviewer.tv.data.PlaybackLog.DEVICE, "", "Settings: the main profile's settings couldn't be read for a save (${store.ownerUnreadable} time(s)); nothing was saved over them.")
+                    sendPlaybackLog(auto = true)
+                }
             }
         }
         viewModelScope.launch {
@@ -2923,7 +2929,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun freeMemory(why: String, pictures: Boolean = true) {
         val before = Runtime.getRuntime().let { it.totalMemory() - it.freeMemory() } / 1_048_576
-        if (screen != Screen.SEARCH) { searchJob?.cancel(); searchResults = null; searchedFor = ""; searching = false }
+        if (screen != Screen.SEARCH && detailFrom != Screen.SEARCH && jumpedFrom != Screen.SEARCH) { searchJob?.cancel(); searchResults = null; searchedFor = ""; searching = false }
         if (guideQuery.isBlank()) { guideSearchJob?.cancel(); searchLive = emptyMap(); searchPool = emptyList(); guideSearchHits = GuideHits() }
         if (screen != Screen.DISCOVER) { discoverLists = emptyMap(); discoverLoadedAt.clear(); whereCache = emptyMap() }
         // Dec 18, 2026: other playlists' favorite channels are kept (dropping them showed My List empty on a TV).
@@ -3814,8 +3820,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun inMyList(key: String?) = key != null && prefs.myList.any { it.key == key }
 
     fun toggleMyList(item: VodItem) = updatePrefs {
+        if (it.myList.any { x -> x.key == item.key }) myListTakenOut[profile.id] = (myListTakenOut[profile.id] ?: 0) + 1
         it.copy(myList = if (it.myList.any { x -> x.key == item.key }) it.myList.filterNot { x -> x.key == item.key } else it.myList + item)
     }.also { syncAccountSoon() }
+
+    private var settingsUnreadableSaid = 0
+
+    /** Titles the viewer took out of My List here since it was last shared, per profile (Dec 19, 2026). */
+    private val myListTakenOut = HashMap<String, Int>()
 
     private var accountSoonJob: Job? = null
     /** For tests: what each profile hides was put back from the account (#46); the status line may move on. */
@@ -5023,6 +5035,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val doc = discoverDoc(pr, st.optJSONArray("keep"))
                 val dsig = doc.toString().hashCode().toString(16)
                 sentDisc[p.id] = dsig; builtDocs[p.id] = doc
+                // Dec 19, 2026 (owner: Evan's My List went from about 42 titles to 13): a My List that lost most of its
+                // titles at once (5 or more, over half) without the viewer taking them out here isn't sent; the TV
+                // takes the account's list back instead. The website can't check this itself (My List is locked).
+                val lastN = st.optJSONObject("base")?.optJSONArray("ids")?.length() ?: -1
+                val nowN = doc.optJSONArray("myList")?.length() ?: 0
+                val dropped = lastN - nowN
+                val bigLoss = lastN >= 0 && dropped >= 5 && dropped * 2 > lastN && (myListTakenOut[p.id] ?: 0) < dropped
+                if (bigLoss && st.has("disc") && st.optString("disc") != dsig) {
+                    playbackLog.add(com.avidviewer.tv.data.PlaybackLog.DEVICE, "", "My List: not shared; it went from $lastN to $nowN titles at once without them being taken out here. The account's list is put back.")
+                    st.put("discAt", 0L) // the account's list is applied below
+                } else
                 // base: when the account last gave this TV the list (its clock): it's only saved if nobody changed it since.
                 if (st.has("disc") && st.optString("disc") != dsig) { o.put("discover", org.json.JSONObject().put("blob", com.avidviewer.tv.data.History.lock(hk, doc)).put("at", System.currentTimeMillis()).put("base", st.optLong("discAt"))); discSent.add(p.id) }
             }
@@ -5190,6 +5213,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (why != discoverProblem) { discoverProblem = why; status = "Couldn't share My List with your other TVs: $why" }
                 }
                 p.id in discSent && o.optBoolean("discoverOk", true) -> {
+                    myListTakenOut.remove(p.id)
                     st.put("disc", sentDisc[p.id]).put("discAt", d?.optLong("at")?.takeIf { it > 0 } ?: System.currentTimeMillis())
                     builtDocs[p.id]?.let { st.put("base", discoverBase(it)) }
                     discoverProblem = ""
@@ -6612,14 +6636,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var lastHit: String? = null
 
     fun openHit(h: Hit) {
-        if (screen == Screen.SEARCH && h.kind in setOf("channel", "program", "movie", "episode")) { jumpedFrom = Screen.SEARCH; lastHit = hitId(h) }
+        // Dec 19, 2026 (owner): from Search only live TV plays at once; a movie, episode or series opens its page, and
+        // Back from that page goes back to the results, on the result that was chosen.
+        val fromSearch = screen == Screen.SEARCH
+        if (fromSearch && h.kind in setOf("channel", "program")) { jumpedFrom = Screen.SEARCH; lastHit = hitId(h) }
         when (h.kind) {
             "channel", "program" -> viewModelScope.launch {
                 switchPlaylist(h.playlistId)
                 openFullScreen(h.channelKey, PlayContext.GROUP)
             }
-            "movie", "episode" -> h.vod?.let { playVod(it) }
-            "series" -> h.vod?.let { openVodDetail(it) }
+            "movie", "episode", "series" -> h.vod?.let {
+                openVodDetail(it)
+                if (fromSearch) { detailFrom = Screen.SEARCH; lastHit = hitId(h) }
+            }
         }
     }
 
@@ -7119,6 +7148,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val had = vodDetail != null
         vodDetail = null; vodInfo = null; detailEpisodes = null; episodeMenu = null
         if (had && returnFocus && detailFrom == Screen.CONTINUE) { detailFrom = null; screen = Screen.CONTINUE; navMode = NavMode.COLLAPSED; cwFocusTick++; return }
+        if (had && returnFocus && detailFrom == Screen.SEARCH) { detailFrom = null; screen = Screen.SEARCH; navMode = NavMode.COLLAPSED; navFocusKey = lastHit; return }
         if (!returnFocus) detailFrom = null
         if (had && returnFocus) vodFocusBack++
     }

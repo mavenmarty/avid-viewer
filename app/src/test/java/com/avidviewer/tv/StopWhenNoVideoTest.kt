@@ -43,6 +43,24 @@ class StopWhenNoVideoTest {
         }
     }
 
+    /** Dec 19, 2026 (owner): a movie or series from Search opens its page, and Back goes back to the results. */
+    @Test
+    fun aTitleFromSearchOpensItsPageAndBackReturnsToTheResults() {
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("channels") { vm.channels.isNotEmpty() }
+        val pid = vm.channels.first().key.substringBefore(':')
+        vm.navSelect(Screen.SEARCH); idle(200)
+        for (kind in listOf("movie", "series")) {
+            val v = com.avidviewer.tv.data.VodItem("$pid:$kind-1", pid, kind, "Shifting Gears", null, "http://x/$kind")
+            vm.openHit(com.avidviewer.tv.ui.Hit(kind, pid, v.name, "", null, vod = v)); idle(200)
+            assertEquals("$kind: its page, nothing playing", v, vm.vodDetail)
+            assertEquals(0, vm.player.mediaItemCount)
+            vm.closeVodDetail(); idle(200)
+            assertEquals("$kind: back on Search", Screen.SEARCH, vm.screen)
+        }
+    }
+
     /** Dec 19, 2026 (owner): back on screen after a night away, the app opens on Continue watching, not last night's channel. */
     @Test
     fun backAfterAWhileOpensOnContinueWatching() {

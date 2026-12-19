@@ -155,7 +155,11 @@ class Store(private val context: Context) {
     }
 
     fun savePersonal(id: String, personal: JSONObject) = onPrefsThread {
-        if (id == Profile.OWNER) savePrefsFile(loadPrefsFile().withPersonal(personal))
+        if (id == Profile.OWNER) {
+            // Dec 19, 2026: not over a settings file that can't be read (that would put back the defaults for everything else).
+            val base = readPrefsFileOrNull()
+            if (base != null) savePrefsFile(base.withPersonal(personal)) else { ownerUnreadable++; CrashLog.note(context, "settings: couldn't be read; the owner's lists not saved this time") }
+        }
         else writeAtomic(File(profileDir(id), "personal.json"), personal.toString())
     }
 
@@ -186,6 +190,19 @@ class Store(private val context: Context) {
         return readSaved(File(dir, "prefs.json")) { Prefs.fromJson(JSONObject(it)) } ?: Prefs()
     }
 
+    /**
+     * Dec 19, 2026 (#70; the owner's favorites and My List were emptied): the settings file as it is, or null when it's
+     * there but can't be read. Saving another profile used to take the owner's own part from a file it couldn't read,
+     * which gave empty favorites, lists and My List, and wrote them back as the owner's.
+     */
+    private fun readPrefsFileOrNull(): Prefs? {
+        val f = File(dir, "prefs.json")
+        if (!f.exists() && !File(dir, "prefs.json.bak").exists()) return Prefs()
+        return readSaved(f) { Prefs.fromJson(JSONObject(it)) }
+    }
+    /** Times the owner's settings couldn't be read for a save (the save of the shared part was skipped). */
+    @Volatile var ownerUnreadable = 0
+
     private fun savePrefsFile(p: Prefs) = writeAtomic(File(dir, "prefs.json"), p.toJson().toString())
 
     /** The shared settings with profile [id]'s own (the current profile by default) in place of the owner's. */
@@ -207,8 +224,11 @@ class Store(private val context: Context) {
             runCatching {
                 if (who == Profile.OWNER) savePrefsFile(latest)
                 else {
-                    val owner = runCatching { personalOf(readPrefsFile()) }.getOrDefault(JSONObject())
-                    savePrefsFile(latest.withPersonal(owner))
+                    // The owner's own part is kept as it is on disk; if it can't be read, the shared part waits for
+                    // the next save rather than giving the owner empty lists.
+                    val owner = runCatching { readPrefsFileOrNull()?.let { personalOf(it) } }.getOrNull()
+                    if (owner != null) savePrefsFile(latest.withPersonal(owner))
+                    else { ownerUnreadable++; CrashLog.note(context, "settings: the owner's settings couldn't be read; shared settings not saved this time") }
                     writeAtomic(File(profileDir(who), "personal.json"), personalOf(latest).toString())
                 }
             }
