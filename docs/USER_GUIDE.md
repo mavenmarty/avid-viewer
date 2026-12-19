@@ -997,13 +997,22 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 
 ### 1.33.1 — December 19, 2026, 10:05 AM CT (current)
 
+**Release notes**
+
+- **Search opens a title's page.** Choosing a movie, episode or series in Search opens its page, where you can read about it, then play it or add it to My List. Back returns to your search results on the title you chose. Live channels still play right away.
+- **Opens on Continue watching after a while away.** When you come back to the app after 30 minutes or more (the TV was off, or you used another app), it opens on Continue watching instead of picking up last night's channel.
+- **My List channels from Continue watching.** A channel in My List opened from Continue watching plays in My List, so Channel Up/Down goes through My List rather than the channel's category.
+- **Back after an update.** An update started with **Update now** opens the app again once it's installed, where the TV allows it.
+- **Your favorites and My List are better protected.** A TV no longer saves empty favorites, lists or My List when it can't read its own settings, and a TV doesn't share a My List that suddenly lost most of its titles. On avidviewer.app, My List shows series and movies apart, you can add titles by name, and earlier versions are kept so they can be put back.
+
 **Change log**
 
-- Note favorites that don't name one of this TV's playlists (#70)
-- Open the app again after an update started with Update now
+- Search: movies, episodes and series open their page; Back returns to the results
+- Back on screen after 30 minutes away: Continue watching
 - From Continue watching, a channel in My List plays in My List
-- Back on screen after 30 minutes away, open on Continue watching
-- Search opens titles' pages; never save empty lists over unreadable settings; protect My List
+- The app opens again after Update now
+- Settings that can't be read aren't saved over; My List isn't shared after a sudden large loss
+- Playback log: favorites and list entries that don't name one of the TV's playlists (#70); profile switches
 
 ### 1.33.0 — December 18, 2026, 5:20 PM CT
 
