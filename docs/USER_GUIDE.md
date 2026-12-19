@@ -2,7 +2,7 @@
 
 <!-- The version below and the Release notes section are updated automatically after each published build
      (.github/workflows/user-guide.yml). Feature descriptions are written by hand. -->
-This guide covers **Avid Viewer 1.32.1**, the current public release. Avid Viewer is an IPTV player for Android TV and Fire TV. You bring your own provider (an Xtream Codes login or an M3U link); the app doesn't include any channels.
+This guide covers **Avid Viewer 1.33.0**, the current public release. Avid Viewer is an IPTV player for Android TV and Fire TV. You bring your own provider (an Xtream Codes login or an M3U link); the app doesn't include any channels.
 
 **Contents:** [Getting started](#1-getting-started) · [Main menu](#2-main-menu) · [TV Guide](#3-tv-guide) · [Full-screen playback](#4-full-screen-playback) · [Search](#5-search) · [Discover](#6-discover) · [Sports](#7-sports) · [Movies and Series](#8-movies-and-series) · [Settings](#9-settings) ([Profiles](#profiles)) · [Privacy](#10-privacy) · [Troubleshooting](#11-troubleshooting) · [Control4](#12-control4) · [Supplemental services](#13-supplemental-services) · [Cable & satellite](#14-using-your-cable-or-satellite-subscription) · [Free services](#15-free-services) · [Release notes](#release-notes)
 
@@ -995,7 +995,35 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 
 <!-- new-releases: entries for new builds are added automatically below this line -->
 
-### 1.32.1 — December 8, 2026, 7:10 PM CT (current)
+### 1.33.0 — December 18, 2026, 5:20 PM CT (current)
+
+**Release notes**
+
+- **"In use on another device."** When a playlist allows one stream at a time and it's already playing on another of your TVs, a message names that TV and offers **Stop it there and watch here**. If none of your TVs is playing it, the message says so, and the app keeps trying for 2 minutes. A stream the provider is still counting from just before a reconnect or channel change is tried again quietly first.
+- **Sound timing.** Some channels send their sound stamped far from their picture; the app lines them up. If the sound still doesn't match, **Picture & sound › Sound timing** moves it later or earlier for that channel. The setting is kept on your account, so every TV uses it. With the sound moved later, the channel starts once the matching picture arrives.
+- **Fewer channels that freeze or stay black.** A player that stops answering is replaced (up to 3 times in 10 minutes), the software video decoder takes over when the TV's own doesn't respond, a channel that shows a picture but won't play tries other ways to play, and a failed connection is tried again quietly before any message.
+- **One video window.** The same video moves and changes size between the previews (TV Guide, Sports) and full screen, so going full screen doesn't flash black, and the reason a channel won't play shows in the preview too.
+- **A new TV starts with your settings.** My List, Discover and your TMDB key come from your account as soon as another of your TVs is online, and your postal code (weather, suggested local channels) follows your account too. Turning **Suggest local channels** off on one TV turns it off on the others.
+- **Your favorites and lists are better protected.** A TV only replaces your account's favorites and lists when you change them on that TV, the website refuses a change that would remove most of them at once, and earlier versions are kept so they can be put back.
+- **Less likely to be closed by the TV.** On TVs short of memory the app lets go of what isn't on screen, and remote presses no longer wait on the TV's secure storage.
+- **Smoother live TV through short provider pauses.** The app keeps playing what's buffered and reconnects only when it's nearly used up.
+- **Fixes:** Remove from My List on combined channels (#66); a crash reading a playlist while it's being saved (#65); a hang in Match guide; hidden categories a TV had lost are put back; updating the app is no longer reported as a crash.
+
+**Change log**
+
+- In use on another device (HTTP 458): name the TV playing it and offer to stop it there; quiet retries first; keep trying for 2 minutes
+- Sound timing per channel, shared across the account's TVs; streams whose sound is stamped far from the picture are lined up
+- A stuck player is replaced; software video decoder when the TV's doesn't answer; a channel that shows a picture but won't play tries other ways to play
+- One video window between the previews and full screen
+- Failed connections are tried again quietly
+- New TVs get My List, Discover, the TMDB key and the postal code from the account; Suggest local channels follows the account
+- Favorites and lists: no silent overwrites, keys kept, website safeguards and history
+- Memory: let go of what isn't on screen when the TV is low; saved secrets opened once per run
+- Live reconnects wait until the buffer is nearly empty (#48)
+- Fixes: #65, #66, a Match guide hang, lost hidden categories put back, updates not reported as crashes
+- Playback log: sound format, pictures a stream sends, Sound timing, reconnect reasons
+
+### 1.32.1 — December 8, 2026, 7:10 PM CT
 
 **Release notes**
 

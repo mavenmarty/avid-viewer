@@ -1315,6 +1315,23 @@ class UsabilityTest {
      * Dec 17, 2026 (#67): a TV added to the account gets the history key from a TV that has it, locked with the new TV's
      * own public key (never readable on the website), so it has My List, Discover and the TMDB key without the passkey.
      */
+    /** #70 (Dec 18, 2026): favorites that don't name one of this TV's playlists are counted in the playback log, by kind only. */
+    @Test
+    fun favoritesThatNameNoPlaylistHereAreNoted() {
+        FakeAvidSite().use { site ->
+            linkForTest(site)
+            site.profileMap = mapOf("main" to "acctDad")
+            site.profiles = org.json.JSONArray().put(org.json.JSONObject().put("id", "acctDad").put("name", "Dad").put("parent", true).put("color", 0).put("pin", "")
+                .put("playlists", org.json.JSONArray()).put("visibility", org.json.JSONObject()))
+            rule.runOnIdle { vm.updatePrefs { it.copy(favorites = it.favorites + "gonePlaylist:123" + "gonePlaylist:124") } }
+            rule.runOnIdle { vm.syncAccountPlaylists() }
+            waitFor("noted") { vm.playbackLog.text().contains("Lists check (#70)") }
+            val line = vm.playbackLog.text().lines().first { it.contains("Lists check") }
+            assertTrue(line, line.contains("2 don't name one of this TV's") && line.contains("2 name none known"))
+            assertFalse("never the channel ids", line.contains("123"))
+        }
+    }
+
     @Test
     fun aTvWithTheHistoryKeyPassesItToANewTv() {
         FakeAvidSite().use { site ->
