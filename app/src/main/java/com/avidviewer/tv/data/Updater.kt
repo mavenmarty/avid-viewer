@@ -195,6 +195,32 @@ object Updater {
     }
 }
 
+/**
+ * Dec 18, 2026 (owner: "Can we re-launch the app after install is complete"): an update started with Update now opens
+ * the app again once Android has replaced it. Only within 15 minutes of choosing Update now, so an update put on by
+ * other means (a file manager, the Downloader app) doesn't open it by surprise.
+ */
+class RelaunchAfterUpdate : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val p = context.getSharedPreferences(PREFS, 0)
+        val asked = p.getLong(KEY, 0L)
+        p.edit().remove(KEY).apply()
+        if (asked == 0L || System.currentTimeMillis() - asked > 15 * 60_000L) return
+        val open = context.packageManager.getLaunchIntentForPackage(context.packageName)
+            ?: context.packageManager.getLeanbackLaunchIntentForPackage(context.packageName) ?: return
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        runCatching { context.startActivity(open) }
+    }
+
+    companion object {
+        private const val PREFS = "relaunch"
+        private const val KEY = "asked"
+        /** Update now was chosen: open the app again after the install. */
+        fun remember(context: Context) { context.getSharedPreferences(PREFS, 0).edit().putLong(KEY, System.currentTimeMillis()).commit() }
+    }
+}
+
 /** True when updates install without Android's install screen (see [Updater.install]). */
 val installsWithoutAsking: Boolean get() = Build.VERSION.SDK_INT >= 31
 

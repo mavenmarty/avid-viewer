@@ -51,6 +51,12 @@
             </intent-filter>
         </activity>
         <receiver android:name=".data.UpdateReceiver" android:exported="false" />
+        <!-- Dec 18, 2026: opens the app again after an update started with Update now. -->
+        <receiver android:name=".data.RelaunchAfterUpdate" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.updates"
