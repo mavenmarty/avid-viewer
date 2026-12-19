@@ -54,8 +54,8 @@ class StopWhenNoVideoTest {
         for (kind in listOf("movie", "series")) {
             val v = com.avidviewer.tv.data.VodItem("$pid:$kind-1", pid, kind, "Shifting Gears", null, "http://x/$kind")
             vm.openHit(com.avidviewer.tv.ui.Hit(kind, pid, v.name, "", null, vod = v)); idle(200)
-            assertEquals("$kind: its page, nothing playing", v, vm.vodDetail)
-            assertEquals(0, vm.player.mediaItemCount)
+            assertEquals("$kind: its page", v, vm.vodDetail)
+            assertEquals("$kind: not playing", null, vm.vodPlaying)
             vm.closeVodDetail(); idle(200)
             assertEquals("$kind: back on Search", Screen.SEARCH, vm.screen)
         }
