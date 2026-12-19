@@ -7990,6 +7990,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     internal fun accountInfoVersionForTests() = accountInfo().appVersion
 
     /** The app came on screen ([now]): a new opening when it started, or after 30 minutes away. */
+    /**
+     * Dec 19, 2026 (owner: turning the TV on in the morning brought the app back in full screen on last night's channel,
+     * in its category, instead of on Continue watching): back on screen after 30 minutes or more away (the TV was
+     * off, or another app was used), the app starts over like a new launch: nothing resumes playing, and it opens
+     * on Continue watching. Returns true when it did, so the caller doesn't start the player again.
+     */
+    fun backAfterAWhile(now: Long = System.currentTimeMillis()): Boolean {
+        val away = account.awaySince
+        if (!openedThisRun || away <= 0L || now - away < 30 * 60_000L) return false
+        trail("back after ${(now - away) / 60_000} min away: Continue watching")
+        recordWatch()
+        player.stop(); player.clearMediaItems()
+        vodPlaying = null; playerError = null
+        navSelect(Screen.CONTINUE)
+        previewDeferred = currentKey != null // the guide's preview starts again when Live TV is opened
+        return true
+    }
+
     fun onAppOpened(now: Long = System.currentTimeMillis()) {
         val v = accountInfo().appVersion
         val fresh = !openedThisRun || now - account.awaySince > 30 * 60_000L

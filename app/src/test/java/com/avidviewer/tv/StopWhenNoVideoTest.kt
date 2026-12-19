@@ -43,6 +43,23 @@ class StopWhenNoVideoTest {
         }
     }
 
+    /** Dec 19, 2026 (owner): back on screen after a night away, the app opens on Continue watching, not last night's channel. */
+    @Test
+    fun backAfterAWhileOpensOnContinueWatching() {
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("channels") { vm.channels.isNotEmpty() }
+        vm.onAppOpened()
+        vm.openFullScreen(vm.channels.first().key, com.avidviewer.tv.ui.PlayContext.GROUP); idle(300)
+        assertEquals(Screen.PLAYER, vm.screen)
+        vm.stop(); vm.onAppExit()
+        val now = System.currentTimeMillis()
+        assertFalse("a few minutes away: back where it was", vm.backAfterAWhile(now + 5 * 60_000L))
+        assertTrue(vm.backAfterAWhile(now + 8 * 3_600_000L)); idle(300)
+        assertEquals(Screen.CONTINUE, vm.screen)
+        assertEquals("nothing resumes playing", 0, vm.player.mediaItemCount)
+    }
+
     /** Dec 18, 2026 (owner): a channel in My List, opened from Continue watching, steps through My List. */
     @Test
     fun aMyListChannelFromContinueWatchingStepsThroughMyList() {
