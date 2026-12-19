@@ -4695,7 +4695,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         cwFocusKey = "live:$key"; cwFocusNear = cwNeighbours("live:$key")
         val c = channel(key) ?: liveCardChannels[key] ?: run { status = "That channel isn't in your playlists on this TV."; return }
         trail("continue watching: live")
-        openFullScreen(c.key, PlayContext.GROUP)
+        // Dec 18, 2026 (owner: from Continue watching, Channel Up on a channel in My List went to the next channel of
+        // its category): a channel in My List plays in My List, so Channel Up/Down goes through My List.
+        if (isFavorite(c.key)) {
+            ensureFavoriteData()
+            val favs = favoriteChannels()
+            val f = favs.firstOrNull { it.key == c.key } ?: favs.firstOrNull { x -> channelVersions[c.key]?.any { it.key == x.key } == true }
+            openFullScreen(f?.key ?: c.key, PlayContext.FAVORITES)
+        } else openFullScreen(c.key, PlayContext.GROUP)
         jumpedFrom = Screen.CONTINUE; lastHit = null
     }
 
