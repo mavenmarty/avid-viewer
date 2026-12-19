@@ -83,6 +83,10 @@ class PlaybackMonitor(
     // ---- Reconnecting (Nov 15) ----
     /** Reconnects the stream ([live]: at the live point; else where it was). Set by AppViewModel. */
     var onReconnect: ((live: Boolean, full: Boolean, otherDecoder: Boolean) -> Unit)? = null
+    /** Dec 19, 2026: reconnects got no data three times running; returns true when a new player was made. */
+    var onStuckAfterReconnect: ((why: String) -> Boolean)? = null
+    /** How many reconnects in a row ended with the buffer still not growing (reset when it plays again). */
+    private var dryReconnects = 0
     private val reconnects = ArrayDeque<Long>()
     private var reconnectAt = 0L
     private var reconnectWhy = ""
@@ -116,7 +120,7 @@ class PlaybackMonitor(
         endStall(left = true)
         endPicture()
         this.live = live
-        startedAt = clock(); reconnects.clear(); reconnectAt = 0; slowReconnect = false; pictureReconnects = 0; decoderSwitched = false
+        startedAt = clock(); reconnects.clear(); reconnectAt = 0; slowReconnect = false; pictureReconnects = 0; decoderSwitched = false; dryReconnects = 0
         stallAt = 0; resumedAt = 0; stallStarts.clear(); lastStallEnd = 0; stutterCount = 0; stutterSince = 0; lastBufferEnd = 0; bufferGrewAt = startedAt; minuteAt = 0
         DataFlow.lastBytesAt = startedAt
         name = log.label(key, live)
@@ -236,6 +240,7 @@ class PlaybackMonitor(
         if (reconnectAt > 0 && player.isPlaying && now - reconnectAt in 1..60_000 && reconnectWhy.isNotEmpty()) {
             put(PlaybackLog.RECOVER, "Playing again ${((now - reconnectAt) / 1000).coerceAtLeast(1)} s after reconnecting ($reconnectWhy).")
             reconnectWhy = ""
+            dryReconnects = 0
         }
         while (reconnects.isNotEmpty() && now - reconnects.first() > 180_000) reconnects.removeFirst()
         val stops = stallStarts.count { now - it <= 30_000 }
@@ -253,6 +258,15 @@ class PlaybackMonitor(
             // or every 15 s for a still picture (#30: the sound goes on, so a frozen picture is all the viewer sees).
             if (!slowReconnect) { slowReconnect = true; put(PlaybackLog.RECOVER, "Reconnecting less often: 3 reconnects in 3 minutes ($why); trying every ${(if (picture) SLOW_PICTURE_MS else SLOW_RECONNECT_MS) / 1000} s while it stays stuck.") }
             if (!mayReconnect(now, reconnects, if (picture) SLOW_PICTURE_MS else SLOW_RECONNECT_MS)) return
+        }
+        // Dec 19, 2026: the third reconnect in a row that found the buffer still not growing: a new player instead.
+        if (why.startsWith("waiting") && reconnectAt > 0 && now - reconnectAt < 60_000) dryReconnects++ else if (!why.startsWith("waiting")) dryReconnects = 0
+        if (dryReconnects >= 3 && onStuckAfterReconnect?.invoke(why) == true) {
+            dryReconnects = 0
+            reconnects.addLast(now); endStall(left = false)
+            reconnectAt = now; reconnectWhy = "a new player"
+            DataFlow.lastBytesAt = now; bufferGrewAt = now; stallStarts.clear()
+            return
         }
         if (picture) pictureReconnects++
         // #30: a second still picture on a channel (a reconnect didn't cure it): the TV's other video decoder.
@@ -273,6 +287,14 @@ class PlaybackMonitor(
      * Whether this stream may change decoder for a freeze: back to the TV's own decoder at any time, or to the software
      * one when it can keep up with the stream ([com.avidviewer.tv.data.Decoders.softwareCanKeepUp]).
      */
+    /** Dec 19, 2026: several decoding errors on the TV's own decoder in 2 minutes: the software decoder took the stream. */
+    fun decoderErrorsToSoftware(code: String, count: Int) =
+        put(PlaybackLog.RECOVER, "$count decoding errors ($code) in 2 minutes on the TV's video decoder: switched this stream to the software decoder.")
+
+    /** Dec 19, 2026: reconnects found no data three times running. */
+    fun playerReplacedStuck(why: String, limit: Boolean) = put(PlaybackLog.RECOVER,
+        if (limit) "Reconnects found no data three times running ($why); already started a new player 3 times in 10 minutes, so not again." else "Reconnects found no data three times running ($why): started a new player.")
+
     private fun mayUseOtherDecoder(): Boolean {
         if (decoderName.isNotEmpty() && com.avidviewer.tv.data.Decoders.isSoftware(decoderName)) return true
         val f = player.videoFormat ?: return false
