@@ -1193,6 +1193,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         watchVideoOnScreen()
         // Nov 15: the stream is reopened when the picture sticks or the data stops (PlaybackMonitor.checkReconnect).
         playback.onReconnect = { live, full, other -> reconnectStream(live, full, other) }
+        playback.onStuckAfterReconnect = { why -> newPlayerWhenStuck(why) }
         viewModelScope.launch {
             var tick = 0
             while (true) {
@@ -7791,6 +7792,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    /**
+     * Dec 19, 2026 (owner, Graham: "All TV Channels locked up… cycles through channels but never lands on a working
+     * one"): reconnects that got no data three times running left a player that no channel could start on, and only
+     * a TV timeout used to replace it. Now that replaces it too (shares the 3-in-10-minutes limit).
+     */
+    private fun newPlayerWhenStuck(why: String): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        while (rebuiltAt.isNotEmpty() && now - rebuiltAt.first() > 10 * 60_000L) rebuiltAt.removeFirst()
+        val again = rebuiltAt.size >= 3
+        playback.playerReplacedStuck(why, again)
+        if (again) return false
+        rebuiltAt.addLast(now)
+        trail("new player: no data after reconnecting")
+        playerError = null
+        rebuildPlayer()
+        return true
+    }
+
     /** Releases the player and builds a new one, carrying over what it was playing, where, and the chosen tracks. */
     private fun rebuildPlayer() {
         val old = player
@@ -7877,6 +7896,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         while (times.isNotEmpty() && now - times.first() > 30 * 60_000L) times.removeFirst()
         times.addLast(now)
         if (times.size >= 2) {
+            // Dec 19, 2026 (owner, Graham's Fire TV: the TV's own decoder failed on one 1080p channel 7 times in a
+            // minute, restarted on it each time): 3 or more in 2 minutes on the TV's own decoder, the software decoder
+            // takes this stream over, when it can keep up with it.
+            val f = player.videoFormat
+            val recent = times.count { now - it < 2 * 60_000L }
+            if (recent >= 3 && !decoders.usesOther(key) && !decoders.allSoftware &&
+                (f == null || f.width <= 0 || com.avidviewer.tv.data.Decoders.softwareCanKeepUp(f.width, f.height, f.frameRate, f.sampleMimeType ?: f.codecs))) {
+                decoders.switch(key)
+                times.clear()
+                playback.decoderErrorsToSoftware(error.errorCodeName, recent)
+                reconnectStream(live = vodPlaying == null, full = true)
+                return true
+            }
             if (times.count { now - it < 10 * 60_000L } > 4) return false // the switch, then 3 restarts on this decoder
             playback.decoderErrorAgain(error.errorCodeName)
             reconnectStream(live = vodPlaying == null, full = true)

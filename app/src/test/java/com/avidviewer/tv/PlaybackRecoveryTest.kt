@@ -211,6 +211,27 @@ class PlaybackRecoveryTest {
     }
 
     /**
+     * Dec 19, 2026 (Graham's Fire TV: 7 decoding errors in a minute on the TV's own decoder, restarted on it each time):
+     * 3 in 2 minutes on the TV's own decoder hand the stream to the software decoder.
+     */
+    @Test
+    fun repeatedDecodingErrorsOnTheTvsDecoderGoToTheSoftwareDecoder() {
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("a channel") { vm.currentKey != null }
+        val key = vm.currentKey!!
+        val err = PlaybackException("decoder", null, PlaybackException.ERROR_CODE_DECODING_FAILED)
+        vm.playerFailedForTests(err)                      // 1st: switched once (the #32 rule)
+        vm.playingAgainForTests(); vm.playerFailedForTests(err) // 2nd: stays
+        vm.decoders.switch(key)                            // back on the TV's own decoder, as in the log
+        assertFalse(vm.decoders.usesOther(key))
+        vm.playingAgainForTests(); vm.playerFailedForTests(err) // 3rd in 2 minutes, on the TV's decoder
+        assertTrue("now on the software decoder", vm.decoders.usesOther(key))
+        assertNull(vm.playerError)
+        assertTrue(vm.playbackLog.entries().any { it.kind == PlaybackLog.RECOVER && it.text.contains("switched this stream to the software decoder") })
+    }
+
+    /**
      * #58 (Dec 8, 2026): a movie whose file this TV can't read (its container) plays another copy of it; when every
      * copy fails, the message says it's the file format, in words for a title.
      */

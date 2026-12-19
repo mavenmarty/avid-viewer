@@ -2,7 +2,7 @@
 
 <!-- The version below and the Release notes section are updated automatically after each published build
      (.github/workflows/user-guide.yml). Feature descriptions are written by hand. -->
-This guide covers **Avid Viewer 1.33.0**, the current public release. Avid Viewer is an IPTV player for Android TV and Fire TV. You bring your own provider (an Xtream Codes login or an M3U link); the app doesn't include any channels.
+This guide covers **Avid Viewer 1.33.1**, the current public release. Avid Viewer is an IPTV player for Android TV and Fire TV. You bring your own provider (an Xtream Codes login or an M3U link); the app doesn't include any channels.
 
 **Contents:** [Getting started](#1-getting-started) · [Main menu](#2-main-menu) · [TV Guide](#3-tv-guide) · [Full-screen playback](#4-full-screen-playback) · [Search](#5-search) · [Discover](#6-discover) · [Sports](#7-sports) · [Movies and Series](#8-movies-and-series) · [Settings](#9-settings) ([Profiles](#profiles)) · [Privacy](#10-privacy) · [Troubleshooting](#11-troubleshooting) · [Control4](#12-control4) · [Supplemental services](#13-supplemental-services) · [Cable & satellite](#14-using-your-cable-or-satellite-subscription) · [Free services](#15-free-services) · [Release notes](#release-notes)
 
@@ -995,7 +995,26 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 
 <!-- new-releases: entries for new builds are added automatically below this line -->
 
-### 1.33.0 — December 18, 2026, 5:20 PM CT (current)
+### 1.33.1 — December 19, 2026, 10:05 AM CT (current)
+
+**Release notes**
+
+- **Search opens a title's page.** Choosing a movie, episode or series in Search opens its page, where you can read about it, then play it or add it to My List. Back returns to your search results on the title you chose. Live channels still play right away.
+- **Opens on Continue watching after a while away.** When you come back to the app after 30 minutes or more (the TV was off, or you used another app), it opens on Continue watching instead of picking up last night's channel.
+- **My List channels from Continue watching.** A channel in My List opened from Continue watching plays in My List, so Channel Up/Down goes through My List rather than the channel's category.
+- **Back after an update.** An update started with **Update now** opens the app again once it's installed, where the TV allows it.
+- **Your favorites and My List are better protected.** A TV no longer saves empty favorites, lists or My List when it can't read its own settings, and a TV doesn't share a My List that suddenly lost most of its titles. On avidviewer.app, My List shows series and movies apart, you can add titles by name, and earlier versions are kept so they can be put back.
+
+**Change log**
+
+- Search: movies, episodes and series open their page; Back returns to the results
+- Back on screen after 30 minutes away: Continue watching
+- From Continue watching, a channel in My List plays in My List
+- The app opens again after Update now
+- Settings that can't be read aren't saved over; My List isn't shared after a sudden large loss
+- Playback log: favorites and list entries that don't name one of the TV's playlists (#70); profile switches
+
+### 1.33.0 — December 18, 2026, 5:20 PM CT
 
 **Release notes**
 
