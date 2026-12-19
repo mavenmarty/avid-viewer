@@ -252,6 +252,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Opens profile [id] (from Who's watching? or the switcher), asking for its PIN when it has to. */
     fun chooseProfile(id: String) {
         val p = profiles.get(id) ?: return
+        // #70: profile switches go in the playback log (which one by place, never its name).
+        if (p.id != profile.id) runCatching { playbackLog.add(com.avidviewer.tv.data.PlaybackLog.DEVICE, "", "Profile switched: profile ${profiles.list.indexOf(p) + 1} of ${profiles.list.size}") }
         profileSwitcher = false
         if (p.id == profile.id && !choosingProfile) return
         if (profiles.needsPin(p)) {
@@ -5232,6 +5234,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun ls(a: org.json.JSONArray?) = if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) }.filter { it.isNotEmpty() }
     private fun sigOf(o: org.json.JSONObject) = o.toString().hashCode().toString(16)
 
+    /**
+     * #70 (Dec 18, 2026): a profile's favorites once held keys this TV couldn't match to its playlists (13 in My List's
+     * count, none in the list), and that list later replaced the account's. This notes, in the playback log, how many
+     * favorites and list entries don't name one of this TV's playlists, and what they name instead: one of the account's
+     * playlists (written in the account's terms) or nothing known. Only counts and kinds, never channel ids or names.
+     * The first time a profile has any (and at most once a day after), the playback log is sent.
+     */
+    private val listsDiag by lazy { getApplication<android.app.Application>().getSharedPreferences("lists-check", 0) }
+    private fun checkListKeys(pr: Prefs, toRemote: Map<String, String>, n: Int, of: Int, current: Boolean) {
+        val here = playlists.map { it.id }.toSet()
+        if (here.isEmpty()) return
+        val keys = pr.favorites + pr.lists.flatMap { it.keys }
+        val pids = keys.map { it.substringBefore(':') }.filter { it !in here }
+        val inAccountTerms = pids.count { it in toRemote.values }
+        val unknown = pids.size - inAccountTerms
+        val tag = "p$n"
+        if (pids.isEmpty()) { listsDiag.edit().putInt(tag, 0).apply(); return }
+        val before = listsDiag.getInt(tag, 0)
+        val now = System.currentTimeMillis()
+        val firstTime = before == 0
+        if (!firstTime && now - listsDiag.getLong("$tag-at", 0L) < 24 * 3_600_000L) return
+        listsDiag.edit().putInt(tag, pids.size).putLong("$tag-at", now).apply()
+        playbackLog.add(com.avidviewer.tv.data.PlaybackLog.DEVICE, "", "Lists check (#70), profile $n of $of${if (current) ", on screen" else ""}: " +
+            "${keys.size} favorites and list entries; ${pids.size} don't name one of this TV's ${here.size} playlists " +
+            "($inAccountTerms name one of the account's playlists, $unknown name none known)" +
+            "; ${pr.favorites.size} favorites${if (firstTime) "; first seen now" else ""}.")
+        sendPlaybackLog(auto = true)
+    }
+
     /** [p]'s favorites and lists as the account sees them (account playlists only; others stay on this device). */
     private fun listsDocOf(p: Prefs, toRemote: Map<String, String>, accountDoc: org.json.JSONObject?): org.json.JSONObject {
         // Keys for account playlists this device doesn't have are kept as the account has them.
@@ -5315,6 +5346,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         for (p in accProfiles) {
             val st = ps.optJSONObject(p.remoteId)
             val pr = if (p.id == profile.id) prefs else withContext(Dispatchers.IO) { store.loadPrefs(p.id) }
+            checkListKeys(pr, toRemote, accProfiles.indexOf(p) + 1, accProfiles.size, p.id == profile.id)
             val (doc, sig) = withContext(Dispatchers.Default) { listsDocOf(pr, toRemote, st?.optJSONObject("d")).let { it to sigOf(it) } }
             st?.optString("h")?.takeIf { it.isNotEmpty() }?.let { kp.put(p.remoteId, it) }
             if (st == null || st.optString("s") != sig) {
