@@ -371,6 +371,39 @@ fun StreamStoppedDialog(vm: AppViewModel) {
     LaunchedEffect(Unit) { focusWhenReady(vm) { runCatching { first.requestFocus() }.isSuccess } }
 }
 
+/** Dec 20, 2026 (owner): 4 hours with no button pressed while something plays. Any button answers (MainActivity). */
+@Composable
+fun StillWatchingDialog(vm: AppViewModel) {
+    val asked = vm.stillWatchingAsked ?: return
+    var left by remember(asked) { mutableStateOf((vm.stillWatchingAnswerMs / 1000).toInt()) }
+    LaunchedEffect(asked) { while (left > 0) { kotlinx.coroutines.delay(1_000); left-- } }
+    AlertDialog(
+        onDismissRequest = { vm.keepWatching() },
+        containerColor = C.Surface,
+        modifier = Modifier.testTag("still-watching"),
+        title = { Text("Still watching?", color = C.Text, fontWeight = FontWeight.Bold) },
+        text = { Label("Press any button to keep watching. Otherwise playback stops in $left seconds.", size = 15.sp, color = C.Soft, lines = 3) },
+        confirmButton = { TvButton("Keep watching", primary = true) { vm.keepWatching() } },
+    )
+}
+
+/** After "Still watching?" went unanswered, or the TV's HDMI connection went away: said once, on Continue watching. */
+@Composable
+fun StoppedUnwatchedDialog(vm: AppViewModel) {
+    val why = vm.stoppedUnwatched
+    if (why.isEmpty() || vm.screen == Screen.PLAYER) return
+    val first = remember { FocusRequester() }
+    AlertDialog(
+        onDismissRequest = { vm.dismissStoppedUnwatched() },
+        containerColor = C.Surface,
+        modifier = Modifier.testTag("stopped-unwatched"),
+        title = { Text("Playback stopped", color = C.Text, fontWeight = FontWeight.Bold) },
+        text = { Label("$why Pick up where you left off in Continue watching.", size = 15.sp, color = C.Soft, lines = 4) },
+        confirmButton = { TvButton("OK", primary = true, modifier = Modifier.focusRequester(first)) { vm.dismissStoppedUnwatched() } },
+    )
+    LaunchedEffect(Unit) { focusWhenReady(vm) { runCatching { first.requestFocus() }.isSuccess } }
+}
+
 /**
  * Dec 16, 2026 (owner): the provider says the subscription's streams are all in use (HTTP 458): where, and a way to stop
  * it on the other device when it's on this account.

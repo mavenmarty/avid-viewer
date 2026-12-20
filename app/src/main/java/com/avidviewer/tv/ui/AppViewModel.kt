@@ -1146,7 +1146,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             while (true) { if (account.linked) runCatching { reportPlaying() }; runCatching { noteLive() }; delay(15_000) }
         }
         viewModelScope.launch {
-            while (true) { delay(10_000); runCatching { idleToFullScreen() } }
+            while (true) { delay(10_000); runCatching { idleToFullScreen() }; runCatching { checkStillWatching() } }
         }
         // The catalog's hidden marks belong to one profile: put this profile's in place if another's are there,
         // or (a Kids profile) its categories may have changed.
@@ -5637,6 +5637,85 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (nowUptime - maxOf(lastKeyAt, idleFrom) < idleFullScreenMs) return
         trail("menus idle: full screen")
         openFullScreen(key, if (screen == Screen.SPORTS) PlayContext.SPORTS else PlayContext.GROUP)
+    }
+
+    // ---------------- Still watching? and HDMI (Dec 20, 2026) ----------------
+    /**
+     * Owner (Dec 20): the Bedroom TV kept a channel playing for hours with the TV turned off, because the app keeps
+     * the Fire TV awake while video plays. After [stillWatchingMs] with no button pressed, "Still watching?" asks;
+     * no answer within [stillWatchingAnswerMs] stops playback and goes to Continue watching. Settings › Playback can
+     * turn it off. The TV's HDMI connection going away stops playback straight away ([hdmiChanged]).
+     */
+    internal var stillWatchingMs = 4 * 60 * 60_000L
+    internal var stillWatchingAnswerMs = 60_000L
+    /** When "Still watching?" was put on screen (uptime), or null when it isn't showing. */
+    var stillWatchingAsked by mutableStateOf<Long?>(null); private set
+    /** Why playback was stopped by this check, shown once when someone comes back ("" = nothing to show). */
+    var stoppedUnwatched by mutableStateOf(""); private set
+    /** After a stop with nobody watching, the Fire TV may sleep again (MainActivity lets go of keep-screen-on). */
+    var mayLetTvSleep by mutableStateOf(false); private set
+
+    internal fun checkStillWatching(nowUptime: Long = android.os.SystemClock.uptimeMillis()) {
+        val asked = stillWatchingAsked
+        if (asked != null) {
+            if (!isStreaming()) { stillWatchingAsked = null; return }
+            if (nowUptime - asked >= stillWatchingAnswerMs) {
+                stillWatchingAsked = null
+                playback.stoppedNobodyWatching()
+                stopNobodyWatching("Playback stopped because no button was pressed for ${stillWatchingMs / 3_600_000} hours and nobody answered \"Still watching?\".")
+            }
+            return
+        }
+        if (!prefs.stillWatchingCheck || !onScreen || !isStreaming() || !player.playWhenReady) return
+        if (nowUptime - maxOf(lastKeyAt, idleFrom) < stillWatchingMs) return
+        trail("still watching? asked")
+        playback.askedStillWatching((stillWatchingMs / 3_600_000).toInt())
+        stillWatchingAsked = nowUptime
+    }
+
+    /** A button was pressed while "Still watching?" was showing: keep playing. */
+    fun keepWatching() {
+        if (stillWatchingAsked == null) return
+        stillWatchingAsked = null
+        lastKeyAt = android.os.SystemClock.uptimeMillis() // the key was used up before the screens saw it
+        playback.keptWatching()
+    }
+
+    /** A button was pressed: the Fire TV is in use, so it stays awake again. */
+    fun pressedAKey() { if (mayLetTvSleep) mayLetTvSleep = false }
+
+    fun dismissStoppedUnwatched() { stoppedUnwatched = "" }
+
+    private var hdmiOffJob: Job? = null
+    /**
+     * The TV's HDMI connection changed (MainActivity, from the TV's HDMI audio plug broadcast). Gone for 3 s while
+     * something plays (a brief drop when a receiver switches inputs doesn't count): playback stops.
+     */
+    fun hdmiChanged(connected: Boolean) {
+        hdmiOffJob?.cancel(); hdmiOffJob = null
+        if (connected) return
+        trail("hdmi disconnected")
+        hdmiOffJob = viewModelScope.launch {
+            delay(3_000)
+            if (!isStreaming()) return@launch
+            playback.stoppedTvDisconnected()
+            stopNobodyWatching("Playback stopped because the TV was turned off or switched to another input.")
+        }
+    }
+
+    private fun stopNobodyWatching(why: String) {
+        trail("stopped: nobody watching")
+        stillWatchingAsked = null
+        osd = null; avPanel = false
+        playback.finished()
+        if (vodPlaying != null) saveResumePoint()
+        recordWatch()
+        player.stop(); player.clearMediaItems()
+        vodPlaying = null; playerError = null; jumpedFrom = null
+        navSelect(Screen.CONTINUE)
+        previewDeferred = currentKey != null
+        stoppedUnwatched = why
+        mayLetTvSleep = true
     }
 
     fun closeFullScreen() {

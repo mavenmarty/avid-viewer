@@ -295,6 +295,12 @@ class PlaybackMonitor(
     fun playerReplacedStuck(why: String, limit: Boolean) = put(PlaybackLog.RECOVER,
         if (limit) "Reconnects found no data three times running ($why); already started a new player 3 times in 10 minutes, so not again." else "Reconnects found no data three times running ($why): started a new player.")
 
+    /** Dec 20, 2026: "Still watching?" was asked and nobody answered, or the TV's HDMI connection went away. */
+    fun askedStillWatching(hours: Int) = put(PlaybackLog.DEVICE, "No button pressed for $hours hours: asked \"Still watching?\".")
+    fun keptWatching() = put(PlaybackLog.DEVICE, "Still watching: a button was pressed.")
+    fun stoppedNobodyWatching() = put(PlaybackLog.DEVICE, "Stopped playback: nobody answered \"Still watching?\" within a minute.")
+    fun stoppedTvDisconnected() = put(PlaybackLog.DEVICE, "Stopped playback: the TV's HDMI connection went away (the TV was turned off or switched to another input).")
+
     private fun mayUseOtherDecoder(): Boolean {
         if (decoderName.isNotEmpty() && com.avidviewer.tv.data.Decoders.isSoftware(decoderName)) return true
         val f = player.videoFormat ?: return false

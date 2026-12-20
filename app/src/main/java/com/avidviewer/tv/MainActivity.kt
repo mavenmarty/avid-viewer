@@ -5,6 +5,8 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,6 +34,13 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         coil.Coil.setImageLoader(com.avidviewer.tv.ui.Images.imageLoader(applicationContext))
         val genuine = com.avidviewer.tv.data.Integrity.isGenuine(this)
+        // Dec 20, 2026: after a stop with nobody watching, the Fire TV may go to its screensaver and sleep again.
+        lifecycleScope.launch {
+            androidx.compose.runtime.snapshotFlow { vm.mayLetTvSleep }.collect { sleep ->
+                if (sleep) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = C.Accent, background = C.Bg, surface = C.Surface)) {
                 if (genuine) AppRoot(vm) else TamperBlock()
@@ -42,6 +51,13 @@ class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         // Nov 21, 2026: the start-up screen gives the TV a head start; remote keys wait until it closes.
         if (vm.startSplash) return true
+        // Dec 20, 2026: any button answers "Still watching?" (and is used up, with its release); any button wakes the TV.
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) vm.pressedAKey()
+        if (vm.stillWatchingAsked != null) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN) { vm.keepWatching(); swallowUp = event.keyCode }
+            return true
+        }
+        if (swallowUp == event.keyCode) { if (event.action == android.view.KeyEvent.ACTION_UP) swallowUp = -1; return true }
         // A held OK that opened options: its repeats and release go nowhere (Dec 3, 2026).
         if (com.avidviewer.tv.ui.MenuKey.swallowOk && (event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
                 event.keyCode == android.view.KeyEvent.KEYCODE_ENTER || event.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER)) {
@@ -61,6 +77,21 @@ class MainActivity : ComponentActivity() {
         if (!handled && event.action == android.view.KeyEvent.ACTION_DOWN && !vm.anyFocus && event.keyCode in rescueKeys) vm.focusRescue++
         return handled
     }
+
+    private var swallowUp = -1
+
+    /**
+     * Dec 20, 2026 (owner): the TV's HDMI connection went away (turned off, another input): playback stops
+     * ([AppViewModel.hdmiChanged]). The first, sticky answer when registering is the state now, not a change.
+     */
+    private val hdmiReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+            if (isInitialStickyBroadcast) return
+            val state = intent.getIntExtra(android.media.AudioManager.EXTRA_AUDIO_PLUG_STATE, -1)
+            if (state >= 0) vm.hdmiChanged(state == 1)
+        }
+    }
+    private var hdmiRegistered = false
 
     private val rescueKeys = setOf(
         android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN,
@@ -82,6 +113,7 @@ class MainActivity : ComponentActivity() {
         // Leaving the app (Home button or Back) stops playback so it doesn't run in the background.
         vm.stop()
         vm.onAppExit()
+        if (hdmiRegistered) { runCatching { unregisterReceiver(hdmiReceiver) }; hdmiRegistered = false }
     }
 
     override fun onStart() {
@@ -90,6 +122,11 @@ class MainActivity : ComponentActivity() {
         com.avidviewer.tv.data.CrashLog.inUse(this)
         if (android.os.Build.FINGERPRINT != "robolectric") com.avidviewer.tv.data.CrashLog.watchMainThread(this) { vm.screen.name.lowercase() }
         vm.resetIdle()
+        vm.pressedAKey()
+        if (!hdmiRegistered) hdmiRegistered = runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(this, hdmiReceiver,
+                android.content.IntentFilter(android.media.AudioManager.ACTION_HDMI_AUDIO_PLUG), androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
+        }.isSuccess
         val startedOver = vm.backAfterAWhile()
         vm.onAppOpened()
         if (!startedOver && vm.player.mediaItemCount > 0) {
