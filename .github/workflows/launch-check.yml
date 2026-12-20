@@ -13,7 +13,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Get the beta APK
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release download beta-v1.33.2-3.787 -R ${{ github.repository }} -p AvidViewer.apk -D .
+        run: gh release download beta-v1.33.2-4.792 -R ${{ github.repository }} -p AvidViewer.apk -D .
       - name: Launch on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -25,7 +25,7 @@ jobs:
             adb install -r AvidViewer.apk
             adb logcat -c
             adb shell monkey -p com.avidviewer.tv -c android.intent.category.LAUNCHER 1 || adb shell monkey -p com.avidviewer.tv 1 || true
-            sleep 25
+            sleep 40
             adb logcat -d -b crash > crash.txt || true
             adb logcat -d | grep -E "AndroidRuntime|FATAL|avidviewer|ActivityManager: (Start|Process|Force)" | head -300 > app.txt || true
             echo ==== CRASH ====; cat crash.txt | head -120; echo ==== APP ====; cat app.txt | head -200
