@@ -5,8 +5,6 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,15 +32,17 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         coil.Coil.setImageLoader(com.avidviewer.tv.ui.Images.imageLoader(applicationContext))
         val genuine = com.avidviewer.tv.data.Integrity.isGenuine(this)
-        // Dec 20, 2026: after a stop with nobody watching, the Fire TV may go to its screensaver and sleep again.
-        lifecycleScope.launch {
-            androidx.compose.runtime.snapshotFlow { vm.mayLetTvSleep }.collect { sleep ->
-                if (sleep) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                else window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
-        }
+        checkNotNull(vm) // made here, outside any Compose snapshot, so its set-up can change state
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = C.Accent, background = C.Bg, surface = C.Surface)) {
+                // Dec 20, 2026: after a stop with nobody watching, the Fire TV may go to its screensaver and sleep again.
+                // Read here, in the screen, and never in a snapshotFlow: 1.33.2 beta 3 first created the view model inside
+                // one (a read-only snapshot), its set-up couldn't change any state, and the app closed at every start.
+                val sleep = vm.mayLetTvSleep
+                androidx.compose.runtime.LaunchedEffect(sleep) {
+                    if (sleep) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    else window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
                 if (genuine) AppRoot(vm) else TamperBlock()
             }
         }
