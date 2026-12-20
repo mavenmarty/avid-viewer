@@ -96,6 +96,8 @@ object ChannelKeys {
             hiddenChannels = hiddenChannels.map(::k).toSet(),
             channelOrder = channelOrder.mapValues { (_, l) -> l.map(::k).distinct() },
             epgMap = epgMap.mapKeys { (key, _) -> k(key) },
+            epgMapAt = epgMapAt.mapKeys { (key, _) -> k(key) },
+            epgShared = epgShared.map(::k).toSet(),
             lastChannel = lastChannel?.let(::k),
             dismissedSuggestions = dismissedSuggestions.map(::k).toSet(),
             myList = myList.map { v -> m[v.key]?.let { v.copy(key = it) } ?: v },

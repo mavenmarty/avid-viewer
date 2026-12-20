@@ -249,8 +249,14 @@ fun MatchGuideDialog(vm: AppViewModel) {
     LaunchedEffect(key) { all = vm.guideChannels(pid) }
     var query by remember(key) { mutableStateOf("") }
     val current = vm.epgIdOf(c)
-    val manual = vm.prefs.epgMap.containsKey(key)
+    // Dec 20, 2026: the copy saved in My List brings its guide, so its match is the one chosen here.
+    val mk = vm.savedCopy(c)?.key ?: key
+    val kind = vm.guideMatchKind(mk)
+    val manual = kind != null
     val name = vm.channelName(c)
+    val canShare = vm.canShareGuideMatch(mk)
+    // Owner (Dec 20): where the choice applies; All my TVs unless this channel's match was kept to this TV.
+    var allTvs by remember(key) { mutableStateOf(canShare && kind != "here") }
     // Dec 15, 2026 (ANR AVR-1bfa0dc2): matching names against every guide channel (thousands, several patterns each)
     // ran on the screen's thread, on opening and at every letter typed, and blocked it for seconds. Now in the
     // background, a moment after typing stops.
@@ -276,10 +282,16 @@ fun MatchGuideDialog(vm: AppViewModel) {
                     current.startsWith(EventNames.ID_PREFIX) -> "event listings from the channel's name"
                     else -> (all?.firstOrNull { it.id == current }?.let { "${it.name} (${it.id})" } ?: current)
                 } + when {
-                    manual -> " · matched by hand"
+                    kind == "all" -> " · matched for all TVs"
+                    kind == "here" -> " · matched on this TV"
                     current?.startsWith(EventNames.ID_PREFIX) == true -> ""
                     else -> " · from your provider"
                 }, size = 13.sp, color = C.Soft, lines = 2)
+                if (canShare) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Label("Apply to:", size = 13.sp, color = C.Soft)
+                    TvButton("All my TVs", selected = allTvs, modifier = Modifier.testTag("match-all-tvs")) { allTvs = true }
+                    TvButton("This TV only", selected = !allTvs, modifier = Modifier.testTag("match-this-tv")) { allTvs = false }
+                }
                 TvField("Search guide channels", query, modifier = Modifier.testTag("match-search")) { query = it }
                 when {
                     all == null -> Label("Loading guide channels…", size = 12.sp)
@@ -293,7 +305,7 @@ fun MatchGuideDialog(vm: AppViewModel) {
                         Focusable(
                             modifier = Modifier.fillMaxWidth().height(48.dp).then(if (g == shown.first()) Modifier.focusRequester(first) else Modifier),
                             color = if (on) C.Surface2 else C.Bg,
-                            onClick = { vm.setEpgMatch(key, g.id); vm.matchingChannel = null },
+                            onClick = { vm.setEpgMatch(mk, g.id, allTvs); vm.matchingChannel = null },
                         ) {
                             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                 Label((if (on) "✓  " else "") + g.name, size = 14.sp, color = C.Text, weight = FontWeight.SemiBold)
@@ -303,8 +315,8 @@ fun MatchGuideDialog(vm: AppViewModel) {
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (manual) TvButton("Use provider's match") { vm.setEpgMatch(key, null); vm.matchingChannel = null }
-                    TvButton("No guide") { vm.setEpgMatch(key, ""); vm.matchingChannel = null }
+                    if (manual) TvButton("Use provider's match") { vm.setEpgMatch(mk, null, allTvs); vm.matchingChannel = null }
+                    TvButton("No guide") { vm.setEpgMatch(mk, "", allTvs); vm.matchingChannel = null }
                 }
             }
         },
