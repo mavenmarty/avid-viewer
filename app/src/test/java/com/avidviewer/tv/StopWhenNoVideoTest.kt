@@ -92,6 +92,63 @@ class StopWhenNoVideoTest {
         assertEquals("nothing resumes playing", 0, vm.player.mediaItemCount)
     }
 
+    /** Dec 20, 2026 (owner): 4 hours with no button: "Still watching?"; no answer in a minute stops and goes to Continue watching. */
+    @Test
+    fun stillWatchingAsksAfterFourHoursAndStopsWhenNobodyAnswers() {
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("channels") { vm.channels.isNotEmpty() }
+        vm.openFullScreen(vm.channels.first().key, com.avidviewer.tv.ui.PlayContext.GROUP); idle(500)
+        val t = android.os.SystemClock.uptimeMillis()
+        vm.checkStillWatching(t + 3 * 3_600_000L)
+        assertEquals("3 hours: nothing asked", null, vm.stillWatchingAsked)
+        vm.checkStillWatching(t + 4 * 3_600_000L + 1)
+        assertTrue("asked", vm.stillWatchingAsked != null)
+        // A button keeps it playing and starts the 4 hours again.
+        vm.keepWatching()
+        vm.checkStillWatching(android.os.SystemClock.uptimeMillis() + 60_000L)
+        assertEquals(null, vm.stillWatchingAsked)
+        assertEquals(Screen.PLAYER, vm.screen)
+        // Asked again, nobody answers within a minute: stopped, on Continue watching, and the TV may sleep.
+        val t2 = android.os.SystemClock.uptimeMillis() + 5 * 3_600_000L
+        vm.checkStillWatching(t2)
+        assertTrue(vm.stillWatchingAsked != null)
+        vm.checkStillWatching(t2 + 61_000L); idle(300)
+        assertEquals(Screen.CONTINUE, vm.screen)
+        assertEquals("nothing playing", 0, vm.player.mediaItemCount)
+        assertTrue(vm.stoppedUnwatched.isNotEmpty())
+        assertTrue(vm.mayLetTvSleep)
+        vm.pressedAKey()
+        assertFalse("a button keeps the TV awake again", vm.mayLetTvSleep)
+    }
+
+    /** Dec 20, 2026 (owner): turned off in Settings, it never asks. */
+    @Test
+    fun stillWatchingCanBeTurnedOff() {
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("channels") { vm.channels.isNotEmpty() }
+        vm.updatePrefs { it.copy(stillWatchingCheck = false) }
+        vm.openFullScreen(vm.channels.first().key, com.avidviewer.tv.ui.PlayContext.GROUP); idle(500)
+        vm.checkStillWatching(android.os.SystemClock.uptimeMillis() + 10 * 3_600_000L)
+        assertEquals(null, vm.stillWatchingAsked)
+    }
+
+    /** Dec 20, 2026 (owner): the TV's HDMI connection gone for 3 s stops playback; a brief drop doesn't. */
+    @Test
+    fun hdmiGoingAwayStopsPlayback() {
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("channels") { vm.channels.isNotEmpty() }
+        vm.openFullScreen(vm.channels.first().key, com.avidviewer.tv.ui.PlayContext.GROUP); idle(500)
+        vm.hdmiChanged(false); idle(1_000); vm.hdmiChanged(true); idle(3_000)
+        assertEquals("a 1-second drop: still playing", Screen.PLAYER, vm.screen)
+        vm.hdmiChanged(false); idle(3_500)
+        assertEquals(Screen.CONTINUE, vm.screen)
+        assertEquals(0, vm.player.mediaItemCount)
+        assertTrue(vm.stoppedUnwatched.contains("turned off"))
+    }
+
     /** Dec 18, 2026 (owner): a channel in My List, opened from Continue watching, steps through My List. */
     @Test
     fun aMyListChannelFromContinueWatchingStepsThroughMyList() {

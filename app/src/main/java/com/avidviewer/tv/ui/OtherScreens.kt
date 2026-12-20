@@ -845,13 +845,23 @@ fun SettingsScreen(vm: AppViewModel) {
                         "guide" -> guideSettings(vm) { t, m, y, r -> settingsConfirm = Confirm(t, m, y, r) }
                         "sports" -> sportsSettings(vm)
                         "discover" -> discoverSettings(vm) { settingsConfirm = it }
-                        "playback" -> item {
+                        "playback" -> {
+                          item {
+                            ToggleRow(
+                                "Ask if you're still watching",
+                                if (p.stillWatchingCheck) "On: after 4 hours with no button pressed, \"Still watching?\" appears. If nobody answers within a minute, playback stops so it doesn't run with the TV off."
+                                else "Off: playback keeps going until you stop it, even with no button pressed.",
+                                p.stillWatchingCheck,
+                            ) { vm.updatePrefs { it.copy(stillWatchingCheck = !it.stillWatchingCheck) } }
+                          }
+                          item {
                             SettingBlock("Stream format (Xtream)", "If channels won't play, try the other format. Applies after Refresh in Playlists.") {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     TvButton("MPEG-TS (.ts)", selected = p.streamFormat == "ts") { vm.updatePrefs { it.copy(streamFormat = "ts") } }
                                     TvButton("HLS (.m3u8)", selected = p.streamFormat == "m3u8") { vm.updatePrefs { it.copy(streamFormat = "m3u8") } }
                                 }
                             }
+                        }
                         }
                         "privacy" -> privacySettings(vm) { settingsConfirm = it }
                         "account" -> accountSettings(vm) { settingsConfirm = it }
