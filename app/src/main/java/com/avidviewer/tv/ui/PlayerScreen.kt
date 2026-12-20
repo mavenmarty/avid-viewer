@@ -58,14 +58,19 @@ fun PlayerScreen(vm: AppViewModel) {
     // it's let go, so a hold doesn't also pause or show the info bar.
     val okHeld = remember { booleanArrayOf(false, false) } // [down, opened by holding]
     // Nov 22, 2026 (owner): once an episode counts as watched (95 %, or it ended), ▶ Next episode is offered; OK starts it.
-    var nextUp by remember { mutableStateOf<com.avidviewer.tv.data.Episode?>(null) }
+    var nextDue by remember { mutableStateOf<com.avidviewer.tv.data.Episode?>(null) }
+    // Dec 20, 2026 (owner): Back hides the banner without disturbing the episode; it comes back when the episode ends.
+    var nextHidden by remember { mutableStateOf(false) }
+    var episodeEnded by remember { mutableStateOf(false) }
     LaunchedEffect(vm.vodPlaying?.key) {
-        nextUp = null
+        nextDue = null; nextHidden = false; episodeEnded = false
         while (vm.vodPlaying?.kind == "episode") {
-            nextUp = vm.nextEpisodeDue(vm.player.currentPosition, vm.player.duration.coerceAtLeast(0L), vm.player.playbackState == androidx.media3.common.Player.STATE_ENDED)
+            episodeEnded = vm.player.playbackState == androidx.media3.common.Player.STATE_ENDED
+            nextDue = vm.nextEpisodeDue(vm.player.currentPosition, vm.player.duration.coerceAtLeast(0L), episodeEnded)
             delay(500)
         }
     }
+    val nextUp = nextDue?.takeIf { !nextHidden || episodeEnded }
 
     LaunchedEffect(vm.listPickerKey, vm.avPanel) { if (vm.listPickerKey == null && !vm.avPanel) runCatching { focus.requestFocus() } }
     LaunchedEffect(infoTick) {
@@ -74,7 +79,7 @@ fun PlayerScreen(vm: AppViewModel) {
         showInfo = false
     }
     // Back closes the Picture & sound panel first, then full screen.
-    BackHandler { if (vm.avPanel) vm.avPanel = false else vm.closeFullScreen() }
+    BackHandler { if (vm.avPanel) vm.avPanel = false else if (nextUp != null && !episodeEnded) nextHidden = true else vm.closeFullScreen() }
 
     Box(
         Modifier
@@ -168,7 +173,7 @@ fun PlayerScreen(vm: AppViewModel) {
             ) {
                 Text("▶  Next episode", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Text("S${e.season} E${e.number} · ${e.title}", color = C.Soft, fontSize = 13.sp, maxLines = 1)
-                Text("Press OK", color = C.Accent, fontSize = 12.sp)
+                Text(if (episodeEnded) "Press OK" else "Press OK · Back to hide", color = C.Accent, fontSize = 12.sp)
             }
         }
     }
