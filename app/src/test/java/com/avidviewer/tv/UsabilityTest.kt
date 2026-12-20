@@ -2516,6 +2516,9 @@ class UsabilityTest {
             waitFor("S1 E2 plays") { vm.vodPlaying?.name?.contains("S1 E2") == true }
             assertNull(vm.nextEpisodeDue(50_000, 100_000, false))
             assertEquals(2, vm.nextEpisodeDue(96_000, 100_000, false)?.season?.trim()?.toInt())
+            // Dec 20, 2026 (owner): an hour-long episode offers it in its last 2 minutes only.
+            assertNull("3 minutes left", vm.nextEpisodeDue(3_420_000, 3_600_000, false))
+            assertEquals(2, vm.nextEpisodeDue(3_481_000, 3_600_000, false)?.season?.trim()?.toInt())
             assertEquals(1, vm.nextEpisodeDue(0, 0, true)?.number)
             rule.runOnIdle { vm.playNextEpisode() }
             waitFor("S2 E1 plays") { vm.vodPlaying?.name?.contains("S2 E1") == true }

@@ -6858,9 +6858,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return if (i < 0) null else eps.getOrNull(i + 1)
     }
 
-    /** Whether the player offers ▶ Next episode: the episode counts as watched (95 %, or it ended) and there's a next one. */
-    fun nextEpisodeDue(pos: Long, dur: Long, ended: Boolean): Episode? =
-        if (ended || (dur > 0 && pos >= dur * 0.95)) nextEpisode() else null
+    /**
+     * Whether the player offers ▶ Next episode: there's a next one, and this one ended or is in its last 2 minutes
+     * (Dec 20, 2026, owner: 95 % came too early on long episodes; an episode under 4 minutes still uses 95 %).
+     */
+    fun nextEpisodeDue(pos: Long, dur: Long, ended: Boolean): Episode? {
+        val due = ended || (dur > 0 && pos >= (if (dur > 4 * 60_000L) dur - 2 * 60_000L else (dur * 0.95).toLong()))
+        return if (due) nextEpisode() else null
+    }
 
     /** ▶ Next episode: this one is saved (watched), then the next starts (from its own place, if it has one). */
     fun playNextEpisode() {
