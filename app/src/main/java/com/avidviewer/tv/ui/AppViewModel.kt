@@ -5648,6 +5648,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     internal var stillWatchingMs = 4 * 60 * 60_000L
     internal var stillWatchingAnswerMs = 60_000L
+    /** "4 hours" (or "5 minutes" in a test build), for messages and Settings. */
+    val stillWatchingWait: String get() = if (stillWatchingMs >= 3_600_000L) "${stillWatchingMs / 3_600_000} hours" else "${stillWatchingMs / 60_000} minutes"
     /** When "Still watching?" was put on screen (uptime), or null when it isn't showing. */
     var stillWatchingAsked by mutableStateOf<Long?>(null); private set
     /** Why playback was stopped by this check, shown once when someone comes back ("" = nothing to show). */
@@ -5662,14 +5664,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (nowUptime - asked >= stillWatchingAnswerMs) {
                 stillWatchingAsked = null
                 playback.stoppedNobodyWatching()
-                stopNobodyWatching("Playback stopped because no button was pressed for ${stillWatchingMs / 3_600_000} hours and nobody answered \"Still watching?\".")
+                stopNobodyWatching("Playback stopped because no button was pressed for $stillWatchingWait and nobody answered \"Still watching?\".")
             }
             return
         }
         if (!prefs.stillWatchingCheck || !onScreen || !isStreaming() || !player.playWhenReady) return
         if (nowUptime - maxOf(lastKeyAt, idleFrom) < stillWatchingMs) return
         trail("still watching? asked")
-        playback.askedStillWatching((stillWatchingMs / 3_600_000).toInt())
+        playback.askedStillWatching(stillWatchingWait)
         stillWatchingAsked = nowUptime
     }
 
