@@ -97,6 +97,7 @@ class StopWhenNoVideoTest {
     fun stillWatchingAsksAfterFourHoursAndStopsWhenNobodyAnswers() {
         TestData.seed(app)
         val vm = AppViewModel(app).also { made.add(it) }
+        vm.stillWatchingMs = 4 * 3_600_000L // a 5-minute test build tests the same way
         idleUntil("channels") { vm.channels.isNotEmpty() }
         vm.openFullScreen(vm.channels.first().key, com.avidviewer.tv.ui.PlayContext.GROUP); idle(500)
         val t = android.os.SystemClock.uptimeMillis()

@@ -849,7 +849,7 @@ fun SettingsScreen(vm: AppViewModel) {
                           item {
                             ToggleRow(
                                 "Ask if you're still watching",
-                                if (p.stillWatchingCheck) "On: after 4 hours with no button pressed, \"Still watching?\" appears. If nobody answers within a minute, playback stops so it doesn't run with the TV off."
+                                if (p.stillWatchingCheck) "On: after ${vm.stillWatchingWait} with no button pressed, \"Still watching?\" appears. If nobody answers within a minute, playback stops so it doesn't run with the TV off."
                                 else "Off: playback keeps going until you stop it, even with no button pressed.",
                                 p.stillWatchingCheck,
                             ) { vm.updatePrefs { it.copy(stillWatchingCheck = !it.stillWatchingCheck) } }
