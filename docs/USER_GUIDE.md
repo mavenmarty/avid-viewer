@@ -194,7 +194,7 @@ The TV Guide is the home screen for live TV; in the main menu it's **Live TV**. 
 
 **The stream stops when no video is on screen** (to spare the TV's processor). After 10 seconds on another screen (Settings, Movies, Search…), or 1.5 seconds with the main menu open over the Guide or Sports, the live stream stops. Back in the guide, it fills the screen with **Choose a channel and press OK to watch** until you pick a channel: **OK** plays it in the preview again, and **OK** once more goes full screen. A quick look at another screen and straight back doesn't interrupt anything. Movies and episodes aren't affected.
 
-**Back and Left step back one layer at a time:** from a channel to your current category in the category list, then to the playlist list (on that same category), then to the main menu. Inside Live TV, Movies and Series the main menu steps aside; **Right** from the main menu goes back to the category you were on, and Right from a category to the channel you were last on in it. With only one playlist with live TV, the playlist list is skipped. Holding Left doesn't skip layers, and inside the grid Left still moves through programs and time. Playlists are listed in the account's order for live TV (set on the website); the first is the primary.
+**Back and Left step back one layer at a time:** from a channel to your current category in the category list, then to the playlist list (on that same category), then to the main menu. On the main menu itself, Back does nothing but ask to exit: press it twice to close the app. Inside Live TV, Movies and Series the main menu steps aside; **Right** from the main menu goes back to the category you were on, and Right from a category to the channel you were last on in it. With only one playlist with live TV, the playlist list is skipped. Holding Left doesn't skip layers, and inside the grid Left still moves through programs and time. Playlists are listed in the account's order for live TV (set on the website); the first is the primary.
 
 ### The guide grid
 
@@ -286,7 +286,7 @@ While you're moving it, the item has a blue outline. A category shows its positi
 - **Up, Down or Info**: show the progress bar.
 - The progress bar appears when playback starts or you press a button, and hides 5 seconds after the last press. It shows "Loading…" while the video starts, and stays up while paused ("Paused · …").
 - Stopping part-way saves your place for **Resume**. A movie or episode played to its end counts as watched.
-- **▶ Next episode:** once an episode counts as watched (95% played, or it ended), a card at the top right shows the next one (season, episode and title). **OK** starts it; your place in the current episode is saved as watched first. While the card shows, **OK** starts the next episode instead of pausing (**Play/Pause** still pauses). It's offered for episodes started from their series page, and goes on to the next season after a season's last episode.
+- **▶ Next episode:** in the last 2 minutes of an episode (or once it ends), a card at the top right shows the next one (season, episode and title). **OK** starts it; your place in the current episode is saved as watched first. While the card shows, **OK** starts the next episode instead of pausing (**Play/Pause** still pauses). **Back** hides the card without stopping the episode; it comes back if the episode ends. (Episodes under 4 minutes show it once 95% has played.) It's offered for episodes started from their series page, and goes on to the next season after a season's last episode.
 - **Menu**: open **Picture & sound** (below).
 
 ### Picture & sound
@@ -603,6 +603,7 @@ Rename, re-order and Add to List are done with Menu on the item itself in the TV
 
 ![Settings › Playback](images/settings-playback.jpg)
 
+- **Ask if you're still watching** (on by default): after 4 hours with no button pressed while something plays, **Still watching?** appears. Press any button to keep watching (that press does nothing else). If nobody answers within a minute, playback stops and the app goes to Continue watching, so the stream doesn't run all night with the TV off. Playback also stops when the TV's HDMI connection goes away (the TV is turned off or switched to another input), on TVs that report it.
 - **Stream format (Xtream)**: **MPEG-TS (.ts)** or **HLS (.m3u8)**. If channels won't play, try the other format. The change applies after a Refresh in Playlists.
 
 ### Privacy & analytics
@@ -997,19 +998,22 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 
 ### 1.33.2 — December 20, 2026, 11:01 AM CT (current)
 
+**Release notes**
+
+- **Still watching?** After 4 hours with no button pressed while something plays, the app asks if you're still watching. Press any button to carry on. If nobody answers within a minute, playback stops and the app goes to Continue watching, so a stream doesn't keep running with the TV off. You can turn this off in Settings › Playback.
+- **Stops when the TV is turned off.** When the TV's HDMI connection goes away (the TV is turned off or switched to another input), playback stops, on TVs that report it.
+- **Next episode card.** It now appears only in the last 2 minutes of an episode, and **Back** hides it without interrupting what you're watching. It comes back when the episode ends.
+- **Back on the main menu.** Back no longer jumps into Live TV; press it twice to close the app.
+- **Fewer freezes on some Fire TVs.** A channel that keeps failing on the TV's video decoder switches to the software decoder, and when reconnecting keeps finding no data, the app starts a fresh player instead of staying stuck.
+
 **Change log**
 
-- Software decoder after repeated decoding errors; a new player when reconnects find no data
-- Back on the main menu asks to exit instead of jumping to Live TV
-- Still watching? after 4 hours with no button pressed; playback stops when the TV's HDMI connection goes away
-- Next episode banner: shown in the last 2 minutes; Back hides it until the episode ends
-- Still watching? messages name the wait from the setting's value
-- Test build: Still watching? after 5 minutes (put back to 4 hours in the next commit)
-- Still watching? back to 4 hours after the 5-minute test build
-- Fix: 1.33.2 beta 3 closed at every start (the view model was first made in a read-only snapshot)
-- CI: open the finished app on an emulator before publishing a beta or release
-- Test build: Still watching? after 5 minutes (put back to 4 hours in the next commit)
-- Still watching? back to 4 hours after the 5-minute test build
+- Still watching? after 4 hours with no button pressed (Settings › Playback to turn it off); playback stops when the TV's HDMI connection goes away
+- Next episode card: last 2 minutes only; Back hides it until the episode ends
+- Back on the main menu asks to exit instead of opening Live TV
+- 3 decoding errors in 2 minutes switch the stream to the software decoder, when it can keep up
+- 3 reconnects in a row with no data start a new player (at most 3 times in 10 minutes)
+- Every beta and release is opened on an Android emulator before it's published
 
 ### 1.33.1 — December 19, 2026, 10:05 AM CT
 
@@ -1180,7 +1184,7 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 - **Continue watching, for series.** Series in your **My List** that you haven't finished are listed too. A series leaves once no episode is left to watch and comes back when a new one appears. Series sort by the release date of their newest episode. Each title is listed once, as the copy you were watching. See [Pick up where you left off](#pick-up-where-you-left-off).
 - **Series pages open where you left off:** the furthest episode you've watched or started; part-way opens that episode, finished opens the next one. See [Movies and Series](#8-movies-and-series).
 - **Mark episodes watched:** **Menu** (or hold **OK**) on an episode marks it, or its whole season, as watched or not watched.
-- **▶ Next episode** appears in full screen once an episode counts as watched; **OK** starts the next one, into the next season too. See [Movies and episodes](#movies-and-episodes).
+- **▶ Next episode** appears in full screen near the end of an episode; **OK** starts the next one, into the next season too. See [Movies and episodes](#movies-and-episodes).
 - **Easier to find your place:** **Back** from full screen highlights the episode that was playing, however far down the season; **Left** at the left edge of a movie, series or Discover title page goes back to the titles instead of the main menu.
 - **An episode or movie played to its end always counts as watched**, also when the stream doesn't give its length.
 - **Sports:** the live score on the highlighted game card is now easy to read.
