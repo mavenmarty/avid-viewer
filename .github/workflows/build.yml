@@ -148,6 +148,34 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
 
+      # Dec 20, 2026: 1.33.2 beta 3 passed every test but closed at every start on a TV. Before a beta or release is
+      # published, the finished APK is installed on an Android emulator and opened; a crash, or the app not on screen
+      # 40 s later, stops the publish. Only the crash lines are printed (a fresh install: no one's data is on it).
+      - name: Enable KVM for the emulator
+        if: github.ref == 'refs/heads/main' || steps.beta.outputs.tag != ''
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+
+      - name: Open the app on an emulator
+        if: github.ref == 'refs/heads/main' || steps.beta.outputs.tag != ''
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb install -r AvidViewer.apk
+            adb logcat -c
+            adb shell monkey -p com.avidviewer.tv -c android.intent.category.LAUNCHER 1
+            sleep 40
+            adb logcat -d -b crash > launch-crash.txt || true
+            if grep -q "com.avidviewer.tv" launch-crash.txt; then echo "The app closed when opened:"; grep -A60 "FATAL EXCEPTION" launch-crash.txt | head -80; exit 1; fi
+            if ! adb shell pidof com.avidviewer.tv; then echo "The app isn't running 40 s after opening"; exit 1; fi
+            adb shell dumpsys activity activities | grep -q "com.avidviewer.tv/.MainActivity" || { echo "The app's screen isn't open"; exit 1; }
+            echo "Opened and still running after 40 s."
+
       - name: Publish release
         if: steps.key.outputs.signed == 'true' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
