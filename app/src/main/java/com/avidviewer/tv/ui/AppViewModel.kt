@@ -2544,6 +2544,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * slot without a guide id) listings read from its name, see [EventNames] (null = no guide).
      */
     fun epgIdOf(c: Channel): String? {
+        savedCopy(c)?.let { return epgIdOf(it) } // Dec 20, 2026: the copy saved in My List brings its guide
         val m = prefs.epgMap[c.key]
         if (m != null) return m.ifBlank { null }
         if (!c.epgId.isNullOrEmpty()) return c.epgId
@@ -2816,8 +2817,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Matches a channel to a guide channel by hand: [epgId] = a guide channel id, "" = no guide,
      * null = back to the provider's match. The guide downloads again shortly after (once for several changes).
      */
-    fun setEpgMatch(channelKey: String, epgId: String?) {
-        updatePrefs { p -> p.copy(epgMap = if (epgId == null) p.epgMap - channelKey else p.epgMap + (channelKey to epgId)) }
+    fun setEpgMatch(channelKey: String, epgId: String?, allTvs: Boolean = false) {
+        val now = System.currentTimeMillis()
+        val share = allTvs && canShareGuideMatch(channelKey)
+        updatePrefs { p -> p.copy(epgMap = if (epgId == null) p.epgMap - channelKey else p.epgMap + (channelKey to epgId),
+            epgMapAt = p.epgMapAt + (channelKey to now), epgShared = if (share) p.epgShared + channelKey else p.epgShared - channelKey) }
+        if (share) shareGuideMatch(channelKey, epgId)
         val pid = channelKey.substringBefore(':')
         matchRefreshJob?.cancel()
         matchRefreshJob = viewModelScope.launch {
@@ -2828,7 +2833,85 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun epgMatchCount(): Int = prefs.epgMap.size
-    fun clearEpgMatches() { updatePrefs { it.copy(epgMap = emptyMap()) }; refreshGuideNow() }
+    fun clearEpgMatches() { updatePrefs { it.copy(epgMap = emptyMap(), epgShared = emptySet()) }; refreshGuideNow() }
+
+    // ---------------- Match guide… for all TVs (Dec 20, 2026) ----------------
+    /**
+     * Owner (Dec 20): a hand match made on one TV didn't reach the others. Match guide… now asks: All my TVs or This TV
+     * only. A match for all TVs replaces that channel's hand matches on every TV (older ones from any TV included); a
+     * This TV only match made after it wins on that TV. On the account each match is locked with the history key: the
+     * website stores a keyed hash and a blob it can't read (which playlist, stream and guide channel).
+     */
+    private val guideSharePrefs by lazy { getApplication<android.app.Application>().getSharedPreferences("guide-share", 0) }
+
+    /** A match for [channelKey] can be shared: the TV is linked, has the history key, and the playlist is on the account. */
+    fun canShareGuideMatch(channelKey: String): Boolean = account.linked && account.historyKey != null &&
+        playlists.any { it.id == channelKey.substringBefore(':') && it.remoteId.isNotBlank() }
+
+    /** How [channelKey] is matched by hand: "all" (for all TVs), "here" (this TV only) or null (not by hand). */
+    fun guideMatchKind(channelKey: String): String? = when {
+        !prefs.epgMap.containsKey(channelKey) -> null
+        channelKey in prefs.epgShared -> "all"
+        else -> "here"
+    }
+
+    private fun guideMatchId(hk: ByteArray, remote: String, stream: String) = com.avidviewer.tv.data.History.itemId(hk, "guide|$remote|$stream")
+
+    private fun shareGuideMatch(channelKey: String, epgId: String?) {
+        val hk = account.historyKey ?: return
+        val remote = playlists.firstOrNull { it.id == channelKey.substringBefore(':') }?.remoteId?.takeIf { it.isNotBlank() } ?: return
+        val stream = channelKey.substringAfter(':')
+        val id = guideMatchId(hk, remote, stream)
+        val blob = com.avidviewer.tv.data.History.lock(hk, org.json.JSONObject().put("pl", remote).put("ch", stream).put("epg", epgId ?: org.json.JSONObject.NULL))
+        guideSharePrefs.edit().putString("p:$id", channelKey + "\n" + blob).apply() // sent now, or at the next sync if offline
+        val token = account.token ?: return
+        viewModelScope.launch { sendGuideMatch(token, id) }
+    }
+
+    private suspend fun sendGuideMatch(token: String, id: String) {
+        val v = guideSharePrefs.getString("p:$id", null) ?: return
+        val key = v.substringBefore('\n'); val blob = v.substringAfter('\n')
+        runCatching { withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.saveGuideMatch(token, id, blob, accountApi) } }.onSuccess { at ->
+            guideSharePrefs.edit().remove("p:$id").apply()
+            // The account's time, so other TVs compare like with like.
+            if (at > 0) updatePrefs { p -> if (key in p.epgShared) p.copy(epgMapAt = p.epgMapAt + (key to at)) else p }
+        }
+    }
+
+    /** The account's matches for all TVs (during the history sync), and this TV's not yet sent. */
+    private suspend fun syncGuideMatches(token: String) {
+        val hk = account.historyKey ?: return
+        guideSharePrefs.all.keys.filter { it.startsWith("p:") }.forEach { sendGuideMatch(token, it.removePrefix("p:")) }
+        val items = runCatching { withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.guideMatches(token, accountApi) } }.getOrNull() ?: return
+        val toLocal = playlists.filter { it.remoteId.isNotBlank() }.associate { it.remoteId to it.id }
+        val got = withContext(Dispatchers.Default) {
+            items.mapNotNull { (blob, at) ->
+                val o = runCatching { com.avidviewer.tv.data.History.open(hk, blob) }.getOrNull() ?: return@mapNotNull null
+                val pid = toLocal[o.optString("pl")] ?: return@mapNotNull null
+                Triple("$pid:${o.optString("ch")}", if (o.isNull("epg")) null else o.optString("epg"), at)
+            }
+        }
+        applyGuideMatches(got)
+    }
+
+    /** Applies matches for all TVs that are newer than this TV's own for the same channel. */
+    internal fun applyGuideMatches(got: List<Triple<String, String?, Long>>) {
+        val p0 = prefs
+        val newer = got.filter { (key, _, at) -> (p0.epgMapAt[key] ?: 0L) < at }
+        if (newer.isEmpty()) return
+        updatePrefs { p ->
+            var m = p.epgMap; var at = p.epgMapAt; var sh = p.epgShared
+            for ((key, epg, t) in newer) {
+                if ((at[key] ?: 0L) >= t) continue
+                m = if (epg == null) m - key else m + (key to epg)
+                sh = if (epg == null) sh - key else sh + key
+                at = at + (key to t)
+            }
+            p.copy(epgMap = m, epgMapAt = at, epgShared = sh)
+        }
+        trail("guide matches from the account: ${newer.size}")
+        newer.map { it.first.substringBefore(':') }.distinct().forEach { refreshGuideNow(it) }
+    }
 
     // ---------------- every playlist kept current (no "active" playlist for the user) ----------------
     private var syncJob: kotlinx.coroutines.Job? = null
@@ -3046,7 +3129,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun shownKey(key: String?): String? = key?.let { shownAs[it] ?: it }
 
     /** The TV shows 4K (its display reports at least 3840 pixels across). */
-    private val uhdScreen: Boolean by lazy {
+    /** Tests set this to stand for a 4K (true) or HD (false) screen. */
+    internal var uhdForTests: Boolean? = null
+    private val uhdScreen: Boolean get() = uhdForTests ?: uhdScreenReal
+    private val uhdScreenReal: Boolean by lazy {
         runCatching {
             val dm = (getApplication<Application>().getSystemService(android.content.Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager).getDisplay(android.view.Display.DEFAULT_DISPLAY)
             dm.supportedModes.any { it.physicalWidth >= 3840 }
@@ -3352,9 +3438,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun channelName(c: Channel): String = prefs.channelNames[c.key]
         ?: (channelVersions[shownAs[c.key] ?: c.key])?.firstNotNullOfOrNull { prefs.channelNames[it.key] }
+        ?: savedCopy(c)?.let { s -> mapName(s) ?: s.name }
         ?: mapName(c)
         ?: (channelVersions[shownAs[c.key] ?: c.key])?.firstNotNullOfOrNull { mapName(it) }
         ?: c.name
+
+    private var savedKeysFor: Prefs? = null
+    private var savedKeysMemo: Set<String> = emptySet()
+
+    /**
+     * Dec 20, 2026 (owner: ESPN in My List was "us : ESPN" on one TV and "4K : ESPN" on the 4K Bedroom TV): the copy
+     * saved in My List or a list is the combined channel's preferred copy on every TV (its name, guide and stream),
+     * unless another version was chosen with ⇄ Versions. A saved 4K copy is skipped on a screen that isn't 4K.
+     */
+    internal fun savedCopy(c: Channel): Channel? {
+        val vs = channelVersions[c.key] ?: return null
+        val p = prefs
+        if (savedKeysFor !== p) { savedKeysMemo = (p.favorites + p.lists.flatMap { it.keys }).toHashSet(); savedKeysFor = p }
+        if (savedKeysMemo.isEmpty()) return null
+        if (vs.first().key in savedKeysMemo) return null // the copy shown is the one saved
+        return vs.firstOrNull { it.key in savedKeysMemo && (uhdScreen || com.avidviewer.tv.data.ChannelMerge.quality(it.name, true) < 4) }
+    }
+
+    private fun savedCopyIndex(key: String): Int = channelVersions[key]?.let { vs -> channel(key)?.let { c -> savedCopy(c) }?.let { s -> vs.indexOfFirst { it.key == s.key } } } ?: -1
 
     /**
      * Dec 4, 2026 (owner): the name given in the playlist's shared channel map (Admin › Channel maps), the same for
@@ -5062,6 +5168,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val HK: ByteArray = H
         syncSoundTimings(token) // Dec 18, 2026: Sound timing shared by the account's TVs
+        syncGuideMatches(token) // Dec 20, 2026: Match guide… for all TVs
         // Dec 17, 2026 (#67): the account's TVs that don't have the key yet get it from this one, locked with their own
         // public key (as the website does with the passkey), so a new TV has My List, Discover and the TMDB key at once.
         if (res.needKey.length() > 0) runCatching {
@@ -7363,7 +7470,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Nov 28, 2026: a combined channel plays its best version first (the shown channel is that version), or the
         // version chosen for it in the guide (Nov 29).
         val vs = channelVersions[c.key]
-        versionPlaying = vs?.indexOfFirst { it.key == prefs.liveVersions[c.key] }?.takeIf { it > 0 } ?: 0
+        versionPlaying = vs?.indexOfFirst { it.key == prefs.liveVersions[c.key] }?.takeIf { it >= 0 } ?: savedCopyIndex(c.key).takeIf { it > 0 } ?: 0
         versionsTried = mutableSetOf(versionPlaying)
         watchVersionStart(c.key)
         val item = liveItem(vs?.getOrNull(versionPlaying)?.url ?: c.url)
@@ -7592,7 +7699,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun versionsOfChannel(key: String): List<Channel> = channelVersions[key] ?: listOfNotNull(channel(key))
 
     /** The version [key] plays first: the one chosen for it, else the best (index into [versionsOfChannel]). */
-    fun preferredVersion(key: String): Int = channelVersions[key]?.indexOfFirst { it.key == prefs.liveVersions[key] }?.takeIf { it > 0 } ?: 0
+    fun preferredVersion(key: String): Int = channelVersions[key]?.indexOfFirst { it.key == prefs.liveVersions[key] }?.takeIf { it >= 0 } ?: savedCopyIndex(key).takeIf { it > 0 } ?: 0
 
     /** Which version of [key] is playing now, or null when [key] isn't playing. */
     fun versionNowPlaying(key: String): Int? = if (currentKey == key && vodPlaying == null && !streamParked) versionPlaying else null
@@ -7608,7 +7715,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun chooseChannelVersion(key: String, index: Int) {
         val vs = channelVersions[key] ?: return
         val v = vs.getOrNull(index) ?: return
-        updatePrefs { p -> p.copy(liveVersions = if (index == 0) p.liveVersions - key else (p.liveVersions + (key to v.key)).let { m -> if (m.size > 300) m.entries.drop(m.size - 300).associate { it.toPair() } else m }) }
+        val usual = savedCopyIndex(key).takeIf { it > 0 } ?: 0 // the version it plays anyway: no choice to keep
+        updatePrefs { p -> p.copy(liveVersions = if (index == usual) p.liveVersions - key else (p.liveVersions + (key to v.key)).let { m -> if (m.size > 300) m.entries.drop(m.size - 300).associate { it.toPair() } else m }) }
         channelVersionPicker = null
         trail("version ${index + 1} of ${vs.size} chosen")
         if (currentKey == key && vodPlaying == null && !streamParked) {

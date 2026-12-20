@@ -575,7 +575,7 @@ fun ChannelOptionsDialog(vm: AppViewModel) {
                 if (isListGroup(vm.selectedGroup)) OptionRow("−  Remove from ${vm.groupName(vm.selectedGroup!!).removePrefix("★ ").removePrefix("☰ ")}") { vm.toggleInList(vm.selectedGroup!!, key); vm.channelMenu = null }
                 OptionRow("✎  Rename") { renaming = true }
                 OptionRow("⇅  Re-order") { vm.channelMenu = null; vm.movingChannel = key }
-                OptionRow("▤  Match guide…" + if (vm.prefs.epgMap.containsKey(key)) "   (matched by hand)" else "") { vm.channelMenu = null; vm.matchingChannel = key }
+                OptionRow("▤  Match guide…" + when (vm.guideMatchKind(vm.channel(key)?.let { vm.savedCopy(it)?.key } ?: key)) { "all" -> "   (matched for all TVs)"; "here" -> "   (matched on this TV)"; else -> "" }) { vm.channelMenu = null; vm.matchingChannel = key }
                 if (!isListGroup(vm.selectedGroup)) OptionRow("⊘  Hide channel") { vm.hideChannel(key); vm.channelMenu = null }
             }
         },

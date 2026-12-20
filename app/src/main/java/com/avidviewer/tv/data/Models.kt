@@ -208,6 +208,10 @@ data class Prefs(
     val guideRefreshHours: Int = 8,
     /** Channels matched to a guide channel by hand: channel key → guide channel id ("" = no guide). */
     val epgMap: Map<String, String> = emptyMap(),
+    /** Dec 20, 2026: when each hand match was made (this TV's clock, or the account's for a shared one). */
+    val epgMapAt: Map<String, Long> = emptyMap(),
+    /** Dec 20, 2026: hand matches made for all of the account's TVs (Match guide… › All my TVs). */
+    val epgShared: Set<String> = emptySet(),
     /** Picture & sound for every channel and title (what the player panel's "All channels" changes). */
     val avDefault: AvChoice = AvChoice(),
     /** Picture & sound remembered per channel (or movie/episode) key, over [avDefault]. */
@@ -255,6 +259,8 @@ data class Prefs(
         o.put("lists", JSONArray().apply { lists.forEach { put(it.toJson()) } })
         o.put("guideRefreshHours", guideRefreshHours)
         o.put("epgMap", JSONObject(epgMap))
+        o.put("epgMapAt", JSONObject().apply { epgMapAt.forEach { (k, v) -> put(k, v) } })
+        o.put("epgShared", org.json.JSONArray(epgShared.toList()))
         o.put("showSuggestions", showSuggestions)
         o.put("combineCopies", combineCopies)
         o.put("oneLiveTv", oneLiveTv)
@@ -321,6 +327,8 @@ data class Prefs(
                 lists = o.optJSONArray("lists")?.let { a -> List(a.length()) { ChannelList.fromJson(a.getJSONObject(it)) } } ?: emptyList(),
                 guideRefreshHours = o.optInt("guideRefreshHours", 8).let { if (it in listOf(4, 8, 12, 24)) it else 8 },
                 epgMap = strMap(o.optJSONObject("epgMap")),
+                epgMapAt = o.optJSONObject("epgMapAt")?.let { m -> m.keys().asSequence().associateWith { m.optLong(it) } } ?: emptyMap(),
+                epgShared = o.optJSONArray("epgShared")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotEmpty() }.toSet() } ?: emptySet(),
                 showSuggestions = o.optBoolean("showSuggestions", true),
                 combineCopies = o.optBoolean("combineCopies", true),
                 // Off unless turned on (Dec 6, 2026, owner: new setups too).

@@ -326,6 +326,21 @@ object AccountApi {
         return o.optLong("at")
     }
 
+    /** Dec 20, 2026: the account's Match guide… choices for all TVs: (locked blob, when). */
+    fun guideMatches(token: String, base: String = BASE): List<Pair<String, Long>> {
+        val (c, o) = call(base, "/api/tv/guide-matches", null, token)
+        if (c != 200) failed(c, o)
+        val a = o.optJSONArray("items") ?: return emptyList()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { it.optString("blob") to it.optLong("at") }
+    }
+
+    /** Dec 20, 2026: one Match guide… choice for all TVs ([id] a keyed hash, [blob] locked with the history key). Returns its time there. */
+    fun saveGuideMatch(token: String, id: String, blob: String, base: String = BASE): Long {
+        val (c, o) = call(base, "/api/tv/guide-matches", JSONObject().put("k", id).put("blob", blob), token)
+        if (c != 200) failed(c, o)
+        return o.optLong("at")
+    }
+
     /** Dec 18, 2026: "Suggest local channels" chosen on this TV becomes the account's. Returns its time there. */
     fun suggestLocal(token: String, on: Boolean, base: String = BASE): Long {
         val (c, o) = call(base, "/api/tv/postal", JSONObject().put("suggest", on), token)

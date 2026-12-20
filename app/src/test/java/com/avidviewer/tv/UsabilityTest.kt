@@ -930,6 +930,81 @@ class UsabilityTest {
     }
 
     /**
+     * Dec 20, 2026 (owner: ESPN in My List was "us : ESPN" on one TV and "4K : ESPN" on the 4K Bedroom TV): the copy
+     * saved in My List plays, and names and guides the channel, on every TV; a saved 4K copy isn't forced on an HD screen.
+     */
+    @Test
+    fun aSavedCopyPlaysOnEveryTv() {
+        val pid = TestData.P1
+        fun c(id: String, name: String, epg: String) = com.avidviewer.tv.data.Channel("$pid:$id", name, "Copies", null, "http://127.0.0.1:9/$id.ts", epg)
+        val list = listOf(c("u4", "4K : ESPN", "espn4k.event"), c("us", "us : ESPN", "ESPN.us"))
+        rule.runOnIdle {
+            vm.uhdForTests = true
+            vm.applyChannelsForTests(vm.channels + list)
+            vm.updatePrefs { it.copy(favorites = it.favorites + "$pid:us") }
+        }
+        assertEquals("the 4K screen's best copy is shown", "$pid:u4", vm.channelVersions["$pid:u4"]!!.first().key)
+        val shown = vm.channel("$pid:u4")!!
+        assertEquals("us : ESPN", rule.runOnIdle { vm.channelName(shown) })
+        assertEquals("ESPN.us", vm.epgIdOf(shown))
+        rule.runOnIdle { vm.selectChannel("$pid:u4", PlayContext.GROUP); vm.selectChannel("$pid:u4", PlayContext.GROUP) }
+        waitFor("playing ESPN") { vm.currentKey == "$pid:u4" }
+        assertEquals("the saved copy plays", 1, vm.versionPlaying)
+        assertEquals(1, vm.preferredVersion("$pid:u4"))
+        // ⇄ Versions can still choose the 4K copy, and it's kept.
+        rule.runOnIdle { vm.chooseChannelVersion("$pid:u4", 0) }
+        assertEquals("$pid:u4", vm.prefs.liveVersions["$pid:u4"])
+        assertEquals(0, vm.preferredVersion("$pid:u4"))
+        rule.runOnIdle { vm.chooseChannelVersion("$pid:u4", 1) }
+        assertNull("the saved copy again: nothing to keep", vm.prefs.liveVersions["$pid:u4"])
+        // A saved 4K copy on a screen that isn't 4K: the HD copy plays.
+        rule.runOnIdle {
+            vm.uhdForTests = false
+            vm.applyChannelsForTests(vm.channels.filterNot { it.key in setOf("$pid:u4", "$pid:us") } + list)
+            vm.updatePrefs { it.copy(favorites = it.favorites - "$pid:us" + "$pid:u4") }
+        }
+        val hd = vm.channel("$pid:us")!!
+        assertEquals("$pid:us", hd.key)
+        assertNull(vm.savedCopy(hd))
+        rule.runOnIdle { vm.uhdForTests = null }
+    }
+
+    /**
+     * Dec 20, 2026 (owner): Match guide… for All my TVs replaces that channel's hand matches on every TV, older ones from
+     * any TV included; a This TV only match made after it wins on that TV; the provider's match back clears it.
+     */
+    @Test
+    fun guideMatchesForAllTvsReplaceOlderOnesAndThisTvOnlyWinsAfter() {
+        val k = TestData.P1 + ":espn"
+        rule.runOnIdle { vm.setEpgMatch(k, "ESPN.4k") } // the Bedroom's own, made later than the New Stick's choice
+        assertEquals("here", vm.guideMatchKind(k))
+        val mine = vm.prefs.epgMapAt[k]!!
+        // Not linked: All my TVs stays on this TV.
+        rule.runOnIdle { vm.setEpgMatch(k, "ESPN.4k", allTvs = true) }
+        assertEquals("here", vm.guideMatchKind(k))
+        // The New Stick's match for all TVs arrives (the account's time is newer than when it was chosen there).
+        rule.runOnIdle { vm.applyGuideMatches(listOf(Triple(k, "ESPN.us", mine + 1_000))) }
+        assertEquals("ESPN.us", vm.prefs.epgMap[k])
+        assertEquals("all", vm.guideMatchKind(k))
+        // The same again, or an older one, changes nothing.
+        rule.runOnIdle { vm.applyGuideMatches(listOf(Triple(k, "Other.us", mine - 1_000))) }
+        assertEquals("ESPN.us", vm.prefs.epgMap[k])
+        // This TV only, after it: wins here.
+        Thread.sleep(5)
+        rule.runOnIdle { vm.setEpgMatch(k, "Local.feed") }
+        assertEquals("Local.feed", vm.prefs.epgMap[k])
+        assertEquals("here", vm.guideMatchKind(k))
+        // A later choice for all TVs to go back to the provider's match clears it here too.
+        rule.runOnIdle { vm.applyGuideMatches(listOf(Triple(k, null, vm.prefs.epgMapAt[k]!! + 1_000))) }
+        assertNull(vm.prefs.epgMap[k])
+        assertNull(vm.guideMatchKind(k))
+        // What a TV locks for the account opens on another with the same key.
+        val hk = ByteArray(32) { it.toByte() }
+        val blob = com.avidviewer.tv.data.History.lock(hk, org.json.JSONObject().put("pl", "remote").put("ch", "123").put("epg", "ESPN.us"))
+        assertEquals("ESPN.us", com.avidviewer.tv.data.History.open(hk, blob).optString("epg"))
+    }
+
+    /**
      * Nov 28, 2026 (owner: no duplicate channels, also within one playlist): copies of a channel in one category show
      * as one, the best version first; a favorite on any copy shows it once; a version that fails goes on to the next;
      * Settings › TV guide › Show each channel once turns it off.
@@ -957,6 +1032,8 @@ class UsabilityTest {
         assertFalse(vm.isFavorite("$pid:e2"))
         rule.runOnIdle { vm.updatePrefs { it.copy(favorites = it.favorites + "$pid:e1") } }
         assertEquals("$pid:e2", vm.channel("$pid:e3")?.key)
+        // Dec 20, 2026: a saved copy plays first (see aSavedCopyPlaysOnEveryTv); this part is about the best version.
+        rule.runOnIdle { vm.updatePrefs { it.copy(favorites = it.favorites - "$pid:e1") } }
         // The best version fails: the next one plays, the channel stays the same.
         rule.runOnIdle { vm.selectChannel("$pid:e2", PlayContext.GROUP) }
         rule.runOnIdle { vm.selectChannel("$pid:e2", PlayContext.GROUP) }
