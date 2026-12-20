@@ -2,7 +2,7 @@
 
 <!-- The version below and the Release notes section are updated automatically after each published build
      (.github/workflows/user-guide.yml). Feature descriptions are written by hand. -->
-This guide covers **Avid Viewer 1.33.1**, the current public release. Avid Viewer is an IPTV player for Android TV and Fire TV. You bring your own provider (an Xtream Codes login or an M3U link); the app doesn't include any channels.
+This guide covers **Avid Viewer 1.33.2**, the current public release. Avid Viewer is an IPTV player for Android TV and Fire TV. You bring your own provider (an Xtream Codes login or an M3U link); the app doesn't include any channels.
 
 **Contents:** [Getting started](#1-getting-started) · [Main menu](#2-main-menu) · [TV Guide](#3-tv-guide) · [Full-screen playback](#4-full-screen-playback) · [Search](#5-search) · [Discover](#6-discover) · [Sports](#7-sports) · [Movies and Series](#8-movies-and-series) · [Settings](#9-settings) ([Profiles](#profiles)) · [Privacy](#10-privacy) · [Troubleshooting](#11-troubleshooting) · [Control4](#12-control4) · [Supplemental services](#13-supplemental-services) · [Cable & satellite](#14-using-your-cable-or-satellite-subscription) · [Free services](#15-free-services) · [Release notes](#release-notes)
 
@@ -995,7 +995,23 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 
 <!-- new-releases: entries for new builds are added automatically below this line -->
 
-### 1.33.1 — December 19, 2026, 10:05 AM CT (current)
+### 1.33.2 — December 20, 2026, 11:01 AM CT (current)
+
+**Change log**
+
+- Software decoder after repeated decoding errors; a new player when reconnects find no data
+- Back on the main menu asks to exit instead of jumping to Live TV
+- Still watching? after 4 hours with no button pressed; playback stops when the TV's HDMI connection goes away
+- Next episode banner: shown in the last 2 minutes; Back hides it until the episode ends
+- Still watching? messages name the wait from the setting's value
+- Test build: Still watching? after 5 minutes (put back to 4 hours in the next commit)
+- Still watching? back to 4 hours after the 5-minute test build
+- Fix: 1.33.2 beta 3 closed at every start (the view model was first made in a read-only snapshot)
+- CI: open the finished app on an emulator before publishing a beta or release
+- Test build: Still watching? after 5 minutes (put back to 4 hours in the next commit)
+- Still watching? back to 4 hours after the 5-minute test build
+
+### 1.33.1 — December 19, 2026, 10:05 AM CT
 
 **Release notes**
 
