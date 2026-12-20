@@ -5646,7 +5646,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * no answer within [stillWatchingAnswerMs] stops playback and goes to Continue watching. Settings › Playback can
      * turn it off. The TV's HDMI connection going away stops playback straight away ([hdmiChanged]).
      */
-    internal var stillWatchingMs = 4 * 60 * 60_000L
+    internal var stillWatchingMs = 5 * 60_000L // TEST BUILD ONLY: back to 4 hours right after
     internal var stillWatchingAnswerMs = 60_000L
     /** "4 hours" (or "5 minutes" in a test build), for messages and Settings. */
     val stillWatchingWait: String get() = if (stillWatchingMs >= 3_600_000L) "${stillWatchingMs / 3_600_000} hours" else "${stillWatchingMs / 60_000} minutes"
