@@ -158,6 +158,11 @@ fun NavRail(vm: AppViewModel, hidden: Boolean = false) {
             }
             if (s == Screen.CONTINUE || s == Screen.MOVIES) Spacer(Modifier.height(4.dp))
         }
+        // Dec 21, 2026 (owner): at the bottom of the menu this was squeezed into a yellow pill with no readable text. It
+        // sits right under the menu now, says what it is, and opens Settings › Updates & about on Download and install.
+        if (expanded) vm.update?.let {
+            TvButton("Update available", primary = true, modifier = Modifier.padding(top = 8.dp).testTag("rail-update")) { vm.openUpdateSettings() }
+        }
         Spacer(Modifier.weight(1f))
         if (vm.prefs.showClock) {
             Column(Modifier.padding(start = 4.dp)) {
@@ -167,11 +172,6 @@ fun NavRail(vm: AppViewModel, hidden: Boolean = false) {
         }
         if (expanded) {
             vm.weatherLine()?.let { Label(it, size = 13.sp, color = C.Soft, lines = 2, modifier = Modifier.padding(start = 4.dp, top = 6.dp)) }
-            vm.update?.let { rel ->
-                TvButton("Update ${rel.versionName}", primary = true, modifier = Modifier.padding(top = 8.dp)) {
-                    vm.settingsSection = "about"; vm.screen = Screen.SETTINGS; vm.navMode = NavMode.COLLAPSED
-                }
-            }
         }
     }
 }

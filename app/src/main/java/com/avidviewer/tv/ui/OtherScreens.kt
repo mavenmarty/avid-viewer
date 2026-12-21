@@ -22,6 +22,7 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.background
@@ -568,10 +569,16 @@ private fun MiniToggle(title: String, desc: String, on: Boolean, enabled: Boolea
 
 @Composable
 private fun PlaylistDetails(p: com.avidviewer.tv.data.Playlist, active: Boolean, expiresAt: Long? = null, loadInfo: AppViewModel.LoadInfo? = null) {
-    Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    // Dec 21, 2026 (owner): the panel was cut off after "Loads" (Subscription and Last update out of reach, nothing to
+    // move to). The useful lines come first, one line each, "Loads" (the same as Status) is gone, and it scrolls if needed.
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Details", color = C.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         DetailLine("Name", p.name)
         DetailLine("Type", if (p.isXtream) "Xtream Codes" else "M3U link")
+        DetailLine("Status", playlistState(p, active).ifBlank { "On" })
+        DetailLine("Last update", updatedText(loadInfo).first)
+        if (expiresAt != null) DetailLine("Subscription", expiryText(expiresAt))
+        DetailLine("TV guide", p.epgUrl.ifBlank { if (p.isXtream) "From your login" else "From the playlist, if it lists one" })
         if (p.isXtream) {
             DetailLine("Server", p.server)
             DetailLine("Username", p.username)
@@ -579,20 +586,15 @@ private fun PlaylistDetails(p: com.avidviewer.tv.data.Playlist, active: Boolean,
         } else {
             DetailLine("Playlist link", p.m3uUrl)
         }
-        DetailLine("TV guide", p.epgUrl.ifBlank { if (p.isXtream) "From your login" else "From the playlist, if it lists one" })
-        DetailLine("Status", playlistState(p, active).ifBlank { "On" })
-        DetailLine("Loads", listOfNotNull(if (p.liveOn) "Live TV" else null, if (p.vodOn) "Movies & series" else null).joinToString(" · ").ifEmpty { "Nothing" })
-        if (expiresAt != null) DetailLine("Subscription", expiryText(expiresAt))
-        DetailLine("Last update", updatedText(loadInfo).first)
-        Label("Choose Edit to change these details.", size = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        Label("Choose Edit to change these details.", size = 12.sp, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
 @Composable
 private fun DetailLine(label: String, value: String) {
-    Column {
-        Label(label, size = 12.sp)
-        Label(value, size = 14.sp, color = C.Text, lines = 2)
+    Row(verticalAlignment = Alignment.Top) {
+        Label("$label:", size = 13.sp, modifier = Modifier.width(96.dp))
+        Label(value, size = 14.sp, color = C.Text, lines = 1)
     }
 }
 
@@ -914,7 +916,14 @@ fun SettingsScreen(vm: AppViewModel) {
                             item {
                                 SettingBlock("App updates", "Installed: version ${vm.installed.second}" + (vm.update?.let { " · version ${it.versionName} available" } ?: "")) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        if (vm.update != null) TvButton(if (vm.updateBusy) "Working…" else "Download and install", primary = true, busy = vm.updateBusy) { if (!vm.updateBusy) vm.installUpdate() }
+                                        if (vm.update != null) {
+                                            val installFr = remember { FocusRequester() }
+                                            TvButton(if (vm.updateBusy) "Working…" else "Download and install", primary = true, busy = vm.updateBusy,
+                                                modifier = Modifier.focusRequester(installFr).testTag("update-install")) { if (!vm.updateBusy) vm.installUpdate() }
+                                            LaunchedEffect(vm.focusUpdateInstall) {
+                                                if (vm.focusUpdateInstall) { focusWhenReady { runCatching { installFr.requestFocus() }.isSuccess }; vm.focusUpdateInstall = false }
+                                            }
+                                        }
                                         if (vm.updateFile != null && !vm.updateBusy) TvButton("Open installer", modifier = Modifier.testTag("update-open-installer")) { vm.openInstaller() }
                                         TvButton("Check now") { vm.checkForUpdate() }
                                     }
