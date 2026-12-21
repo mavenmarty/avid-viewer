@@ -161,7 +161,7 @@ fun NavRail(vm: AppViewModel, hidden: Boolean = false) {
         // Dec 21, 2026 (owner): at the bottom of the menu this was squeezed into a yellow pill with no readable text. It
         // sits right under the menu now, says what it is, and opens Settings › Updates & about on Download and install.
         if (expanded) vm.update?.let {
-            TvButton("Update available", primary = true, modifier = Modifier.padding(top = 8.dp).testTag("rail-update")) { vm.openUpdateSettings() }
+            TvButton(if (vm.updateReady) "Install update" else "Update available", primary = true, modifier = Modifier.padding(top = 8.dp).testTag("rail-update")) { vm.openUpdateSettings() }
         }
         Spacer(Modifier.weight(1f))
         if (vm.prefs.showClock) {

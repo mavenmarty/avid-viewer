@@ -52,6 +52,29 @@ class UpdaterTest {
         return socket to requests
     }
 
+    /** Dec 21, 2026: the background download stops when something plays and later continues from what it had. */
+    @Test
+    fun aBackgroundDownloadPausesWhileSomethingPlaysAndContinuesLater() {
+        val (socket, requests) = server(stallFirst = false)
+        socket.use {
+            var stopAt = apk.size / 3
+            var got = 0
+            val r = runCatching {
+                Updater.download(app, "http://127.0.0.1:${socket.localPort}/AvidViewer.apk", apk.size.toLong(), checkApk = false,
+                    fileName = "AvidViewer-42.apk", keepPartial = true, stop = { got >= stopAt }) { pct, _ -> got = apk.size / 100 * pct }
+            }
+            assertTrue("paused: ${r.exceptionOrNull()}", r.exceptionOrNull() is Updater.Paused)
+            val part = java.io.File(app.cacheDir, "updates/AvidViewer-42.apk").length()
+            assertTrue("kept what came in ($part)", part in 1 until apk.size)
+            stopAt = Int.MAX_VALUE
+            val f = Updater.download(app, "http://127.0.0.1:${socket.localPort}/AvidViewer.apk", apk.size.toLong(), checkApk = false,
+                fileName = "AvidViewer-42.apk", keepPartial = true) { _, _ -> }
+            assertArrayEquals(apk, f.readBytes())
+            assertTrue("continued with a Range request", requests.get() >= 2)
+            f.delete()
+        }
+    }
+
     @Test
     fun aStalledDownloadResumesAndFinishes() {
         val (socket, requests) = server(stallFirst = true)
