@@ -90,10 +90,17 @@ object Updater {
      * is dropped after [STALL_SECONDS] and resumed from the last byte received, up to [ATTEMPTS] times.
      * The finished file is checked (size, and that Android can read it as this app) before installing.
      */
-    fun download(ctx: Context, url: String, expectedSize: Long = -1L, checkApk: Boolean = true, progress: (pct: Int, note: String?) -> Unit): File {
+    fun download(
+        ctx: Context, url: String, expectedSize: Long = -1L, checkApk: Boolean = true,
+        /** Dec 21, 2026: the background download keeps its own file per version, and continues a part it already has. */
+        fileName: String = "AvidViewer-update.apk", keepPartial: Boolean = false,
+        /** Asked as the file comes in: true stops the download for now (something started playing). */
+        stop: () -> Boolean = { false },
+        progress: (pct: Int, note: String?) -> Unit,
+    ): File {
         val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
-        val out = File(dir, "AvidViewer-update.apk")
-        out.delete()
+        val out = File(dir, fileName)
+        if (!keepPartial || (expectedSize > 0 && out.length() > expectedSize)) out.delete()
         val client = Net.client.newBuilder().readTimeout(STALL_SECONDS, TimeUnit.SECONDS).build()
         var total = expectedSize
         var lastPct = -1
@@ -120,6 +127,7 @@ object Updater {
                             val buf = ByteArray(64 * 1024)
                             var done = start
                             while (true) {
+                                if (stop()) throw Paused()
                                 val n = input.read(buf)
                                 if (n < 0) break
                                 os.write(buf, 0, n); done += n
@@ -133,6 +141,8 @@ object Updater {
                 }
                 if (total <= 0 || out.length() >= total) { failure = null; break }
                 failure = IOException("The connection closed early")
+            } catch (e: Paused) {
+                throw e
             } catch (e: IOException) {
                 failure = e
             }
@@ -145,6 +155,18 @@ object Updater {
         if (total > 0 && out.length() != total) { out.delete(); throw IOException("Download incomplete (${out.length()} of $total bytes). Try again.") }
         if (checkApk) verify(ctx, out)
         return out
+    }
+
+    /** The background download stopped because something started playing; what came in so far is kept. */
+    class Paused : IOException("Paused while something plays")
+
+    /** The version code inside a downloaded APK of this app, or null if it isn't one. */
+    fun versionOf(ctx: Context, apk: File): Long? {
+        if (!apk.exists()) return null
+        @Suppress("DEPRECATION")
+        val info = runCatching { ctx.packageManager.getPackageArchiveInfo(apk.path, 0) }.getOrNull() ?: return null
+        if (info.packageName != ctx.packageName) return null
+        return if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
     }
 
     /** The file must be a readable APK of this same app, or Android's installer stops part-way. */

@@ -918,7 +918,7 @@ fun SettingsScreen(vm: AppViewModel) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         if (vm.update != null) {
                                             val installFr = remember { FocusRequester() }
-                                            TvButton(if (vm.updateBusy) "Working…" else "Download and install", primary = true, busy = vm.updateBusy,
+                                            TvButton(if (vm.updateBusy) "Working…" else if (vm.updateReady) "Install update" else "Download and install", primary = true, busy = vm.updateBusy,
                                                 modifier = Modifier.focusRequester(installFr).testTag("update-install")) { if (!vm.updateBusy) vm.installUpdate() }
                                             LaunchedEffect(vm.focusUpdateInstall) {
                                                 if (vm.focusUpdateInstall) { focusWhenReady { runCatching { installFr.requestFocus() }.isSuccess }; vm.focusUpdateInstall = false }

@@ -1146,7 +1146,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             while (true) { if (account.linked) runCatching { reportPlaying() }; runCatching { noteLive() }; delay(15_000) }
         }
         viewModelScope.launch {
-            while (true) { delay(10_000); runCatching { idleToFullScreen() }; runCatching { checkStillWatching() } }
+            while (true) { delay(10_000); runCatching { idleToFullScreen() }; runCatching { checkStillWatching() }; runCatching { maybeDownloadUpdate() } }
         }
         // The catalog's hidden marks belong to one profile: put this profile's in place if another's are there,
         // or (a Kids profile) its categories may have changed.
@@ -1368,6 +1368,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             override fun onPlayerError(error: PlaybackException) = playerFailed(error)
             // Nov 22, 2026: a movie or episode that plays to its end is watched, even when the stream gives no length.
             override fun onPlaybackStateChanged(state: Int) {
+                streamingNow = state == Player.STATE_BUFFERING || state == Player.STATE_READY // the background download waits
                 if (state == Player.STATE_ENDED) markEndedWatched()
                 if (state == Player.STATE_READY) { connectTries = 0; inUseQuiet = 0; inUseLookupJob?.cancel(); if (inUse != null) { inUse = null; inUseJob?.cancel() } }
             }
@@ -6219,6 +6220,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             r.map { (pub, beta) -> Updater.pick(pub, beta, installed.first) ?: pub }.onSuccess { rel ->
                 update = rel?.takeIf { it.versionCode > installed.first }
                 onUpdateFound()
+                clearOldUpdateFiles()
+                maybeDownloadUpdate()
                 updateStatus = when {
                     rel == null -> if (quiet) null else "Couldn't read the latest release."
                     update != null -> "Version ${rel.versionName} is available."
@@ -6250,6 +6253,64 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         updateStatus = if (ok) "Follow the steps on the install screen." else "Couldn't open the install screen on this device."
     }
 
+    // ---------------- updates downloaded ahead (Dec 21, 2026) ----------------
+    /**
+     * Owner (Dec 21): download a new version in the background so it only needs installing. Starts when an update is
+     * found and nothing plays, stops as soon as something plays (the part already downloaded is kept), and is checked
+     * (this app, this version) before it counts. Then the menu, the update message and Settings say Install update.
+     */
+    @Volatile private var streamingNow = false
+    var updateReady by mutableStateOf(false); private set
+    private var updateReadyFile: java.io.File? = null
+    private var updateBgJob: Job? = null
+    /** Tests: no background downloads unless a test asks for them. */
+    internal var backgroundUpdatesForTests: Boolean? = null
+
+    private fun bgUpdateName(rel: Updater.Release) = "AvidViewer-${rel.versionCode}.apk"
+
+    /** Run each 10 seconds and when an update is found. */
+    internal fun maybeDownloadUpdate() {
+        val rel = update ?: return
+        if (backgroundUpdatesForTests == false || (backgroundUpdatesForTests == null && android.os.Build.FINGERPRINT == "robolectric")) return
+        val ctx = getApplication<Application>()
+        val dir = java.io.File(ctx.cacheDir, "updates")
+        if (updateReady && updateReadyFile?.name == bgUpdateName(rel) && updateReadyFile?.exists() == true) return
+        // One already downloaded (an earlier run, or before the app restarted)?
+        val f = java.io.File(dir, bgUpdateName(rel))
+        if (f.exists() && (rel.size <= 0 || f.length() == rel.size) && Updater.versionOf(ctx, f) == rel.versionCode) {
+            updateReadyFile = f; updateReady = true; return
+        }
+        updateReady = false; updateReadyFile = null
+        if (updateBusy || updateBgJob?.isActive == true || streamingNow) return
+        if (dir.usableSpaceOr(0L) < 3 * maxOf(rel.size, 80L * 1024 * 1024)) return // keep room on small Fire TVs
+        // Older versions' files go.
+        dir.listFiles()?.filter { it.name != f.name && it.name.startsWith("AvidViewer-") && it.name != "AvidViewer-update.apk" }?.forEach { it.delete() }
+        updateBgJob = viewModelScope.launch {
+            val got = runCatching {
+                withContext(Dispatchers.IO) {
+                    Updater.download(ctx, rel.apkUrl, rel.size, checkApk = false, fileName = f.name, keepPartial = true, stop = { streamingNow }) { _, _ -> }
+                }
+            }
+            val file = got.getOrNull()
+            if (file != null && update?.versionCode == rel.versionCode && withContext(Dispatchers.IO) { Updater.versionOf(ctx, file) } == rel.versionCode) {
+                updateReadyFile = file; updateReady = true
+                trail("update ${rel.versionName} downloaded ahead")
+            } else if (file != null) file.delete()
+        }
+    }
+
+    private fun java.io.File.usableSpaceOr(d: Long) = runCatching { mkdirs(); usableSpace }.getOrDefault(d)
+
+    /** The installed version caught up (or passed) a downloaded file: it goes. */
+    private fun clearOldUpdateFiles() {
+        val dir = java.io.File(getApplication<Application>().cacheDir, "updates")
+        val mine = installed.first
+        dir.listFiles()?.forEach { f ->
+            val code = f.name.removePrefix("AvidViewer-").removeSuffix(".apk").toLongOrNull()
+            if (code != null && code <= mine) f.delete()
+        }
+    }
+
     /** Dec 21, 2026: the menu's Update available opens Settings › Updates & about with Download and install highlighted. */
     var focusUpdateInstall by mutableStateOf(false)
     fun openUpdateSettings() {
@@ -6266,12 +6327,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         com.avidviewer.tv.data.RelaunchAfterUpdate.remember(ctx) // open again once it's installed
+        val ahead = updateReadyFile?.takeIf { updateReady && it.exists() && it.name == bgUpdateName(rel) }
+        updateBgJob?.cancel()
         viewModelScope.launch {
             updateBusy = true
             updateFile = null
             try {
                 var downloading = true
-                val file = withContext(Dispatchers.IO) {
+                val file = ahead?.takeIf { withContext(Dispatchers.IO) { Updater.versionOf(ctx, it) } == rel.versionCode } ?: withContext(Dispatchers.IO) {
                     Updater.download(ctx, rel.apkUrl, rel.size) { pct, note ->
                         viewModelScope.launch { if (downloading) updateStatus = "Downloading ${rel.versionName}… $pct%" + (note?.let { " · $it" } ?: "") }
                     }
