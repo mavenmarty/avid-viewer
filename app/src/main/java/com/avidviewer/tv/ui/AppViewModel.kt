@@ -6250,6 +6250,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         updateStatus = if (ok) "Follow the steps on the install screen." else "Couldn't open the install screen on this device."
     }
 
+    /** Dec 21, 2026: the menu's Update available opens Settings › Updates & about with Download and install highlighted. */
+    var focusUpdateInstall by mutableStateOf(false)
+    fun openUpdateSettings() {
+        settingsSection = "about"; screen = Screen.SETTINGS; navMode = NavMode.COLLAPSED
+        focusUpdateInstall = true
+    }
+
     fun installUpdate() {
         val rel = update ?: return
         val ctx = getApplication<Application>()

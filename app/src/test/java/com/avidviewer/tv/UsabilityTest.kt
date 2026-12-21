@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import com.avidviewer.tv.ui.PlayContext
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.isRoot
@@ -927,6 +928,24 @@ class UsabilityTest {
             assertEquals(setOf(news), hiddenFor("Maven").filter { it.startsWith(TestData.P1) }.toSet())
             otherHide?.let { assertTrue("hides in the TV's own playlists stay", it in hiddenFor("Maven")) }
         }
+    }
+
+    /** Dec 21, 2026 (owner): the menu says Update available and opens Settings › Updates & about on Download and install. */
+    @Test
+    fun updateAvailableInTheMenuOpensDownloadAndInstall() {
+        rule.runOnIdle {
+            vm.update = com.avidviewer.tv.data.Updater.Release(999_999, "9.9.9", "http://127.0.0.1:9/a.apk", "", publishedAt = System.currentTimeMillis())
+            vm.navMode = com.avidviewer.tv.ui.NavMode.FULL
+        }
+        rule.onNodeWithTag("rail-update").assertIsDisplayed()
+        rule.onNodeWithText("Update available").assertIsDisplayed()
+        rule.onNodeWithTag("rail-update").performClick()
+        rule.waitForIdle()
+        assertEquals(com.avidviewer.tv.ui.Screen.SETTINGS, vm.screen)
+        assertEquals("about", vm.settingsSection)
+        rule.waitUntil(5_000) { runCatching { rule.onNodeWithTag("update-install").assertIsFocused(); true }.getOrDefault(false) }
+        assertFalse(vm.focusUpdateInstall)
+        rule.runOnIdle { vm.update = null }
     }
 
     /**
