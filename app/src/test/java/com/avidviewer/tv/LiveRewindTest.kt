@@ -125,6 +125,8 @@ class LiveRewindTest {
         assertFalse(vm.paused); assertFalse(vm.liveRewind.behind)
         assertTrue(vm.osd, vm.osd!!.contains("Settings"))
         assertTrue(File(dir, LiveCopy.FOLDER).listFiles().orEmpty().isEmpty())
+        // Nothing of a transport button is left for Android to give to another app, its release included.
+        rule.runOnUiThread { for (k in listOf(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP)) for (a in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) assertTrue("$k $a", MainActivity.ownsTransport(KeyEvent(0, 0, a, k, 0), playing = true)) }
         // ◀ still shows the info bar, as the owner asked.
         key(KeyEvent.KEYCODE_DPAD_LEFT); assertFalse(vm.liveRewind.behind); assertFalse(bar())
     }

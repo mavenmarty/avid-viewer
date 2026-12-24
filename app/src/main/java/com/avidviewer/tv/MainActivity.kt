@@ -75,7 +75,21 @@ class MainActivity : ComponentActivity() {
         }
         // A remote arrow or OK that reached nothing because nothing is highlighted: put the highlight back.
         if (!handled && event.action == android.view.KeyEvent.ACTION_DOWN && !vm.anyFocus && event.keyCode in rescueKeys) vm.focusRescue++
+        // Dec 24, 2026 (owner: play/pause on a live channel took its sound away until the volume was changed): a transport
+        // button the app has no use for went on to Android, which gives it to another app. Not while something plays here.
+        if (ownsTransport(event, playing = vm.player.mediaItemCount > 0)) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) vm.transportPressed()
+            return true
+        }
         return handled
+    }
+
+    companion object {
+        private val transportKeys = setOf(android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_PLAY,
+            android.view.KeyEvent.KEYCODE_MEDIA_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_STOP, android.view.KeyEvent.KEYCODE_MEDIA_REWIND,
+            android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, android.view.KeyEvent.KEYCODE_MEDIA_NEXT, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+        /** Whether [event] is a transport button that stays in the app. */
+        internal fun ownsTransport(event: android.view.KeyEvent, playing: Boolean) = playing && event.keyCode in transportKeys
     }
 
     private var swallowUp = -1

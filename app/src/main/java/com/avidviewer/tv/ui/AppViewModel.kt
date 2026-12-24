@@ -1401,6 +1401,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var transportJob: Job? = null
+    /** Beta builds: whether the TV's own sound was muted after a transport button (Dec 24, 2026), for the playback log. */
+    fun transportPressed() {
+        if (!betaInstalled || transportJob?.isActive == true) return
+        val am = getApplication<android.app.Application>().getSystemService(android.media.AudioManager::class.java) ?: return
+        fun state() = runCatching { "volume ${am.getStreamVolume(3)} of ${am.getStreamMaxVolume(3)}" + if (am.isStreamMute(3)) ", muted" else "" }.getOrDefault("unknown")
+        val before = state()
+        transportJob = viewModelScope.launch {
+            delay(2_000)
+            val after = state()
+            playbackLog.add(com.avidviewer.tv.data.PlaybackLog.DEVICE, "", "Transport button pressed: the TV's sound " + (if (after == before) "stayed at $before." else "went from $before to $after."))
+        }
+    }
+
     /** The sound of the stream playing was given up on after it had played. */
     private var soundPlayedBefore = false
     private fun soundAfterTrouble() { if (playingWithoutSound && soundPlayedBefore) { trail("sound on again: it played before"); soundBackOn() } }
