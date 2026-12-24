@@ -14,10 +14,10 @@
 # Needed by some libraries' runtime checks / generics.
 -keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
 
-# ---- SMB backups (smbj + its transitive reflective bits) ----
+# ---- SMB network shares (smbj + its transitive reflective bits) ----
 # smbj instantiates packet factories, SMB dialects and event handlers by reflection, and pulls in
 # BouncyCastle as a security provider. Keep these libraries intact rather than risk a stripped class
-# surfacing only on a real backup to a network share (which the unit tests exercise, but only on the
+# surfacing only on a real network share (which the unit tests exercise, but only on the
 # un-minified debug build).
 -keep class com.hierynomus.** { *; }
 -keep class net.engio.mbassy.** { *; }

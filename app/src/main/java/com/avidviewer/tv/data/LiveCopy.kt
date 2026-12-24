@@ -50,7 +50,9 @@ class LiveCopy(
     var onNote: ((String) -> Unit)? = null
 
     /** What's kept: [startMs] to [endMs] on the copy's clock. [problem]: why the copy ended early, in plain words. */
-    data class State(val ready: Boolean, val startMs: Long, val endMs: Long, val bytes: Long, val problem: String?, val unsupported: Boolean, val connected: Boolean)
+    data class State(val ready: Boolean, val startMs: Long, val endMs: Long, val bytes: Long, val problem: String?, val unsupported: Boolean, val connected: Boolean,
+        /** The oldest part has begun to go, to make room or after 2 hours. */
+        val dropping: Boolean = false)
 
     /** The channel's own address, while it's being copied or about to be. */
     val wantedAddress: String? get() = wanted
@@ -167,7 +169,7 @@ class LiveCopy(
         init { thread("live-copy-save") { save() } }
 
         fun state() = synchronized(lock) {
-            State(index.usable && saving == true, index.startMs, index.endMs, (written - start).coerceAtLeast(0), problem, index.hopeless, source != null)
+            State(index.usable && saving == true, index.startMs, index.endMs, (written - start).coerceAtLeast(0), problem, index.hopeless, source != null, dropping = start > 0)
         }
 
         /** [n]: a place in the copy; null: the live channel. [connect] opens the provider's stream. */
@@ -253,7 +255,7 @@ class LiveCopy(
                         while (!closed && c == connection && held() > heldMax) {
                             if (saving != false) {
                                 if (fullSince == 0L) fullSince = System.nanoTime()
-                                if ((System.nanoTime() - fullSince) / 1_000_000 > slowMs) stopSaving("the USB drive is too slow for this channel")
+                                if ((System.nanoTime() - fullSince) / 1_000_000 > slowMs) stopSaving("${drive?.what ?: "the place it's saved to"} is too slow for this channel")
                             }
                             lock.wait(200)
                         }
@@ -381,12 +383,15 @@ class LiveCopy(
                 if (r.piece != piece || r.file == null) {
                     r.file?.let { f -> runCatching { f.close() } }
                     r.file = null
-                    val f = (drive ?: throw IOException("nothing saved")).open(name(piece))
+                    val starts = piece.toLong() * pieceBytes
+                    val f = (drive ?: throw IOException("nothing saved")).open(name(piece)) { synchronized(lock) { written } - starts }
                     r.file = f; r.piece = piece
                     var skip = inPiece.toLong()
                     while (skip > 0) { val k = f.skip(skip); if (k <= 0) throw IOException("a file is too short"); skip -= k }
                 }
                 r.file!!.read(b, offset, minOf(length.toLong(), (pieceBytes - inPiece).toLong(), upTo).toInt())
+            } catch (e: java.io.InterruptedIOException) {
+                throw e // the player no longer wants it; nothing is wrong with the drive
             } catch (e: IOException) {
                 synchronized(lock) { if (!closed && r.at >= start) stopSaving(DriveTest.why(e)) }
                 throw e
@@ -405,14 +410,16 @@ class LiveCopy(
             var out: DriveOut? = null
             var piece = -1
             var d: DrivePlace? = null
+            // Saved in one go, not in memory's small blocks: over a network each write waits for its answer.
+            val batch = ByteArray(1024 * 1024)
             try {
                 d = place()
-                if (d == null) { synchronized(lock) { stopSaving("no USB drive the app can save to") }; return }
+                if (d == null) { synchronized(lock) { stopSaving("there's nowhere to save it") }; return }
                 synchronized(swept) { if (swept.add(d.label)) runCatching { d.sweep() } }
                 val free = d.freeBytes()
                 synchronized(lock) {
                     room = if (free < 0) 2L shl 30 else minOf(maxBytes, free - leaveFree)
-                    if (room < 4L * pieceBytes) { stopSaving("the USB drive is nearly full"); return }
+                    if (room < 4L * pieceBytes) { stopSaving("${d.what} is nearly full"); return }
                     drive = d
                 }
                 while (true) {
@@ -427,14 +434,15 @@ class LiveCopy(
                         while (!closed && saving != false && (end == written || (end - written < enough && System.nanoTime() < until))) lock.wait(250)
                         if (closed || saving == false) return
                         at = written
-                        val upTo = minOf(end, (at / pieceBytes + 1) * pieceBytes, at + 1024 * 1024)
+                        val upTo = minOf(end, (at / pieceBytes + 1) * pieceBytes, at + batch.size)
                         take = blocks.filter { it.end > at && it.offset < upTo }.map { Triple(it.bytes, (maxOf(at, it.offset) - it.offset).toInt(), (minOf(upTo, it.end) - it.offset).toInt()) }
                     }
                     if (take.isEmpty()) continue
                     val p = (at / pieceBytes).toInt()
                     if (p != piece) { out?.let { it.sync(); it.close() }; out = null; out = d.create(name(p)); piece = p }
                     var wrote = 0L
-                    for ((bytes, from, to) in take) { val part = if (from == 0) bytes else bytes.copyOfRange(from, to); out!!.write(part, to - from); wrote += to - from }
+                    for ((bytes, from, to) in take) { System.arraycopy(bytes, from, batch, wrote.toInt(), to - from); wrote += to - from }
+                    out!!.write(batch, wrote.toInt())
                     val old = ArrayList<Int>()
                     synchronized(lock) {
                         written = at + wrote

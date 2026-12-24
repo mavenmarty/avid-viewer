@@ -129,7 +129,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-    // SAMBA / Windows network shares (SMB 2 and 3) for backups
+    // SAMBA / Windows network shares (SMB 2 and 3): the copy for pausing and rewinding live TV
+    implementation("com.hierynomus:smbj:0.13.0")
     implementation("com.google.zxing:core:3.5.3") // QR code for "Report a bug"
 
     // Usability tests (remote-control navigation and crash hunting)

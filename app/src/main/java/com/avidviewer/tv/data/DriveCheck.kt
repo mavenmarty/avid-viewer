@@ -28,10 +28,14 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Somewhere to keep the check's files. */
 interface DrivePlace {
     val label: String
+    /** The kind of place, for messages. */
+    val what: String get() = "the USB drive"
     /** Free space, or -1 when the drive doesn't say. */
     fun freeBytes(): Long
     fun create(name: String): DriveOut
     fun open(name: String): InputStream
+    /** The same for a file still being written: only the first [upTo] bytes are sure to be there. */
+    fun open(name: String, upTo: () -> Long): InputStream = open(name)
     fun delete(name: String)
     /** Takes the check's own folder, and anything left in it, off the drive. */
     fun cleanUp()
@@ -256,6 +260,7 @@ class DriveTest(
         }
         /** The kind of error in a few words, never a path. */
         internal fun why(e: Throwable): String {
+            generateSequence(e) { it.cause }.filterIsInstance<Smb.Problem>().firstOrNull()?.let { return it.message!! }
             val m = generateSequence(e) { it.cause }.joinToString(" ") { it.message ?: "" }
             return when {
                 "ENOSPC" in m -> "the drive is full"

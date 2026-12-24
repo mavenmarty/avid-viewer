@@ -53,6 +53,11 @@ class DriveCheckState(
     }
 
     fun checkOwnFolder() { drives?.firstNotNullOfOrNull { it.folder }?.let { start(FolderPlace(it)) } }
+    /** The same check on the network share set up for pausing (Dec 24, 2026: to compare it with the drive). */
+    fun checkShare(r: LiveRewind) {
+        val p = runCatching { r.sharePlace("AvidViewerCheck") }.getOrElse { message = "The share can't be used: ${DriveTest.why(it)}."; return }
+        start(p, then = { p.release() })
+    }
     fun checkPicked() { UsbDrives.picked(context)?.let { start(PickedPlace(context, it)) } }
 
     fun picked(uri: android.net.Uri?) {
@@ -65,12 +70,12 @@ class DriveCheckState(
         note("Folder screen: " + if (uri == null) "nothing picked" else if (hasPicked) "a folder on the drive was picked" else "the pick couldn't be used")
     }
 
-    fun start(place: DrivePlace, make: (DrivePlace) -> DriveTest = { DriveTest(it) }) {
+    fun start(place: DrivePlace, then: () -> Unit = {}, make: (DrivePlace) -> DriveTest = { DriveTest(it) }) {
         if (running) return
         running = true; message = null; progress = "Measuring the drive's top speed…"
         val t = make(place); test = t
         scope.launch {
-            val r = withContext(io) { t.run { s, of -> progress = "Saving and reading at once: ${DriveResult.time(s)} of ${DriveResult.time(of)}" } }
+            val r = withContext(io) { try { t.run { s, of -> progress = "Saving and reading at once: ${DriveResult.time(s)} of ${DriveResult.time(of)}" } } finally { then() } }
             running = false; progress = null; test = null
             results = listOf("Using ${place.label}. ${r.verdict()}\n${r.details()}") + results.take(2)
             note("Using ${place.label}. ${r.verdict()} ${r.details()}")
@@ -87,7 +92,7 @@ private fun named(d: UsbDrives.Drive) = d.name + if (d.detail.isBlank()) "" else
 
 /** Settings › Updates & about, beta builds only. */
 @Composable
-internal fun DriveCheckBlock(s: DriveCheckState) {
+internal fun DriveCheckBlock(s: DriveCheckState, checkShare: (() -> Unit)? = null) {
     LaunchedEffect(Unit) { if (s.drives == null) s.look() }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         s.picked(r.data?.data?.takeIf { _ -> r.resultCode == Activity.RESULT_OK })
@@ -112,6 +117,7 @@ internal fun DriveCheckBlock(s: DriveCheckState) {
                     s.message = null
                     runCatching { pick.launch(UsbDrives.pickIntent(drive)) }.onFailure { s.message = "This TV has no screen for picking a folder." }
                 }
+                if (checkShare != null) TvButton("Check the network share", modifier = Modifier.testTag("drive-share")) { checkShare() }
                 TvButton("Look again", modifier = Modifier.testTag("drive-look")) { s.look() }
             }
         }

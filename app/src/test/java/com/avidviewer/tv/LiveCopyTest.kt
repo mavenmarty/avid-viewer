@@ -111,6 +111,30 @@ class LiveCopyTest {
         assertEquals(1, lines.size)
     }
 
+    /** Dec 24, 2026: the same on a real Samba server (the build starts one), its connection lost on the way. */
+    @Test fun `paused, what was missed plays from a network share, across a lost connection`() {
+        val address = System.getenv("SMB_TEST_ADDRESS"); org.junit.Assume.assumeTrue("no test Samba server", !address.isNullOrBlank())
+        val own = "copy-${System.nanoTime()}"
+        val share = com.avidviewer.tv.data.SmbPlace(com.avidviewer.tv.data.Smb.target(address!!, "test", "test"), own)
+        val c = copy(share); c.starting(URL)
+        val p = c.factory().createDataSource().go(URL)
+        val data = TestTs().ms(120_000)
+        lines[0].sent.add(data.copyOf(data.size / 2))
+        val a = p.take(10_000)
+        c.behind = true
+        until("half the copy") { c.state()!!.bytes == (data.size / 2).toLong() }
+        share.release()
+        lines[0].sent.add(data.copyOfRange(data.size / 2, data.size))
+        until("the copy") { c.state()!!.bytes == data.size.toLong() }
+        val b = p.take(data.size / 3)
+        share.release()
+        assertArrayEquals(data, a + b + p.take(data.size - 10_000 - b.size))
+        assertNull(c.state()!!.problem)
+        c.stop()
+        until("the files to go") { share.doing { s, _ -> s.list(own).none { it.fileName.endsWith(".ts") } } }
+        share.cleanUp(); share.release()
+    }
+
     @Test fun `rewinding opens an earlier picture, tables first, and leaves the connection alone`() {
         val c = copy(); c.starting(URL)
         val p = c.factory().createDataSource().go(URL)

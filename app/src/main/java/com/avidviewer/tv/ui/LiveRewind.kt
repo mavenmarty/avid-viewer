@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,6 +14,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,11 +26,15 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.datasource.DataSource
+import com.avidviewer.tv.data.Crypto
 import com.avidviewer.tv.data.DrivePlace
+import com.avidviewer.tv.data.DriveTest
 import com.avidviewer.tv.data.FolderPlace
 import com.avidviewer.tv.data.LiveCopy
 import com.avidviewer.tv.data.PickedPlace
 import com.avidviewer.tv.data.PlaybackLog
+import com.avidviewer.tv.data.Smb
+import com.avidviewer.tv.data.SmbPlace
 import com.avidviewer.tv.data.UsbDrives
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -52,6 +58,58 @@ class LiveRewind(
     private val active get() = on && (beta() || placeForTests != null)
     private var copy: LiveCopy? = null
 
+    // ---- where to save ----
+    /** On a network share rather than a USB drive. */
+    var onShare by mutableStateOf(saved.getString("where", "usb") == "share"); private set
+    val shareAddress: String get() = saved.getString("share", "").orEmpty()
+    val shareUser: String get() = saved.getString("share-user", "").orEmpty()
+    val shareHasPassword: Boolean get() = !saved.getString("share-pass", "").isNullOrEmpty()
+    var shareStatus by mutableStateOf<String?>(null); private set
+    var shareBusy by mutableStateOf(false); private set
+    var shareReady by mutableStateOf(shareAddress.isNotEmpty()); private set
+
+    fun saveTo(share: Boolean) { onShare = share; saved.edit().putString("where", if (share) "share" else "usb").apply(); note("saving to " + if (share) "the network share" else "the USB drive") }
+
+    /** Saves the share's address and login on this TV, and tries it. [password] null: the one there is. */
+    fun saveShare(address: String, user: String, password: String?) {
+        if (shareBusy) return
+        val e = saved.edit().putString("share", address.trim()).putString("share-user", user.trim())
+        if (password != null || address.trim().isEmpty()) e.putString("share-pass", Crypto.encrypt(password.orEmpty()))
+        e.commit()
+        shareReady = address.isNotBlank()
+        if (!shareReady) { shareStatus = "Network share removed."; return }
+        shareBusy = true; shareStatus = "Connecting…"
+        scope.launch {
+            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { val p = sharePlace(LiveCopy.FOLDER); try { p.tryOut() } finally { p.release() } }
+            }
+            shareBusy = false
+            shareStatus = r.fold({ "Connected, and the app can save there (${it shr 30} GB free)." }, { "Not connected: ${DriveTest.why(it)}." })
+            note("network share " + r.fold({ "works, ${it shr 30} GB free" }, { "doesn't work: ${DriveTest.why(it)}" }))
+        }
+    }
+
+    /** This TV's own folder on the share: another TV may use the same share. */
+    internal fun sharePlace(folder: String): SmbPlace {
+        val id = saved.getString("id", null) ?: java.util.UUID.randomUUID().toString().take(8).also { saved.edit().putString("id", it).commit() }
+        return SmbPlace(Smb.target(shareAddress, shareUser, Crypto.decrypt(saved.getString("share-pass", "").orEmpty())), "$folder-$id")
+    }
+
+    /**
+     * Files left by a run that was cut short are removed when the next channel is kept. This does it for a place that's
+     * not in use any more (switched off, or the other place chosen); a while after the app starts, once.
+     */
+    private fun sweepLeft() = scope.launch {
+        delay(90_000)
+        val at = saved.getStringSet("left", emptySet()).orEmpty().filter { !active || it != (if (onShare) "share" else "usb") }
+        if (at.isEmpty() || copy?.state() != null) return@launch
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            for (w in at) if (runCatching { placeAt(w == "share")?.also { it.sweep(); (it as? SmbPlace)?.release() } }.getOrNull() != null)
+                saved.edit().putStringSet("left", saved.getStringSet("left", emptySet()).orEmpty() - w).apply()
+        }
+    }
+    init { if (!saved.getStringSet("left", emptySet()).isNullOrEmpty()) sweepLeft() }
+
     /** Paused, or playing something that was on earlier. */
     var behind by mutableStateOf(false); private set
     /** How far behind live the picture is, and how far back it can go from live; for the bar. */
@@ -70,6 +128,7 @@ class LiveRewind(
     private var idleTicks = 0
     private var saidProblem: String? = null
     private var lastEnded = 0L
+    private var retriedAt = 0L
     /** Something else is opened: sound given up on at one moment of a channel may play at another. */
     var onFresh: (() -> Unit)? = null
 
@@ -102,7 +161,14 @@ class LiveRewind(
         if (uri.scheme != LiveCopy.SCHEME && (hls || uri.toString() != c.wantedAddress)) { reset(); c.stop(uri.toString()) }
     }
     /** Playback stopped. [forGood]: the channel isn't kept on the player to be started again. */
-    fun left(forGood: Boolean = true) { reset(); if (forGood) copy?.stop() else copy?.end() }
+    fun left(forGood: Boolean = true) {
+        reset()
+        if (forGood) { copy?.stop(); return }
+        copy?.end()
+        // The app is off screen: its files go first, then the share's connection.
+        val p = kept?.second as? SmbPlace ?: return
+        kotlin.concurrent.thread(isDaemon = true, name = "smb-release") { Thread.sleep(5_000); if (copy?.state() == null) p.release() }
+    }
 
     /** The stream has to be opened again: at the same moment when paused or behind. False: live, as usual. */
     fun again(): Boolean {
@@ -124,6 +190,11 @@ class LiveRewind(
     fun failed(): Boolean {
         if (!behind || copy?.address == null) return false
         val why = copy?.state()?.problem
+        // The TV's decoder gives up now and then: the same moment once more before going to live.
+        if (why == null && (retriedAt == 0L || now() - retriedAt > 60_000)) {
+            retriedAt = now()
+            if (play(position(), keepPaused = true)) { note("opened the same moment again after an error"); return true }
+        }
         note("went back to live after an error" + (why?.let { " ($it)" } ?: ""))
         say(if (why != null) "Back to live: $why." else "Back to live: that part couldn't be played.")
         liveAgain()
@@ -151,9 +222,9 @@ class LiveRewind(
             if (!s.unsupported && onScreen()) say("Pause and rewind stopped: ${s.problem}.")
         }
         // The paused moment is about to be dropped: play on rather than lose it.
-        if (behind && !p.playWhenReady && s.ready && at - s.startMs < NEARLY_GONE_MS && s.endMs - s.startMs > 4 * NEARLY_GONE_MS) {
+        if (behind && !p.playWhenReady && s.ready && s.dropping && at - s.startMs < NEARLY_GONE_MS && s.endMs - s.startMs > 4 * NEARLY_GONE_MS) {
             p.playWhenReady = true
-            say("Playing again: this is as long as the USB drive can keep it paused.")
+            say("Playing again: this is as long as it can be kept paused.")
             note("a pause filled the space kept and played on")
         }
     }
@@ -261,6 +332,20 @@ class LiveRewind(
     /** The app's own folder on a USB drive, else the folder picked in the drive check. Called off the main thread. */
     private fun place(): DrivePlace? {
         placeForTests?.let { return it }
+        val share = onShare
+        val p = placeAt(share) ?: throw Smb.Problem(if (share) "no network share is set up in Settings" else "no USB drive the app can save to")
+        val w = if (share) "share" else "usb"
+        val left = saved.getStringSet("left", emptySet()).orEmpty()
+        if (w !in left) saved.edit().putStringSet("left", left + w).commit()
+        return p
+    }
+    private fun placeAt(share: Boolean): DrivePlace? {
+        if (share) {
+            if (shareAddress.isEmpty()) return null
+            val id = "share|$shareAddress|$shareUser|${saved.getString("share-pass", "")}"
+            kept?.let { if (it.first == id) return it.second }
+            return sharePlace(LiveCopy.FOLDER).also { kept = id to it }
+        }
         val own = runCatching { UsbDrives.find(context) }.getOrDefault(emptyList()).firstNotNullOfOrNull { it.folder }
         val tree = if (own == null) runCatching { UsbDrives.picked(context) }.getOrNull() else null
         val id = own?.path ?: tree?.toString() ?: return null
@@ -309,10 +394,27 @@ internal fun LiveRewindBar(r: LiveRewind, paused: Boolean, modifier: Modifier = 
 /** Settings › Updates & about, beta builds only. */
 @Composable
 internal fun LiveRewindBlock(r: LiveRewind) {
-    SettingBlock("Pause and rewind live TV (test)", "Keeps up to 2 hours of the channel you're watching on a USB drive, so you can pause and rewind it with the remote's play/pause, rewind and fast-forward buttons. It starts with the next channel you open, needs at least 1 GB free, and removes its own files when you change channel. For MPEG-TS channels; HLS ones play as usual.") {
+    SettingBlock("Pause and rewind live TV (test)", "Keeps up to 2 hours of the channel you're watching on a USB drive or a network share, so you can pause and rewind it with the remote's play/pause, rewind and fast-forward buttons. It starts with the next channel you open, needs at least 1 GB free, and removes its own files when you change channel. For MPEG-TS channels; HLS ones play as usual.") {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TvButton("On", selected = r.on, modifier = Modifier.testTag("live-rewind-on")) { r.turn(true) }
             TvButton("Off", selected = !r.on, modifier = Modifier.testTag("live-rewind-off")) { r.turn(false) }
+        }
+        Label("Save to (from the next channel you open):", size = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TvButton("USB drive", selected = !r.onShare, modifier = Modifier.testTag("live-rewind-usb")) { r.saveTo(share = false) }
+            TvButton("Network share (SMB)", selected = r.onShare, modifier = Modifier.testTag("live-rewind-share")) { r.saveTo(share = true) }
+        }
+        if (r.onShare) {
+            var address by remember { mutableStateOf(r.shareAddress) }
+            var user by remember { mutableStateOf(r.shareUser) }
+            var password by remember { mutableStateOf("") }
+            TvField("Share, e.g. \\\\192.168.1.20\\Media", address, modifier = Modifier.fillMaxWidth().testTag("share-address")) { address = it }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TvField("User name (empty for a guest share)", user, modifier = Modifier.weight(1f)) { user = it }
+                TvField(if (r.shareHasPassword) "Password (leave empty to keep)" else "Password", password, password = true, modifier = Modifier.weight(1f)) { password = it }
+            }
+            TvButton(if (r.shareBusy) "Connecting…" else "Save and test", busy = r.shareBusy, modifier = Modifier.testTag("share-save")) { r.saveShare(address, user, password.ifEmpty { null }); password = "" }
+            r.shareStatus?.let { Label(it, size = 12.sp, color = C.Accent, lines = 3, modifier = Modifier.testTag("share-status")) }
         }
     }
 }

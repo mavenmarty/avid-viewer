@@ -119,6 +119,23 @@ class LiveRewindTest {
         waitFor("no files") { File(dir, LiveCopy.FOLDER).listFiles().orEmpty().isEmpty() }
     }
 
+    @Test fun `a network share can be chosen, and says why when it can't be used`() {
+        val r = vm.liveRewind
+        rule.runOnUiThread { r.turn(true); r.saveTo(share = true); r.saveShare("just-a-name", "someone", "secret") }
+        waitFor("an answer") { !r.shareBusy }
+        assertTrue(r.shareStatus, r.shareStatus!!.startsWith("Not connected: the address needs a server and a share"))
+        assertTrue(r.shareHasPassword)
+        val kept = ApplicationProvider.getApplicationContext<Application>().getSharedPreferences("live-rewind", 0)
+        assertEquals("share", kept.getString("where", null))
+        // The channel plays all the same, and the reason is said when it's asked to pause.
+        watch(1)
+        waitFor("the reason") { key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); vm.osd?.contains("needs a server and a share") == true }
+        assertFalse(vm.paused)
+        rule.runOnUiThread { r.saveShare("", "", null) }
+        assertFalse(r.shareReady); assertFalse("the login goes too", r.shareHasPassword)
+        kept.edit().clear().commit()
+    }
+
     @Test fun `switched off, live TV plays as it did and the buttons say where to switch it on`() {
         watch()
         key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)

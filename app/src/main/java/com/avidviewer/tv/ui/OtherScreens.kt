@@ -961,7 +961,7 @@ fun SettingsScreen(vm: AppViewModel) {
                                 }
                             }
                             // Dec 24, 2026 (owner): can this device save to a USB drive? Beta builds only.
-                            if (vm.betaInstalled) item(key = "drive-check") { DriveCheckBlock(vm.driveCheck) }
+                            if (vm.betaInstalled) item(key = "drive-check") { DriveCheckBlock(vm.driveCheck, if (vm.liveRewind.shareReady) ({ vm.driveCheck.checkShare(vm.liveRewind) }) else null) }
                             // Dec 24, 2026 (owner): pause and rewind live TV, kept on the USB drive. Beta builds only.
                             if (vm.betaInstalled) item(key = "live-rewind") { LiveRewindBlock(vm.liveRewind) }
                             item(key = "playback-log") {
