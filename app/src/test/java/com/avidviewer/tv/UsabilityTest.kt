@@ -949,6 +949,32 @@ class UsabilityTest {
     }
 
     /**
+     * Dec 24, 2026 (owner, Fire TV): with the report QR code on the page, App updates is below the screen, and Install update
+     * in the menu left the page at its top. One OK in the menu puts the highlight on the page's own button.
+     */
+    @Test
+    fun installUpdateInTheMenuReachesTheButtonBelowTheQrCodes() {
+        FakeAvidSite().use { site ->
+            rule.runOnIdle { vm.accountApi = site.base; vm.loadBugForm() }
+            waitFor("the report form's address") { vm.bugFormUrl != null }
+            rule.runOnIdle {
+                vm.update = com.avidviewer.tv.data.Updater.Release(999_999, "9.9.9", "http://127.0.0.1:9/a.apk", "", publishedAt = System.currentTimeMillis())
+                vm.navMode = com.avidviewer.tv.ui.NavMode.FULL
+            }
+            rule.waitForIdle()
+            rule.onNodeWithTag("rail-update").requestFocus()
+            settle()
+            press(listOf(Key.DirectionCenter))
+            waitFor("the highlight on the page's button (focus: ${focused()})") { runCatching { rule.onNodeWithTag("update-install").assertIsFocused(); true }.getOrDefault(false) }
+            settle(1_000)
+            rule.onNodeWithTag("update-install").assertIsFocused().assertIsDisplayed()
+            assertFalse(vm.focusUpdateInstall)
+            assertFalse("only highlighted, not started", vm.updateBusy)
+            rule.runOnIdle { vm.update = null }
+        }
+    }
+
+    /**
      * Dec 20, 2026 (owner: ESPN in My List was "us : ESPN" on one TV and "4K : ESPN" on the 4K Bedroom TV): the copy
      * saved in My List plays, and names and guides the channel, on every TV; a saved 4K copy isn't forced on an HD screen.
      */
