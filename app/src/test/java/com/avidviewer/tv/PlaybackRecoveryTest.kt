@@ -358,11 +358,12 @@ class PlaybackRecoveryTest {
         vm.runGuideSearch(later.title)
         idleUntil("the later programme") { vm.guideSearchHits.programs.any { it.first.key == c.key && it.second.title == later.title } }
         // With under 4 hours left it's read again.
-        val before = vm.guide
+        val before = vm.guideHeld
+        Thread.sleep(5)
         kotlinx.coroutines.runBlocking { vm.moveGuideOn(now + h) }
-        assertTrue("5 hours left: kept", vm.guide === before)
+        assertEquals("5 hours left: kept", before, vm.guideHeld)
         kotlinx.coroutines.runBlocking { vm.moveGuideOn(now + 3 * h) }
-        assertTrue("3 hours left: read again", vm.guide !== before)
+        assertTrue("3 hours left: read again", vm.guideHeld.second > before.second)
     }
 
     @Test

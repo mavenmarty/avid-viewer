@@ -760,7 +760,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     internal var shortGuide = com.avidviewer.tv.data.DeviceClass.shortGuide()
     /** [shortGuide]: the times the guide in memory was read for (it isn't downloaded again for hours, and time moves on). */
-    private var guideHeld = 0L to 0L
+    internal var guideHeld = 0L to 0L; private set
     internal val decoders = com.avidviewer.tv.data.Decoders(app.getSharedPreferences("decoders", android.content.Context.MODE_PRIVATE))
 
     /**
