@@ -1206,7 +1206,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         watchQuietStart()
         player.addAnalyticsListener(playback)
-        playback.onClockStuck = { soundStuck() }
+        // Dec 24, 2026: a stream whose sound did play gets it back when it's opened again (a moment of it was bad, not its format).
+        playback.onClockStuck = { val played = player.currentPosition > 10_000 || liveRewind.behind; if (!playingWithoutSound) soundPlayedBefore = played; soundStuck() }
+        liveRewind.onFresh = { soundAfterTrouble() }
         playback.onNeverStarted = { neverStarted() }
         playback.onPlayerStuck = { why, started -> playerStuck(why, started) }
         playback.softwareTooSlow = { w, h -> decoders.softwareTooSlow(w, h) }
@@ -1399,7 +1401,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The sound of the stream playing was given up on after it had played. */
+    private var soundPlayedBefore = false
+    private fun soundAfterTrouble() { if (playingWithoutSound && soundPlayedBefore) { trail("sound on again: it played before"); soundBackOn() } }
+
     private fun soundBackOn() {
+        soundPlayedBefore = false
         // A sound track chosen for the last stream (Dec 17, 2026) isn't this one's.
         if (soundTrackTried) {
             soundTrackTried = false
@@ -7969,6 +7976,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (otherDecoder) playingKey()?.let { decoders.switch(it) }
         // Paused or behind live: the same moment again from the copy, not the live point.
         if (live && liveRewind.again()) return
+        soundAfterTrouble()
         val pos = player.currentPosition
         player.stop()
         // #23: a second reconnect within a minute starts the player afresh with the same stream (decoders and all).

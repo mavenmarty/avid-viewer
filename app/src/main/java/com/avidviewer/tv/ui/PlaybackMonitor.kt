@@ -155,6 +155,8 @@ class PlaybackMonitor(
         log.add(PlaybackLog.START, name, if (live) "live channel" else "movie or episode")
     }
 
+    private var steadySeen = com.avidviewer.tv.data.SteadyStamps.times.get()
+    private var steadyLoggedAt = 0L
     private var alignedSeen = com.avidviewer.tv.data.SoundAlign.applied
 
     /** The app built a new player ([PlaybackMonitor.player] was replaced): no decoder has started on it yet. */
@@ -198,6 +200,13 @@ class PlaybackMonitor(
                     (if (extra != 0L) ", then ${"%.1f".format(kotlin.math.abs(extra) / 1e6)} s ${if (extra > 0) "later" else "earlier"} (Sound timing)" else "") +
                     (if (extra > 0) "; waiting for the picture that goes with it" else "") + ".")
                 onRetimed?.invoke()
+            }
+        }
+        // Dec 24, 2026: the stream's stamps stood still and were filled in; at most a line a minute.
+        com.avidviewer.tv.data.SteadyStamps.times.get().let { n ->
+            if (n != steadySeen && (steadyLoggedAt == 0L || now - steadyLoggedAt > 60_000)) {
+                put(PlaybackLog.RECOVER, "The stream's time stamps stood still (${n - steadySeen} times, sound and picture counted apart): kept time by counting its frames.")
+                steadySeen = n; steadyLoggedAt = now
             }
         }
         val buffered = player.totalBufferedDuration

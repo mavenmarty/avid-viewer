@@ -70,6 +70,8 @@ class LiveRewind(
     private var idleTicks = 0
     private var saidProblem: String? = null
     private var lastEnded = 0L
+    /** Something else is opened: sound given up on at one moment of a channel may play at another. */
+    var onFresh: (() -> Unit)? = null
 
     fun turn(to: Boolean) {
         on = to; saved.edit().putBoolean("on", to).apply()
@@ -233,6 +235,7 @@ class LiveRewind(
         goingTo = ms
         copy?.watching(ms)
         val p = player()
+        onFresh?.invoke()
         p.setMediaItem(MediaItem.fromUri(uri))
         p.prepare()
         p.playWhenReady = !paused
@@ -243,6 +246,7 @@ class LiveRewind(
         val url = copy?.wantedAddress ?: return
         val p = player()
         reset()
+        onFresh?.invoke()
         p.setMediaItem(MediaItem.fromUri(url)); p.prepare(); p.playWhenReady = true
     }
 
