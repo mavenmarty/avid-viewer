@@ -130,7 +130,8 @@ class LiveCopyTest {
         share.release()
         assertArrayEquals(data, a + b + p.take(data.size - 10_000 - b.size))
         assertNull(c.state()!!.problem)
-        c.stop()
+        // As the player does: a file still open on the share only goes once it's closed.
+        p.close(); c.stop()
         until("the files to go") { share.doing { s, _ -> s.list(own).none { it.fileName.endsWith(".ts") } } }
         share.cleanUp(); share.release()
     }

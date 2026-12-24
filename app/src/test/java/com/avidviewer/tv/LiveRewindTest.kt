@@ -121,7 +121,7 @@ class LiveRewindTest {
 
     @Test fun `a network share can be chosen, and says why when it can't be used`() {
         val r = vm.liveRewind
-        rule.runOnUiThread { r.turn(true); r.saveTo(share = true); r.saveShare("just-a-name", "someone", "secret") }
+        rule.runOnUiThread { r.betaForTests = true; r.turn(true); r.saveTo(share = true); r.saveShare("just-a-name", "someone", "secret") }
         waitFor("an answer") { !r.shareBusy }
         assertTrue(r.shareStatus, r.shareStatus!!.startsWith("Not connected: the address needs a server and a share"))
         assertTrue(r.shareHasPassword)

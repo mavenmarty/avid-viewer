@@ -55,7 +55,8 @@ class LiveRewind(
     var on by mutableStateOf(saved.getBoolean("on", false)); private set
     /** For tests: where to save, instead of a USB drive. */
     internal var placeForTests: DrivePlace? = null
-    private val active get() = on && (beta() || placeForTests != null)
+    internal var betaForTests = false
+    private val active get() = on && (beta() || placeForTests != null || betaForTests)
     private var copy: LiveCopy? = null
 
     // ---- where to save ----
