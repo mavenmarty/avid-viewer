@@ -41,6 +41,8 @@ class LiveCopy(
     /** The address whose channel is copied; set just before the player is given it. Null: nothing is. */
     @Volatile private var wanted: String? = null
     @Volatile private var session: Session? = null
+    /** The channel copied last. Until the player lets go of it, it tries it again: that must not open a second stream. */
+    @Volatile private var left: String? = null
     /** The viewer paused or is behind: a lost connection is made again here, not by the player. */
     @Volatile var behind = false
         set(v) { field = v; session?.let { s -> synchronized(s.lock) { s.lock.notifyAll() } } }
@@ -58,12 +60,12 @@ class LiveCopy(
 
     /** The app is about to play [url], a live channel. */
     fun starting(url: String) {
-        if (session?.url != url) { behind = false; stop() }
+        if (session?.url != url) stop(url)
         wanted = url
     }
 
-    /** Nothing live is playing any more: the connection closes and the copy goes away. */
-    fun stop() { wanted = null; end() }
+    /** Nothing live is playing any more: the connection closes and the copy goes away. [next]: what plays instead. */
+    fun stop(next: String? = null) { left = (session?.url ?: left).takeIf { it != next }; wanted = null; end() }
     /** The same, for a channel that may be opened again as it is (the app comes back on screen). */
     fun end() { behind = false; session?.close(); session = null }
 
@@ -102,6 +104,7 @@ class LiveCopy(
             val place = spec.uri.scheme == SCHEME
             val url = if (place) session?.url ?: wanted ?: throw IOException("the copy is gone") else spec.uri.toString()
             val copied = place || (url == wanted && spec.position == 0L)
+            if (!copied && url == left) throw IOException("the channel was changed")
             if (!copied) return web.createDataSource().also { d -> listeners.forEach(d::addTransferListener); direct = d }.open(spec)
             var s = session
             if (s == null || s.closed || s.url != url) { s?.close(); s = Session(url); session = s }

@@ -92,12 +92,12 @@ class LiveRewind(
         val c = copy ?: return
         reset()
         if (c.address != url) firstGapMs = 0
-        if (active && !url.contains(".m3u8", ignoreCase = true)) c.starting(url) else c.stop()
+        if (active && !url.contains(".m3u8", ignoreCase = true)) c.starting(url) else c.stop(url)
     }
     /** The player was given [uri]: anything but the channel being kept ends its copy. */
     fun opening(uri: Uri, hls: Boolean) {
         val c = copy ?: return
-        if (uri.scheme != LiveCopy.SCHEME && (hls || uri.toString() != c.wantedAddress)) { reset(); c.stop() }
+        if (uri.scheme != LiveCopy.SCHEME && (hls || uri.toString() != c.wantedAddress)) { reset(); c.stop(uri.toString()) }
     }
     /** Playback stopped. [forGood]: the channel isn't kept on the player to be started again. */
     fun left(forGood: Boolean = true) { reset(); if (forGood) copy?.stop() else copy?.end() }

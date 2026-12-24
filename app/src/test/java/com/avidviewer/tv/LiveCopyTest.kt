@@ -235,10 +235,20 @@ class LiveCopyTest {
         c.starting("http://tv.example/2.ts")
         until("the first to close") { !lines[0].open }
         assertNull(c.state())
+        // The player tries the old channel once more before it lets go of it: no second stream for that.
+        try { c.factory().createDataSource().go(URL); fail("opened") } catch (_: IOException) {}
+        assertEquals(1, lines.size)
         val film = c.factory().createDataSource().go("http://tv.example/film.mkv")
         lines[1].sent.add(byteArrayOf(1, 2, 3))
         assertArrayEquals(byteArrayOf(1, 2, 3), film.take(3))
         assertNull(c.state())
+    }
+
+    @Test fun `a channel that was copied can be played again, copied or not`() {
+        val c = copy(); c.starting(URL); c.factory().createDataSource().go(URL)
+        c.stop(); c.stop(URL) // switched off, and the same channel chosen again
+        c.factory().createDataSource().go(URL); assertEquals(2, lines.size); assertNull(c.state())
+        c.starting(URL); c.factory().createDataSource().go(URL); assertEquals(3, lines.size); assertNotNull(c.state())
     }
 
     private companion object { const val URL = "http://tv.example/1.ts" }
