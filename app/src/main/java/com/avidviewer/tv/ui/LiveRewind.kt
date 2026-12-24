@@ -1,0 +1,314 @@
+package com.avidviewer.tv.ui
+
+import android.content.Context
+import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.datasource.DataSource
+import com.avidviewer.tv.data.DrivePlace
+import com.avidviewer.tv.data.FolderPlace
+import com.avidviewer.tv.data.LiveCopy
+import com.avidviewer.tv.data.PickedPlace
+import com.avidviewer.tv.data.PlaybackLog
+import com.avidviewer.tv.data.UsbDrives
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Pause, rewind and Go live for a live channel (Dec 24, 2026, owner: the main feature of 1.35.0; the remote's own
+ * play/pause, rewind and fast-forward buttons). The copy itself is [LiveCopy]; this decides what the player shows.
+ * A test: beta builds only, and off until it's switched on in Settings › Updates & about.
+ */
+class LiveRewind(
+    private val context: Context, private val scope: CoroutineScope,
+    private val player: () -> Player, private val log: () -> PlaybackLog, private val say: (String) -> Unit,
+    private val beta: () -> Boolean, private val onScreen: () -> Boolean,
+) {
+    private val saved = context.getSharedPreferences("live-rewind", Context.MODE_PRIVATE)
+    var on by mutableStateOf(saved.getBoolean("on", false)); private set
+    /** For tests: where to save, instead of a USB drive. */
+    internal var placeForTests: DrivePlace? = null
+    private val active get() = on && (beta() || placeForTests != null)
+    private var copy: LiveCopy? = null
+
+    /** Paused, or playing something that was on earlier. */
+    var behind by mutableStateOf(false); private set
+    /** How far behind live the picture is, and how far back it can go from live; for the bar. */
+    var behindMs by mutableStateOf(0L); private set
+    var keptMs by mutableStateOf(0L); private set
+    /** This channel can be paused. */
+    var ready by mutableStateOf(false); private set
+
+    /** How far the picture is from the newest data while live: the player's own buffer, so it isn't counted as behind. */
+    private var liveGapMs = 0L
+    /** The same when the channel had just started: Go live returns to it, so each time doesn't end a little further behind. */
+    private var firstGapMs = 0L
+    /** Where a jump is going, until the picture is there; presses in a row add up. */
+    private var goingTo: Long? = null
+    private var jump: Job? = null
+    private var idleTicks = 0
+    private var saidProblem: String? = null
+    private var lastEnded = 0L
+
+    fun turn(to: Boolean) {
+        on = to; saved.edit().putBoolean("on", to).apply()
+        note(if (to) "switched on" else "switched off")
+        // From the next channel; the one playing isn't disturbed.
+    }
+
+    /** Wraps how the player reads the web. */
+    fun sources(web: DataSource.Factory): DataSource.Factory {
+        // A new player reads through the same copy.
+        copy?.let { return it.factory() }
+        val c = LiveCopy(web, ::place).also { it.onNote = ::note }
+        copy = c
+        return c.factory()
+    }
+
+    // ---- told by AppViewModel ----
+    /** A live channel's address is about to be given to the player (again, when it's the same one). */
+    fun starting(url: String) {
+        val c = copy ?: return
+        reset()
+        if (c.address != url) firstGapMs = 0
+        if (active && !url.contains(".m3u8", ignoreCase = true)) c.starting(url) else c.stop(url)
+    }
+    /** The player was given [uri]: anything but the channel being kept ends its copy. */
+    fun opening(uri: Uri, hls: Boolean) {
+        val c = copy ?: return
+        if (uri.scheme != LiveCopy.SCHEME && (hls || uri.toString() != c.wantedAddress)) { reset(); c.stop(uri.toString()) }
+    }
+    /** Playback stopped. [forGood]: the channel isn't kept on the player to be started again. */
+    fun left(forGood: Boolean = true) { reset(); if (forGood) copy?.stop() else copy?.end() }
+
+    /** The stream has to be opened again: at the same moment when paused or behind. False: live, as usual. */
+    fun again(): Boolean {
+        if (!behind) return false
+        return play(position(), keepPaused = true)
+    }
+
+    /** The player ran to an end: a break in the connection, or the moment wasn't kept any more. */
+    fun ended() {
+        val c = copy ?: return
+        if (c.address == null || now() - lastEnded < 5_000) return
+        lastEnded = now()
+        val next = c.afterBreak()
+        if (next != null) { open(next.first, next.second, paused = false); note("went on after a break in the channel") }
+        else { note("the channel ended: opened again"); liveAgain() }
+    }
+
+    /** An error while paused or behind: back to live, saying so. False: not this, handle it as usual. */
+    fun failed(): Boolean {
+        if (!behind || copy?.address == null) return false
+        val why = copy?.state()?.problem
+        note("went back to live after an error" + (why?.let { " ($it)" } ?: ""))
+        say(if (why != null) "Back to live: $why." else "Back to live: that part couldn't be played.")
+        liveAgain()
+        return true
+    }
+
+    /** Every second. */
+    fun tick() {
+        val c = copy ?: return
+        val p = player()
+        val s = c.state()
+        if (s == null) { if (behind || ready) reset(); return }
+        // Something stopped the player without saying so: the provider's connection mustn't stay open.
+        idleTicks = if (p.mediaItemCount == 0 || p.playbackState == Player.STATE_IDLE) idleTicks + 1 else 0
+        if (s.connected && idleTicks >= (if (p.mediaItemCount == 0) 1 else 4)) { left(forGood = p.mediaItemCount == 0); return }
+        ready = s.ready
+        val at = position()
+        c.watching(at)
+        val gap = (s.endMs - at).coerceAtLeast(0)
+        if (!behind && p.isPlaying) { liveGapMs = gap; if (firstGapMs == 0L && s.ready) firstGapMs = gap }
+        keptMs = (s.endMs - s.startMs - liveGapMs).coerceAtLeast(0)
+        behindMs = if (behind) (gap - liveGapMs).coerceAtLeast(0) else 0
+        if (s.problem != null && s.problem != saidProblem) {
+            saidProblem = s.problem
+            if (!s.unsupported && onScreen()) say("Pause and rewind stopped: ${s.problem}.")
+        }
+        // The paused moment is about to be dropped: play on rather than lose it.
+        if (behind && !p.playWhenReady && s.ready && at - s.startMs < NEARLY_GONE_MS && s.endMs - s.startMs > 4 * NEARLY_GONE_MS) {
+            p.playWhenReady = true
+            say("Playing again: this is as long as the USB drive can keep it paused.")
+            note("a pause filled the space kept and played on")
+        }
+    }
+
+    // ---- the remote ----
+    fun playPause() { if (player().playWhenReady) pause() else resume() }
+
+    fun pause() {
+        val p = player()
+        if (!p.playWhenReady) return
+        if (!can()) return
+        behind = true; copy?.behind = true
+        p.playWhenReady = false
+        note("paused")
+    }
+
+    fun resume() {
+        val p = player()
+        if (p.playWhenReady) return
+        p.playWhenReady = true
+        note("played on ${mins(behindMs)} behind live")
+    }
+
+    /** Back or forward by [ms]; presses close together count as one jump. */
+    fun skip(ms: Long) {
+        if (!can()) return
+        if (!behind && ms > 0) { say("This is live."); return }
+        val s = copy?.state() ?: return
+        val from = goingTo ?: position()
+        val liveAt = s.endMs - liveGapMs
+        val to = (from + ms).coerceIn(s.startMs, maxOf(s.startMs, liveAt))
+        if (ms < 0 && from - s.startMs < 1_000) { say("That's as far back as it goes."); return }
+        if (ms > 0 && to >= liveAt - LIVE_ENOUGH_MS) { goLive(); return }
+        behind = true; copy?.behind = true
+        goingTo = to
+        behindMs = (liveAt - to).coerceAtLeast(0)
+        say(timeText(behindMs) + " behind live")
+        jump?.cancel()
+        jump = scope.launch { delay(PRESSES_MS); if (!play(to, keepPaused = true)) { goingTo = null; say("That moment isn't kept.") } else note("went to ${mins(behindMs)} behind live") }
+    }
+
+    fun goLive() {
+        val s = copy?.state()
+        if (s == null || !behind) return
+        jump?.cancel()
+        behind = false; behindMs = 0
+        // From the copy, so the provider isn't asked for the channel a second time; while disconnected, as usual.
+        if (!s.connected || !play(s.endMs - (firstGapMs.takeIf { it > 0 } ?: liveGapMs).coerceIn(MIN_GAP_MS, MAX_GAP_MS), keepPaused = false)) liveAgain()
+        copy?.behind = false
+        say("Live")
+        note("went to live")
+    }
+
+    /** Says why when the channel can't be paused. */
+    private fun can(): Boolean {
+        val s = copy?.state()
+        if (s?.ready == true) return true
+        say(when {
+            !active -> "Pausing live TV is a test: switch it on in Settings › Updates & about."
+            s == null -> "This channel can't be paused yet."
+            s.problem != null -> "This channel can't be paused: ${s.problem}."
+            else -> "Not ready yet: try again in a few seconds."
+        })
+        return false
+    }
+
+    // ---- the player ----
+    /** The moment on screen, on the copy's clock. */
+    private fun position(): Long = goingTo?.takeIf { player().playbackState != Player.STATE_READY || jump?.isActive == true }
+        ?: run { goingTo = null; (copy?.baseMs ?: 0L) + player().currentPosition.coerceAtLeast(0) }
+
+    private fun play(ms: Long, keepPaused: Boolean): Boolean {
+        val uri = copy?.placeUri(ms) ?: return false
+        open(uri, ms, paused = keepPaused && !player().playWhenReady)
+        return true
+    }
+
+    private fun open(uri: Uri, ms: Long, paused: Boolean) {
+        goingTo = ms
+        copy?.watching(ms)
+        val p = player()
+        p.setMediaItem(MediaItem.fromUri(uri))
+        p.prepare()
+        p.playWhenReady = !paused
+    }
+
+    /** The channel's own address again: the provider's stream, at live. */
+    private fun liveAgain() {
+        val url = copy?.wantedAddress ?: return
+        val p = player()
+        reset()
+        p.setMediaItem(MediaItem.fromUri(url)); p.prepare(); p.playWhenReady = true
+    }
+
+    private fun reset() {
+        jump?.cancel(); goingTo = null
+        copy?.behind = false
+        behind = false; behindMs = 0; keptMs = 0; ready = false; idleTicks = 0; saidProblem = null
+    }
+
+    // ---- the drive ----
+    private var kept: Pair<String, DrivePlace>? = null
+    /** The app's own folder on a USB drive, else the folder picked in the drive check. Called off the main thread. */
+    private fun place(): DrivePlace? {
+        placeForTests?.let { return it }
+        val own = runCatching { UsbDrives.find(context) }.getOrDefault(emptyList()).firstNotNullOfOrNull { it.folder }
+        val tree = if (own == null) runCatching { UsbDrives.picked(context) }.getOrNull() else null
+        val id = own?.path ?: tree?.toString() ?: return null
+        kept?.let { if (it.first == id) return it.second }
+        val p = if (own != null) FolderPlace(own, folder = LiveCopy.FOLDER) else PickedPlace(context, tree!!, LiveCopy.FOLDER)
+        kept = id to p
+        return p
+    }
+
+    private fun note(text: String) { scope.launch { log().add(PlaybackLog.DEVICE, "", "Pause and rewind: $text.") } }
+    private fun now() = android.os.SystemClock.elapsedRealtime()
+
+    companion object {
+        /** Presses of rewind closer together than this make one jump. */
+        private const val PRESSES_MS = 400L
+        private const val LIVE_ENOUGH_MS = 5_000L
+        private const val NEARLY_GONE_MS = 30_000L
+        private const val MIN_GAP_MS = 4_000L
+        private const val MAX_GAP_MS = 20_000L
+        fun timeText(ms: Long): String { val s = ms / 1000; return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s / 60) % 60, s % 60) else "%d:%02d".format(s / 60, s % 60) }
+        private fun mins(ms: Long) = if (ms < 60_000) "${ms / 1000} s" else "${ms / 60_000} min"
+    }
+}
+
+/** Under the info bar's programme line while paused or behind: where this is between the oldest moment kept and live. */
+@Composable
+internal fun LiveRewindBar(r: LiveRewind, paused: Boolean, modifier: Modifier = Modifier) {
+    Column(modifier.testTag("live-rewind-bar"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Label(if (paused) "Paused" else "Playing", size = 13.sp, color = C.Accent, weight = FontWeight.SemiBold)
+            Spacer(Modifier.width(10.dp))
+            Label("${LiveRewind.timeText(r.behindMs)} behind live", size = 13.sp, color = C.Text)
+            Spacer(Modifier.width(10.dp))
+            LinearProgressIndicator(
+                progress = { if (r.keptMs > 0) (1f - r.behindMs.toFloat() / r.keptMs).coerceIn(0f, 1f) else 1f },
+                modifier = Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp)),
+                color = C.Accent, trackColor = C.Line, drawStopIndicator = {},
+            )
+            Spacer(Modifier.width(10.dp))
+            Label("Live", size = 12.sp)
+        }
+        Label("⏪ back 10 s · ⏩ forward 30 s · " + (if (paused) "OK: play" else "OK: go live"), size = 12.sp)
+    }
+}
+
+/** Settings › Updates & about, beta builds only. */
+@Composable
+internal fun LiveRewindBlock(r: LiveRewind) {
+    SettingBlock("Pause and rewind live TV (test)", "Keeps up to 2 hours of the channel you're watching on a USB drive, so you can pause and rewind it with the remote's play/pause, rewind and fast-forward buttons. It starts with the next channel you open, needs at least 1 GB free, and removes its own files when you change channel. For MPEG-TS channels; HLS ones play as usual.") {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TvButton("On", selected = r.on, modifier = Modifier.testTag("live-rewind-on")) { r.turn(true) }
+            TvButton("Off", selected = !r.on, modifier = Modifier.testTag("live-rewind-off")) { r.turn(false) }
+        }
+    }
+}

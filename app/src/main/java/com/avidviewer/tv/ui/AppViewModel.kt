@@ -787,6 +787,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A place that's going away: only if it's still the current one (the next screen's may have come first). */
     fun dropVideoSlot(id: Int) { if (videoSlot?.id == id) videoSlot = null }
 
+    /** Pausing and rewinding live TV (Dec 24, 2026; a test in beta builds, off until switched on). Made before the player, which reads through it. */
+    val liveRewind: LiveRewind = LiveRewind(app, viewModelScope, { player }, { playbackLog }, { flashOsd(it) }, { betaInstalled },
+        onScreen = { screen == Screen.PLAYER && vodPlaying == null })
+
     /**
      * The player. Dec 15, 2026: it can be built again ([rebuildPlayer]) when it stops answering (ERROR_CODE_TIMEOUT: its
      * playback thread is stuck, usually in the TV's video decoder, and every channel after fails the same way).
@@ -838,7 +842,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Dec 17, 2026: sound stamped minutes away from the picture is lined up with it (SoundAlign).
         val extractors = com.avidviewer.tv.data.SoundAlign.factory(androidx.media3.extractor.DefaultExtractorsFactory(),
             androidx.media3.extractor.DefaultExtractorsFactory().setTsExtractorFlags(tsFlags))
-        val plain = DefaultMediaSourceFactory(http, extractors)
+        // Dec 24, 2026: a live channel being kept for pausing and rewinding is read through its copy; all else as before.
+        val plain = DefaultMediaSourceFactory(liveRewind.sources(http), extractors)
         val hls = androidx.media3.exoplayer.hls.HlsMediaSource.Factory(http)
             .setExtractorFactory(androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory(tsFlags, true))
         return object : androidx.media3.exoplayer.source.MediaSource.Factory by plain {
@@ -846,6 +851,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val c = mediaItem.localConfiguration
                 val isHls = c?.mimeType == androidx.media3.common.MimeTypes.APPLICATION_M3U8 ||
                     androidx.media3.common.util.Util.inferContentType(c?.uri ?: return plain.createMediaSource(mediaItem)) == androidx.media3.common.C.CONTENT_TYPE_HLS
+                liveRewind.opening(c.uri, isHls)
                 return if (isHls) hls.createMediaSource(mediaItem) else plain.createMediaSource(mediaItem)
             }
         }
@@ -1222,6 +1228,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         playback.screenName = { screenNow }
         watchVideoOnScreen()
         // Nov 15: the stream is reopened when the picture sticks or the data stops (PlaybackMonitor.checkReconnect).
+        playback.behindLive = { liveRewind.behind }
         playback.onReconnect = { live, full, other -> reconnectStream(live, full, other) }
         playback.onStuckAfterReconnect = { why -> newPlayerWhenStuck(why) }
         viewModelScope.launch {
@@ -1229,6 +1236,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             while (true) {
                 delay(1_000)
                 val before = playbackLog.entries().size
+                liveRewind.tick()
                 playback.sample()
                 if (playbackLog.entries().size != before) playbackLogRev++
                 // Not while a stream is starting; checked every minute.
@@ -1405,7 +1413,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // Nov 22, 2026: a movie or episode that plays to its end is watched, even when the stream gives no length.
             override fun onPlaybackStateChanged(state: Int) {
                 streamingNow = state == Player.STATE_BUFFERING || state == Player.STATE_READY // the background download waits
-                if (state == Player.STATE_ENDED) markEndedWatched()
+                if (state == Player.STATE_ENDED) { markEndedWatched(); if (vodPlaying == null) liveRewind.ended() }
                 if (state == Player.STATE_READY) { connectTries = 0; inUseQuiet = 0; inUseLookupJob?.cancel(); if (inUse != null) { inUse = null; inUseJob?.cancel() } }
             }
 
@@ -7586,6 +7594,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         recordWatch()
         playback.finished()
         player.stop(); player.clearMediaItems()
+        liveRewind.left()
         streamParked = true
     }
 
@@ -7775,6 +7784,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun reconnectStream(live: Boolean, full: Boolean = false, otherDecoder: Boolean = false) {
         if (otherDecoder) playingKey()?.let { decoders.switch(it) }
+        // Paused or behind live: the same moment again from the copy, not the live point.
+        if (live && liveRewind.again()) return
         val pos = player.currentPosition
         player.stop()
         // #23: a second reconnect within a minute starts the player afresh with the same stream (decoders and all).
@@ -7793,6 +7804,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun liveItem(url0: String) = ServerAddresses.move(url0).let { url -> MediaItem.Builder().setUri(url).apply {
         if (url.contains(".m3u8", ignoreCase = true)) setMimeType(MimeTypes.APPLICATION_M3U8)
+        liveRewind.starting(url)
     }.build() }
 
     /** A combined channel that shows no picture within 8 s of starting goes on to its next version. */
@@ -7868,6 +7880,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun playerFailed(error: PlaybackException) {
+        if (liveRewind.failed()) return
         if (recoverFromStuckPlayer(error)) return
         if (recoverFromDecoderError(error)) return
         if (retryConnection(error)) return
@@ -8288,6 +8301,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (vodPlaying != null) saveResumePoint()
         recordWatch()
         player.stop()
+        liveRewind.left(forGood = false)
     }
 
     private fun contextList(): List<Channel> =

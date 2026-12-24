@@ -105,6 +105,8 @@ class PlaybackMonitor(
     // ---- Reconnecting (Nov 15) ----
     /** Reconnects the stream ([live]: at the live point; else where it was). Set by AppViewModel. */
     var onReconnect: ((live: Boolean, full: Boolean, otherDecoder: Boolean) -> Unit)? = null
+    /** Dec 24, 2026: a live channel is paused or playing behind live. */
+    var behindLive: (() -> Boolean)? = null
     /** Dec 19, 2026: reconnects got no data three times running; returns true when a new player was made. */
     var onStuckAfterReconnect: ((why: String) -> Boolean)? = null
     /** How many reconnects in a row ended with the buffer still not growing (reset when it plays again). */
@@ -288,6 +290,8 @@ class PlaybackMonitor(
      */
     private fun checkReconnect(now: Long, buffered: Long) {
         if (onReconnect == null || name.isEmpty() || !player.playWhenReady) return
+        // Dec 24, 2026: playing from the copy on the drive; the copy sees to the provider's connection itself.
+        if (behindLive?.invoke() == true) return
         val state = player.playbackState
         if (state != Player.STATE_READY && state != Player.STATE_BUFFERING) return
         if (reconnectAt > 0 && player.isPlaying && now - reconnectAt in 1..60_000 && reconnectWhy.isNotEmpty()) {

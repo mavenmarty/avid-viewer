@@ -35,6 +35,8 @@ interface DrivePlace {
     fun delete(name: String)
     /** Takes the check's own folder, and anything left in it, off the drive. */
     fun cleanUp()
+    /** Takes away what an earlier run left behind (the app was closed part way). Only the app's own folder. */
+    fun sweep() = cleanUp()
 }
 
 /** A file being written; [sync] waits until it's really on the drive. */
@@ -50,8 +52,8 @@ private class StreamOut(private val out: FileOutputStream, private val also: Clo
 }
 
 /** The app's own folder on the drive: needs no permission, where the TV offers it. */
-class FolderPlace(root: File, override val label: String = "the app's own folder") : DrivePlace {
-    private val dir = File(root, FOLDER)
+class FolderPlace(root: File, override val label: String = "the app's own folder", folder: String = FOLDER) : DrivePlace {
+    private val dir = File(root, folder)
     private fun made(): File { if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) throw IOException("the folder can't be made"); return dir }
     override fun freeBytes(): Long = made().usableSpace
     override fun create(name: String): DriveOut = StreamOut(FileOutputStream(File(made(), name)))
@@ -61,13 +63,14 @@ class FolderPlace(root: File, override val label: String = "the app's own folder
 }
 
 /** A folder picked on the TV's own folder screen. */
-class PickedPlace(private val context: Context, private val tree: Uri) : DrivePlace {
+class PickedPlace(private val context: Context, private val tree: Uri, private val name: String = FOLDER) : DrivePlace {
     override val label = "the folder you picked"
     private val resolver get() = context.contentResolver
     private val files = java.util.concurrent.ConcurrentHashMap<String, Uri>()
-    private val folder: Uri by lazy {
-        val root = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-        DocumentsContract.createDocument(resolver, root, DocumentsContract.Document.MIME_TYPE_DIR, FOLDER) ?: throw IOException("the folder can't be made")
+    private val root: Uri get() = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+    private var made: Uri? = null
+    private val folder: Uri get() = synchronized(files) {
+        made ?: (DocumentsContract.createDocument(resolver, root, DocumentsContract.Document.MIME_TYPE_DIR, name) ?: throw IOException("the folder can't be made")).also { made = it }
     }
     override fun freeBytes(): Long = runCatching {
         resolver.openFileDescriptor(folder, "r")!!.use { android.system.Os.fstatvfs(it.fileDescriptor).let { s -> s.f_bavail * s.f_frsize } }
@@ -80,7 +83,22 @@ class PickedPlace(private val context: Context, private val tree: Uri) : DrivePl
     }
     override fun open(name: String): InputStream = files[name]?.let { resolver.openInputStream(it) } ?: throw IOException("a file is missing")
     override fun delete(name: String) { files.remove(name)?.let { u -> runCatching { DocumentsContract.deleteDocument(resolver, u) } } }
-    override fun cleanUp() { files.clear(); runCatching { DocumentsContract.deleteDocument(resolver, folder) } }
+    override fun cleanUp() = synchronized(files) { files.clear(); made?.let { u -> runCatching { DocumentsContract.deleteDocument(resolver, u) } }; made = null }
+
+    /** The app's own folder left by a run that was cut short: "name", or "name (1)" where the drive had one already. */
+    override fun sweep() {
+        cleanUp()
+        val id = DocumentsContract.Document.COLUMN_DOCUMENT_ID; val title = DocumentsContract.Document.COLUMN_DISPLAY_NAME
+        val old = ArrayList<Uri>()
+        resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)), arrayOf(id, title), null, null, null)?.use { c ->
+            while (c.moveToNext()) if (ours(c.getString(1).orEmpty(), name)) old += DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0))
+        }
+        old.forEach { u -> runCatching { DocumentsContract.deleteDocument(resolver, u) } }
+    }
+
+    companion object {
+        internal fun ours(found: String, name: String) = found == name || Regex(Regex.escape(name) + " \\(\\d+\\)").matches(found)
+    }
 }
 
 private const val FOLDER = "AvidViewerCheck"
