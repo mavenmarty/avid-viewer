@@ -832,18 +832,8 @@ fun SettingsScreen(vm: AppViewModel) {
             when (section) {
                 "playlists" -> PlaylistsScreen(vm)
                 "channels" -> ListEditor(vm)
-                else -> {
-                // Dec 24, 2026 (owner): the menu's Install update opened this page at the top and stayed there. App updates
-                // is below the QR codes, and a list only makes the rows on screen, so its button wasn't there to highlight.
-                // Bring that row on screen first; its button then takes the highlight.
-                val pageState = androidx.compose.foundation.lazy.rememberLazyListState()
-                LaunchedEffect(vm.focusUpdateInstall, section) {
-                    // The rows above App updates: the page's title, the last crash (when there is one), Report a bug, User guide.
-                    if (vm.focusUpdateInstall && section == "about") pageState.scrollToItem(if (vm.lastCrash != null) 4 else 3)
-                }
-                LazyColumn(
+                else -> LazyColumn(
                     Modifier.fillMaxSize(),
-                    state = pageState,
                     contentPadding = PaddingValues(20.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -928,11 +918,10 @@ fun SettingsScreen(vm: AppViewModel) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         if (vm.update != null) {
                                             val installFr = remember { FocusRequester() }
-                                            var installOn by remember { mutableStateOf(false) }
                                             TvButton(if (vm.updateBusy) "Working…" else if (vm.updateReady) "Install update" else "Download and install", primary = true, busy = vm.updateBusy,
-                                                modifier = Modifier.focusRequester(installFr).onFocusChanged { installOn = it.hasFocus }.testTag("update-install")) { if (!vm.updateBusy) vm.installUpdate() }
+                                                modifier = Modifier.focusRequester(installFr).testTag("update-install")) { if (!vm.updateBusy) vm.installUpdate() }
                                             LaunchedEffect(vm.focusUpdateInstall) {
-                                                if (vm.focusUpdateInstall) { focusWhenReady(vm, isFocused = { installOn }) { runCatching { installFr.requestFocus() }.isSuccess }; vm.focusUpdateInstall = false }
+                                                if (vm.focusUpdateInstall) { focusWhenReady { runCatching { installFr.requestFocus() }.isSuccess }; vm.focusUpdateInstall = false }
                                             }
                                         }
                                         if (vm.updateFile != null && !vm.updateBusy) TvButton("Open installer", modifier = Modifier.testTag("update-open-installer")) { vm.openInstaller() }
@@ -972,7 +961,6 @@ fun SettingsScreen(vm: AppViewModel) {
                             }
                         }
                     }
-                }
                 }
             }
         }

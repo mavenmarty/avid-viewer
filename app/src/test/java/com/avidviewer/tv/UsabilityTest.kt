@@ -949,29 +949,30 @@ class UsabilityTest {
     }
 
     /**
-     * Dec 24, 2026 (owner, Fire TV): with the report QR code on the page, App updates is below the screen, and Install update
-     * in the menu left the page at its top. One OK in the menu puts the highlight on the page's own button.
+     * Dec 24, 2026 (owner, Fire TV): App updates was below the screen (under the QR codes), and Install update in the menu
+     * left the page at its top. One OK in the menu puts the highlight on the page's own button. A lower screen here, so the
+     * block is off it whatever the text sizes (checked first).
      */
     @Test
-    fun installUpdateInTheMenuReachesTheButtonBelowTheQrCodes() {
-        FakeAvidSite().use { site ->
-            rule.runOnIdle { vm.accountApi = site.base; vm.loadBugForm() }
-            waitFor("the report form's address") { vm.bugFormUrl != null }
-            rule.runOnIdle {
-                vm.update = com.avidviewer.tv.data.Updater.Release(999_999, "9.9.9", "http://127.0.0.1:9/a.apk", "", publishedAt = System.currentTimeMillis())
-                vm.navMode = com.avidviewer.tv.ui.NavMode.FULL
-            }
-            rule.waitForIdle()
-            rule.onNodeWithTag("rail-update").requestFocus()
-            settle()
-            press(listOf(Key.DirectionCenter))
-            waitFor("the highlight on the page's button (focus: ${focused()})") { runCatching { rule.onNodeWithTag("update-install").assertIsFocused(); true }.getOrDefault(false) }
-            settle(1_000)
-            rule.onNodeWithTag("update-install").assertIsFocused().assertIsDisplayed()
-            assertFalse(vm.focusUpdateInstall)
-            assertFalse("only highlighted, not started", vm.updateBusy)
-            rule.runOnIdle { vm.update = null }
+    @Config(qualifiers = "w960dp-h400dp-land-xhdpi")
+    fun installUpdateInTheMenuReachesTheUpdateButtonBelowTheScreen() = FakeAvidSite().use { site ->
+        rule.runOnIdle { vm.accountApi = site.base; vm.loadBugForm() }
+        waitFor("the report form's address") { vm.bugFormUrl != null }
+        rule.runOnIdle {
+            vm.update = com.avidviewer.tv.data.Updater.Release(999_999, "9.9.9", "http://127.0.0.1:9/a.apk", "", publishedAt = System.currentTimeMillis())
+            vm.settingsSection = "about"; vm.screen = Screen.SETTINGS; vm.navMode = NavMode.FULL
         }
+        settle()
+        rule.onAllNodesWithTag("update-install").assertCountEquals(0) // below the screen: not made yet
+        rule.onNodeWithTag("rail-update").requestFocus()
+        settle()
+        press(listOf(Key.DirectionCenter))
+        waitFor("the highlight on the page's button") { runCatching { rule.onNodeWithTag("update-install").assertIsFocused(); true }.getOrDefault(false) }
+        settle(1_000)
+        rule.onNodeWithTag("update-install").assertIsFocused().assertIsDisplayed()
+        assertFalse(vm.focusUpdateInstall)
+        assertFalse("only highlighted, not started", vm.updateBusy)
+        rule.runOnIdle { vm.update = null }
     }
 
     /**
