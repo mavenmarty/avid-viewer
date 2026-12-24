@@ -753,6 +753,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val bandwidth = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(app).build()
 
     /** #30, #32: which video decoder each stream uses (the TV's own, or Android's software one after trouble). */
+    /**
+     * Dec 23, 2026 (#79): this TV allows the app only 256 MB, so a few hours of guide are held for every channel. Nothing
+     * is lost: other times are read for the channels on screen, and searches read the database. (Up here, with
+     * [guideHeld]: the start-up below uses them.)
+     */
+    internal var shortGuide = com.avidviewer.tv.data.DeviceClass.shortGuide()
+    /** [shortGuide]: the times the guide in memory was read for (it isn't downloaded again for hours, and time moves on). */
+    private var guideHeld = 0L to 0L
     internal val decoders = com.avidviewer.tv.data.Decoders(app.getSharedPreferences("decoders", android.content.Context.MODE_PRIVATE))
 
     /**
@@ -1173,6 +1181,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         player.addAnalyticsListener(playback)
         playback.onClockStuck = { soundStuck() }
         playback.onNeverStarted = { neverStarted() }
+        playback.onPlayerStuck = { why, started -> playerStuck(why, started) }
+        playback.softwareTooSlow = { w, h -> decoders.softwareTooSlow(w, h) }
+        playback.onSoftwareBehind = { w, h -> decoders.softwareFellBehind(w, h) }
+        playback.softwareOnly = { decoders.allSoftware }
         playback.onRetimed = { soundRetimed = true }
         if (startSplash) viewModelScope.launch {
             val t0 = android.os.SystemClock.uptimeMillis()
@@ -1238,7 +1250,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val sound = player.currentTracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO }
         val playingAt = sound.indexOfFirst { it.isSelected }
         when (neverStartedTries++) {
-            0 -> { playback.neverStartedTry("trying the other video decoder"); reconnectStream(live = vodPlaying == null, full = true, otherDecoder = true) }
+            // Dec 23, 2026 (#49): not the software decoder when it can't keep up with this picture on this TV.
+            0 -> {
+                val f = player.videoFormat
+                if (decoders.usesOther(key) || (!decoders.allSoftware && (f == null || f.width <= 0 || decoders.softwareMayTake(f.width, f.height, f.frameRate, f.sampleMimeType ?: f.codecs)))) {
+                    playback.neverStartedTry("trying the other video decoder"); reconnectStream(live = vodPlaying == null, full = true, otherDecoder = true)
+                } else neverStarted()
+            }
             // Dec 18, 2026: the stream-reading settings (key frames not marked the standard way, frame edges found by
             // reading) only for a stream that needs them; read that way, one TV dropped most frames on every channel.
             1 -> { playback.neverStartedTry("reading the stream another way"); com.avidviewer.tv.data.SoundAlign.useAlt = true; reconnectStream(live = vodPlaying == null, full = true) }
@@ -1420,6 +1438,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 delay(30 * 60 * 1000L) // every 30 minutes
             }
         }
+        if (shortGuide) viewModelScope.launch { while (true) { delay(10 * 60 * 1000L); runCatching { moveGuideOn() } } }
         // The guide downloads again on the chosen schedule even when the app stays open for days.
         viewModelScope.launch {
             delay(15 * 60 * 1000L)
@@ -2012,7 +2031,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (p.liveOn) {
                 val (savedGuide, savedAt) = withContext(Dispatchers.IO) { guideWindow(p.id, null) to live.guideSavedAt(p.id) }
-                if (savedGuide.isNotEmpty()) guide = savedGuide
+                if (savedGuide.isNotEmpty()) { guide = savedGuide; noteGuideHeld() }
                 refreshGuideEnd()
                 val stale = System.currentTimeMillis() - savedAt > guideMs()
                 if (refresh || download || savedGuide.isEmpty()) refreshGuide(p)
@@ -2081,7 +2100,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val g = withContext(Dispatchers.IO) { guideWindow(p.id, shownGuideIds(p.id)) }
                 guides = guides + (p.id to g)
                 if (p.id == activePlaylist()?.id) guide = g
-            } else guide = withContext(Dispatchers.IO) { guideWindow(p.id, null) }
+            } else { guide = withContext(Dispatchers.IO) { guideWindow(p.id, null) }; noteGuideHeld() }
             refreshGuideEnd()
             rematchSports()
             status = "Guide loaded for $n channels."
@@ -2097,8 +2116,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     // Nov 29, 2026: One Live TV holds every playlist's guide, so it keeps a shorter time in memory (a Fire TV Cube ran out
     // of memory with 36 hours of five playlists); later times are read for the channels on screen (guideViewing).
-    private fun guideFrom() = System.currentTimeMillis() - (if (acrossShown) 1 else 3) * 3600 * 1000L
-    private fun guideTo() = System.currentTimeMillis() + (if (acrossShown) 6 else 36) * 3600 * 1000L
+    // Dec 23, 2026 (#79): the same on a TV that allows the app only 256 MB ([shortGuide]).
+    private fun guideFrom() = System.currentTimeMillis() - (if (acrossShown || shortGuide) 1 else 3) * 3600 * 1000L
+    private fun guideTo() = System.currentTimeMillis() + (if (acrossShown || shortGuide) 6 else 36) * 3600 * 1000L
+    /** Downloads keep from here; [guideFrom] is what's held in memory. */
+    private fun guideKeepFrom() = System.currentTimeMillis() - (if (acrossShown) 1 else 3) * 3600 * 1000L
+    private fun noteGuideHeld() { guideHeld = guideFrom() to guideTo() }
+    /** Whether [from]–[to] is in memory for every channel. */
+    private fun guideHolds(from: Long, to: Long): Boolean {
+        val margin = 30 * 60 * 1000L
+        if (!shortGuide || acrossShown) return to <= guideTo() - margin
+        return from >= guideHeld.first && to <= guideHeld.second - margin
+    }
+
+    /** [shortGuide]: reads the guide in memory again once less than 4 hours of it are left. No download. */
+    internal suspend fun moveGuideOn(now: Long = System.currentTimeMillis()) {
+        if (!shortGuide || oneLive || guide.isEmpty() || guideHeld.second - now > 4 * 3600 * 1000L) return
+        val p = activePlaylist() ?: return
+        val g = withContext(Dispatchers.IO) { guideWindow(p.id, null) }
+        if (p.id != activePlaylist()?.id || oneLive || g.isEmpty()) return
+        guide = g; noteGuideHeld()
+    }
     private fun guideKeepTo() = System.currentTimeMillis() + GUIDE_DAYS * 24 * 3600 * 1000L
 
     /** Where the saved guide of the active playlist ends (0 = no guide), at most [GUIDE_DAYS] days ahead. */
@@ -2121,7 +2159,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * read those channels' programmes for a few hours around it (in the background) so the guide can scroll days ahead.
      */
     fun guideViewing(shown: List<Channel>, from: Long, to: Long) {
-        if (to <= guideTo() - 30 * 60 * 1000L) return
+        if (guideHolds(from, to)) return
         val ids = shown.mapNotNull { c -> epgIdOf(c)?.let { c.key.substringBefore(':') + "|" + it } }.toHashSet()
         val (a, b) = guideLaterSpan
         if (from >= a && to <= b && guideLaterIds.containsAll(ids)) return
@@ -2143,7 +2181,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A channel's programmes overlapping [from]–[to]: from memory, or (days ahead) from what [guideViewing] read. */
     fun programsAt(c: Channel?, from: Long, to: Long): List<Program> {
         if (c == null) return emptyList()
-        if (to <= guideTo() - 30 * 60 * 1000L) return programs(c)
+        if (guideHolds(from, to)) return programs(c)
         val id = epgIdOf(c) ?: return emptyList()
         return guideLater[c.key.substringBefore(':') + "|" + id] ?: programs(c)
     }
@@ -2583,7 +2621,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun downloadGuideNow(p: Playlist, wanted: Set<String>): Int? {
         val sources = guideSourcesOf(p)
         if (sources.isEmpty()) return null
-        val from = guideFrom()
+        val from = guideKeepFrom()
         val to = guideKeepTo()
         val directory = ArrayList<GuideChannel>()
         // This playlist's lines only: downloads of other playlists run at the same time, and copying the whole map
@@ -2982,7 +3020,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val hidden = prefs.hiddenChannels
             val others = HashMap<String, Pair<List<Channel>, Map<String, List<Program>>>>()
             for (p in livePlaylists) {
-                if (isLiveNow(p.id) || !p.enabled) continue
+                // On a TV that holds a few hours of guide, the playlist being watched is searched in the database too.
+                if ((isLiveNow(p.id) && (!shortGuide || oneLive)) || !p.enabled) continue
                 others[p.id] = withContext(Dispatchers.IO) { liveHits(p, q, 60, 80, nowMs) }
             }
             val active = channels
@@ -2992,7 +3031,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 fun progs(c: Channel): List<Program> {
                     val id = epgIdOf(c) ?: return emptyList()
                     val pid = c.key.substringBefore(':')
-                    return if (isLiveNow(pid)) programs(c) else others[pid]?.second?.get(id).orEmpty()
+                    return if (isLiveNow(pid)) others[pid]?.second?.get(id) ?: programs(c) else others[pid]?.second?.get(id).orEmpty()
                 }
                 val chHits = bestChannels(all, sq, 60)
                 val progHits = bestPrograms(all, sq, nowMs, 80) { progs(it) }
@@ -3020,6 +3059,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Dec 18, 2026: other playlists' favorite channels are kept (dropping them showed My List empty on a TV).
         if (pictures) runCatching { coil.Coil.imageLoader(getApplication()).memoryCache?.clear() }
         com.avidviewer.tv.data.CrashLog.note(getApplication(), "Freed memory ($why): ${before} MB in use before")
+        // Dec 23, 2026 (#79): whether it helped, once the TV has had time to take the memory back.
+        if (android.os.Build.FINGERPRINT != "robolectric") viewModelScope.launch {
+            delay(5_000)
+            val after = Runtime.getRuntime().let { it.totalMemory() - it.freeMemory() } / 1_048_576
+            com.avidviewer.tv.data.CrashLog.note(getApplication(), "After freeing memory: $after MB in use")
+        }
     }
 
     /** Search box closed: let go of the other playlists' matches. */
@@ -3088,7 +3133,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val mapped = prefs.epgMap.filter { (k, v) -> k.startsWith(p.id + ":") && v in ids }.keys
         val byProg = (live.channelsWithEpg(p.id, ids) + live.channelsByKeys(mapped)).filter { epgIdOf(it) in ids }
         val chs = (byName + byProg).distinctBy { it.key }
-        return chs to guideWindow(p.id, chs.mapNotNull { epgIdOf(it) })
+        // Dec 23, 2026: 36 hours of these few channels, also when less is held in memory for every channel.
+        return chs to live.guide(p.id, chs.mapNotNull { epgIdOf(it) }, guideFrom(), nowMs + 36 * 3600 * 1000L)
     }
 
     /** Tunes a channel from any playlist: the guide moves to that playlist and category, then previews it. */
@@ -6649,7 +6695,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 ensureActive()
                 val isActive = p.id == activePlaylist()?.id && !oneLive
                 // The playlist being watched is in memory; the others are searched in the database.
-                val (chsAll, g) = if (isActive || !p.liveOn || !isOn(p)) liveFor(p) else com.avidviewer.tv.data.QueryCancel.run { liveHits(p, q, 50, 60, nowMs) }
+                val (chsAll, g) = if ((isActive && !shortGuide) || !p.liveOn || !isOn(p)) liveFor(p) else com.avidviewer.tv.data.QueryCancel.run { liveHits(p, q, 50, 60, nowMs) }
                 val chs = chsAll.filter { channelAllowed(it) } // a Kids profile: only its categories
                 // Titles: searched in the catalog database, not loaded. Every word first, then near matches.
                 if (p.vodOn && isOn(p)) importOldTitles(p)
@@ -6707,6 +6753,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val (chs, g) = liveFor(p)
         updatePrefs { it.copy(activePlaylist = p.id) }
         channels = chs; guide = g
+        guideHeld = 0L to 0L // it may have been read a while ago: moveGuideOn reads it again
         selectedGroup = null; currentKey = null
         applyChannelsAsync(chs)
         rematchSports()
@@ -8022,11 +8069,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // restarting the app too. No video decoder started on any of them: the player's thread was stuck waiting
         // for the TV's own decoder, which wasn't answering. A new player that uses Android's software decoder plays.
         if (!playback.decoderStarted && !decoders.allSoftware) {
-            decoders.allSoftware = true
-            playback.hardwareDecoderStuck(timeout?.message?.trimEnd('.') ?: error.errorCodeName)
-            trail("software decoder: the TV's decoder isn't answering")
-            rebuildPlayer()
-            showNotice("The TV's video decoder isn't answering: using the backup decoder. Restarting the TV usually fixes it.", 8000)
+            useSoftwareOnly(timeout?.message?.trimEnd('.') ?: error.errorCodeName)
             return true
         }
         if (timeout?.timeoutOperation == androidx.media3.exoplayer.ExoTimeoutException.TIMEOUT_OPERATION_DETACH_SURFACE) {
@@ -8055,6 +8098,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         rebuildPlayer()
         return true
     }
+
+    /** The TV's own video decoder doesn't answer ([why]): a new player on Android's software decoder, until the app restarts. */
+    private fun useSoftwareOnly(why: String) {
+        decoders.allSoftware = true
+        playback.hardwareDecoderStuck(why)
+        trail("software decoder: the TV's decoder isn't answering")
+        playerError = null
+        rebuildPlayer()
+        showNotice("The TV's video decoder isn't answering: using the backup decoder. Restarting the TV usually fixes it.", 8000)
+    }
+
+    /**
+     * Dec 23, 2026 (#82, AVR-635bb473): the TV's decoder hung, and the app waited for the player's own timeout, which came
+     * only when the viewer left the channel, 2.5 to 10 minutes later. Now a player that doesn't answer for 8 s is
+     * replaced at once; if no video decoder had started on it (so the hang came with it), the new one uses
+     * the software decoder.
+     */
+    private fun playerStuck(why: String, started: Boolean) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        while (rebuiltAt.isNotEmpty() && now - rebuiltAt.first() > 10 * 60_000L) rebuiltAt.removeFirst()
+        val again = rebuiltAt.size >= 3
+        if (!decoders.allSoftware && (!started || again)) { useSoftwareOnly(why); return }
+        playback.playerStuck(why, again)
+        if (again) return
+        rebuiltAt.addLast(now)
+        trail("new player: $why")
+        playerError = null
+        rebuildPlayer()
+    }
+    internal fun playerStuckForTests(started: Boolean) = playerStuck("test", started)
 
     /**
      * Dec 19, 2026 (owner, Graham: "All TV Channels locked up… cycles through channels but never lands on a working
@@ -8092,6 +8165,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         fresh.addAnalyticsListener(playback)
         fresh.addListener(playerListener)
         playback.player = fresh
+        playback.newPlayer()
         player = fresh
         playerRebuilds++
         playerError = null
@@ -8166,7 +8240,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val f = player.videoFormat
             val recent = times.count { now - it < 2 * 60_000L }
             if (recent >= 3 && !decoders.usesOther(key) && !decoders.allSoftware &&
-                (f == null || f.width <= 0 || com.avidviewer.tv.data.Decoders.softwareCanKeepUp(f.width, f.height, f.frameRate, f.sampleMimeType ?: f.codecs))) {
+                (f == null || f.width <= 0 || decoders.softwareMayTake(f.width, f.height, f.frameRate, f.sampleMimeType ?: f.codecs))) {
                 decoders.switch(key)
                 times.clear()
                 playback.decoderErrorsToSoftware(error.errorCodeName, recent)
@@ -8183,7 +8257,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // dropped nearly every frame for a week). Otherwise a full restart on the same decoder.
         val f = player.videoFormat
         val onSoftware = decoders.usesOther(key)
-        val canSwitch = onSoftware || f == null || f.width <= 0 || com.avidviewer.tv.data.Decoders.softwareCanKeepUp(f.width, f.height, f.frameRate, f.sampleMimeType ?: f.codecs)
+        val canSwitch = onSoftware || f == null || f.width <= 0 || decoders.softwareMayTake(f.width, f.height, f.frameRate, f.sampleMimeType ?: f.codecs)
         val other = if (canSwitch) decoders.switch(key) else false
         playback.decoderError(error.errorCodeName, other)
         reconnectStream(live = vodPlaying == null, full = true)

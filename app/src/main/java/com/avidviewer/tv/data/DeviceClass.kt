@@ -23,6 +23,13 @@ object DeviceClass {
     const val IMAGE_CACHE_SMALL = 0.08
     const val IMAGE_CACHE = 0.15
 
+    /** Dec 23, 2026 (#79): a 1 GB Fire TV Stick allows the app 256 MB; every channel's guide for 39 hours filled most of it. */
+    const val SHORT_GUIDE_HEAP = 300L * 1024 * 1024
+
+    /** Whether the app may use so little memory that only a few hours of guide are held for every channel. */
+    fun shortGuide(maxHeap: Long = Runtime.getRuntime().maxMemory()): Boolean =
+        android.os.Build.FINGERPRINT != "robolectric" && maxHeap <= SHORT_GUIDE_HEAP
+
     @Volatile private var cached: Boolean? = null
 
     /** Android says it's a low-RAM device, or it has about 2 GB or less. Unknown memory (tests) counts as not small. */
