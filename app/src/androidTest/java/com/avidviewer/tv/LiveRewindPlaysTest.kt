@@ -117,12 +117,12 @@ class LiveRewindPlaysTest {
         val f = pic(); main { rw.skip(30_000) }; val tf = until("the later picture", 8_000) { p.isPlaying && pic() > f + 20 }; log("forward from $f: ${pic()} after $tf ms")
 
         // Live, several times.
-        repeat(3) { n ->
+        repeat(6) { n ->
             main { rw.skip(-10_000) }; Thread.sleep(3_000)
             main { rw.goLive() }
             val tl = until("live $n", 8_000) { p.isPlaying && pic() > liveS() - lag - 4 }
             Thread.sleep(1_500); log("live $n: picture ${pic()}, ${liveS() - pic()} behind the server (was $lag) after $tl ms")
-            assertTrue(liveS() - pic() < lag + 4)
+            assertTrue(liveS() - pic() < lag + 3.2)
         }
         assertEquals("one connection", 1, asked)
 

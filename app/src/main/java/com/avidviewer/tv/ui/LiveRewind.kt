@@ -62,6 +62,8 @@ class LiveRewind(
 
     /** How far the picture is from the newest data while live: the player's own buffer, so it isn't counted as behind. */
     private var liveGapMs = 0L
+    /** The same when the channel had just started: Go live returns to it, so each time doesn't end a little further behind. */
+    private var firstGapMs = 0L
     /** Where a jump is going, until the picture is there; presses in a row add up. */
     private var goingTo: Long? = null
     private var jump: Job? = null
@@ -89,6 +91,7 @@ class LiveRewind(
     fun starting(url: String) {
         val c = copy ?: return
         reset()
+        if (c.address != url) firstGapMs = 0
         if (active && !url.contains(".m3u8", ignoreCase = true)) c.starting(url) else c.stop()
     }
     /** The player was given [uri]: anything but the channel being kept ends its copy. */
@@ -138,7 +141,7 @@ class LiveRewind(
         val at = position()
         c.watching(at)
         val gap = (s.endMs - at).coerceAtLeast(0)
-        if (!behind && p.isPlaying) liveGapMs = gap
+        if (!behind && p.isPlaying) { liveGapMs = gap; if (firstGapMs == 0L && s.ready) firstGapMs = gap }
         keptMs = (s.endMs - s.startMs - liveGapMs).coerceAtLeast(0)
         behindMs = if (behind) (gap - liveGapMs).coerceAtLeast(0) else 0
         if (s.problem != null && s.problem != saidProblem) {
@@ -196,7 +199,7 @@ class LiveRewind(
         jump?.cancel()
         behind = false; behindMs = 0
         // From the copy, so the provider isn't asked for the channel a second time; while disconnected, as usual.
-        if (!s.connected || !play(s.endMs - liveGapMs.coerceIn(MIN_GAP_MS, MAX_GAP_MS), keepPaused = false)) liveAgain()
+        if (!s.connected || !play(s.endMs - (firstGapMs.takeIf { it > 0 } ?: liveGapMs).coerceIn(MIN_GAP_MS, MAX_GAP_MS), keepPaused = false)) liveAgain()
         copy?.behind = false
         say("Live")
         note("went to live")

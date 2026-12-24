@@ -36,7 +36,7 @@ class LiveRewindTest {
     private val open = AtomicInteger()
     private val server = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
 
-    /** 100 s of a channel at once, then nothing more, with the connection left open. */
+    /** 100 s of a channel at once, then nothing to see, with the connection left open. */
     private fun serve() = kotlin.concurrent.thread(isDaemon = true) {
         while (!server.isClosed) {
             val c = runCatching { server.accept() }.getOrNull() ?: break
@@ -47,8 +47,10 @@ class LiveRewindTest {
                         while (true) { val l = r.readLine() ?: break; if (l.isEmpty()) break }
                         asked.incrementAndGet(); open.incrementAndGet()
                         try {
-                            it.getOutputStream().apply { write("HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n".toByteArray()); write(TestTs().ms(100_000)); flush() }
-                            while (it.getInputStream().read() >= 0) Unit
+                            it.getOutputStream().apply { write("HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n".toByteArray()); write(TestTs().ms(100_000)); flush()
+                                // Empty packets from then on, as a quiet channel sends; ends when the app closes the connection.
+                                val empty = ByteArray(188) { 0xff.toByte() }.also { p -> p[0] = 0x47; p[1] = 0x1f; p[3] = 0x10 }
+                                while (true) { write(empty); flush(); Thread.sleep(50) } }
                         } finally { open.decrementAndGet() }
                     }
                 }
