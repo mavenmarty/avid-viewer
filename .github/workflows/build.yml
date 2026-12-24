@@ -17,6 +17,7 @@ jobs:
       - name: Test video
         run: |
           sudo apt-get update -q && sudo apt-get install -yq ffmpeg > /dev/null
+          mkdir -p app/src/androidTest/assets
           ffmpeg -v error -f lavfi -i "color=c=black:s=320x180:r=25:d=200,format=yuv420p,geq=lum='30+floor(T)':cb=128:cr=128" -f lavfi -i "sine=f=440:r=48000:d=200" -c:v libx264 -preset veryfast -g 50 -keyint_min 50 -sc_threshold 0 -b:v 250k -c:a aac -b:a 64k -f mpegts -muxrate 600k app/src/androidTest/assets/live.ts
           ls -l app/src/androidTest/assets
       - run: gradle --no-daemon assembleDebug assembleDebugAndroidTest
@@ -37,3 +38,12 @@ jobs:
             adb logcat -d -s LiveRewindPlays
             adb logcat -d -b crash | tail -40
             grep -q "OK (1 test)" out.txt
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.11.1" }
+      - run: gradle --no-daemon testDebugUnitTest --tests '*LiveRewindTest'

@@ -86,11 +86,11 @@ class LiveRewindTest {
         settle()
     }
     private fun bar() = rule.onAllNodesWithTag("live-rewind-bar", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun watch(n: Int = 0) { rule.runOnUiThread { vm.openFullScreen(vm.channels[n].key, PlayContext.GROUP) }; waitFor("full screen") { vm.screen == Screen.PLAYER && open.get() == 1 } }
+    private fun watch(n: Int = 0) { rule.runOnUiThread { vm.openFullScreen(vm.channels[n].key, PlayContext.GROUP) }; waitFor("full screen") { vm.screen == Screen.PLAYER && vm.currentKey == vm.channels[n].key && open.get() == 1 } }
 
     @Test fun `pause, back, forward, play and live with the remote's own buttons`() {
         rule.runOnUiThread { vm.liveRewind.placeForTests = FolderPlace(dir, "test ${dir.name}", LiveCopy.FOLDER); vm.liveRewind.turn(true) }
-        watch()
+        watch(1) // another channel than the guide's preview: the copy starts with the next one opened
         waitFor("the copy") { vm.liveRewind.ready }
         val before = asked.get()
         // Nothing behind live to go forward to.
