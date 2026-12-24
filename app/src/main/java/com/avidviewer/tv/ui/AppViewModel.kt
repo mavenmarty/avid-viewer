@@ -846,6 +846,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------- playback log (1.5.0) ----------------
     val playbackLog = com.avidviewer.tv.data.PlaybackLog(java.io.File(app.filesDir, "playback-log.txt"))
     val playback = PlaybackMonitor(player, bandwidth, playbackLog)
+    /** USB drive check (Dec 24, 2026): beta builds only, Settings › Updates & about. */
+    val driveCheck by lazy { DriveCheckState(getApplication(), viewModelScope, playbackLog) }
     var playbackLogBusy by mutableStateOf(false); private set
     var playbackLogStatus by mutableStateOf<String?>(null)
     /** Changes whenever the log does, so Settings redraws its summary. */

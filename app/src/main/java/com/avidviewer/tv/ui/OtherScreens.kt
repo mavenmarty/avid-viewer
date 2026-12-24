@@ -947,6 +947,8 @@ fun SettingsScreen(vm: AppViewModel) {
                                     Label("BETA", size = 12.sp, color = C.Accent, modifier = Modifier.testTag("beta-tag"))
                                 }
                             }
+                            // Dec 24, 2026 (owner): can this device save to a USB drive? Beta builds only.
+                            if (vm.betaInstalled) item(key = "drive-check") { DriveCheckBlock(vm.driveCheck) }
                             item(key = "playback-log") {
                                 @Suppress("UNUSED_VARIABLE") val rev = vm.playbackLogRev
                                 val log = vm.playbackLog
