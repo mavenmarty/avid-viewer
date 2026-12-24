@@ -72,7 +72,6 @@ import java.util.TimeZone
 import java.util.UUID
 
 /** The kind of a title played by the Plex connection test: nothing about it is remembered. */
-internal const val PLEX_TEST = "plex-test"
 
 enum class Screen { SEARCH, CONTINUE, DISCOVER, FAVORITES, LIVE, GUIDE, SPORTS, MOVIES, SERIES, MANAGE, PLAYLISTS, SETTINGS, PLAYER }
 
@@ -179,6 +178,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var vodVersion by mutableStateOf(0); private set
 
     var playlists by mutableStateOf(store.loadPlaylists()); private set
+    init {
+        // 1.35.0: connections to Plex servers, shared with the picture loader (tests bring their own).
+        if (com.avidviewer.tv.data.Plex.hub == null) com.avidviewer.tv.data.Plex.hub = com.avidviewer.tv.data.PlexStore(app).let { keep ->
+            com.avidviewer.tv.data.PlexHub(keep, com.avidviewer.tv.data.PlexApi(keep.clientId, runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: ""))
+        }
+        com.avidviewer.tv.data.Plex.hub?.use(playlists)
+    }
+    private fun savePlaylists() { store.savePlaylists(playlists); com.avidviewer.tv.data.Plex.hub?.use(playlists) }
 
     // ---------------- profiles ----------------
     /**
@@ -832,10 +839,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .setConnectTimeoutMs(15000).setReadTimeoutMs(20000)
             // When data last arrived, for reconnecting a stream that stopped (PlaybackMonitor).
             .setTransferListener(PlaybackMonitor.transfer)
-        // Dec 24, 2026: the Plex test's sign-in goes with requests to that server only; every other address is unchanged.
+        // 1.35.0: a Plex reference becomes the server's address, with the sign-in (that server only); all else is unchanged.
         val http = androidx.media3.datasource.ResolvingDataSource.Factory(web) { spec ->
-            val h = com.avidviewer.tv.data.PlexTestAuth.headers(spec.uri.toString())
-            if (h.isEmpty()) spec else spec.withAdditionalHeaders(h)
+            val hub = com.avidviewer.tv.data.Plex.hub
+            val asked = spec.uri.toString()
+            val url = hub?.resolve(asked) ?: asked
+            val h = hub?.headers(url).orEmpty()
+            (if (url == asked) spec else spec.withUri(android.net.Uri.parse(url))).let { if (h.isEmpty()) it else it.withAdditionalHeaders(h) }
         }
         val tsFlags = androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
             androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
@@ -852,7 +862,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val isHls = c?.mimeType == androidx.media3.common.MimeTypes.APPLICATION_M3U8 ||
                     androidx.media3.common.util.Util.inferContentType(c?.uri ?: return plain.createMediaSource(mediaItem)) == androidx.media3.common.C.CONTENT_TYPE_HLS
                 liveRewind.opening(c.uri, isHls)
-                return if (isHls) hls.createMediaSource(mediaItem) else plain.createMediaSource(mediaItem)
+                // Subtitles in files of their own (Plex) are joined to the stream by the usual reader, for HLS too.
+                return if (isHls && c.subtitleConfigurations.isEmpty()) hls.createMediaSource(mediaItem) else plain.createMediaSource(mediaItem)
             }
         }
     }
@@ -862,14 +873,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val playback = PlaybackMonitor(player, bandwidth, playbackLog)
     /** USB drive check (Dec 24, 2026): beta builds only, Settings › Updates & about. */
     val driveCheck by lazy { DriveCheckState(getApplication(), viewModelScope, playbackLog) }
-    /** Plex connection test (Dec 24, 2026): beta builds only, Settings › Updates & about. */
-    val plexTest by lazy { PlexTestState(getApplication(), viewModelScope, playbackLog, installed.second) }
-    private var plexTestAt = 0L
-    fun playPlexTest(i: com.avidviewer.tv.data.PlexApi.Item, test: PlexTestState = plexTest) {
-        val url = test.start(i) ?: return
-        plexTestAt = android.os.SystemClock.uptimeMillis()
-        playVod(VodItem("plex-test:${i.id}", "plex-test", PLEX_TEST, i.title, null, url), fromStart = true)
-    }
     var playbackLogBusy by mutableStateOf(false); private set
     var playbackLogStatus by mutableStateOf<String?>(null)
     /** Changes whenever the log does, so Settings redraws its summary. */
@@ -1845,7 +1848,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (vodLoadedFor != sig) return
         val empty = withContext(Dispatchers.IO) { !catalog.has(p.id) }
         // An M3U playlist with live TV off: its movies come from the same file, so read it just for them.
-        if (!p.isXtream && (refresh || empty) && !p.liveOn) {
+        if (p.isM3u && (refresh || empty) && !p.liveOn) {
             status = "Loading movies from ${p.name}…"
             runCatching {
                 val done = ingestVod(p.id) { add -> M3u.read(p, add) }
@@ -1853,9 +1856,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }.onFailure { vodError = "Movies couldn't load: ${it.message}" }
         }
         // Re-download when asked, when nothing is saved, or when the saved list predates categories.
-        if (p.isXtream && (refresh || empty || oldFormat)) {
+        if (!p.isM3u && (refresh || empty || oldFormat)) {
             status = "Loading movies from ${p.name}…"
-            val (movies, series, err) = ingestXtreamVod(p) { viewModelScope.launch { status = "Loading series…" } }
+            val (movies, series, err) = ingestOwnVod(p) { viewModelScope.launch { status = "Loading series…" } }
             vodError = err
             status = vodError ?: "Loaded $movies movies and $series series."
         }
@@ -1888,7 +1891,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             playlists = playlists + p
-            store.savePlaylists(playlists)
+            savePlaylists()
             updatePrefs { it.copy(activePlaylist = p.id) }
             busy = false
             status = "Added ${p.name}."
@@ -1931,7 +1934,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun replacePlaylist(p: Playlist) {
         playlists = playlists.map { if (it.id == p.id) p else it }
-        store.savePlaylists(playlists)
+        savePlaylists()
         otherLive.remove(p.id); otherVod.remove(p.id)
         playlistGroups = playlistGroups - p.id
     }
@@ -1985,7 +1988,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val wasActive = activePlaylist()?.id == id
         val gone = playlists.firstOrNull { it.id == id }?.name ?: "Playlist"
         playlists = playlists.filterNot { it.id == id }
-        store.savePlaylists(playlists)
+        savePlaylists()
         otherLive.remove(id); otherVod.remove(id)
         // Its channels, guide and movies can be hundreds of thousands of rows, and a download may still be writing them:
         // delete them in the background (1.15.2: doing it here froze the app until Fire OS closed it). Once more a minute
@@ -1993,6 +1996,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             repeat(2) { round ->
                 if (round == 1) delay(60_000)
+                if (round == 0) com.avidviewer.tv.data.Plex.hub?.remove(id)
                 if (playlists.none { it.id == id }) runCatching { store.deletePlaylistData(id); catalog.delete(id); live.delete(id) }
             }
             withContext(Dispatchers.Main) { vodVersion++ }
@@ -2012,7 +2016,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (prefs.activePlaylist != id) updatePrefs { it.copy(activePlaylist = id) }
             loadActive(refresh = true)
         }
-        if (p.vodOn && p.isXtream) {
+        if (p.vodOn && !p.isM3u) {
             // Download the movies & series again, then show them if a VOD screen is open.
             viewModelScope.launch {
                 withContext(Dispatchers.IO) { catalog.markStale(id) }
@@ -2047,7 +2051,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     applyChannelsAsync(list)
                     status = "Loaded ${list.size} channels."
                     otherLive.remove(p.id)
-                    if (!p.isXtream && p.vodOn) {
+                    if (p.isM3u && p.vodOn) {
                         otherVod.remove(p.id)
                         if (vodLoadedFor?.split(',')?.contains(p.id) == true) vodLoadedFor = null
                     }
@@ -2243,7 +2247,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val fmt = prefs.streamFormat
         val skip = groupsToSkip(p, wanted)
         val skipped = HashSet<String>()
-        val count = if (!p.isXtream && p.vodOn) {
+        val count = if (p.isM3u && p.vodOn) {
             // One read of the file fills both (the channels' save sits inside the titles' save).
             ingestVod(p.id) { addVod -> live.replacingChannels(p.id) { addCh -> M3u.read(p, addCh, addVod) }.added }.result
         } else withContext(Dispatchers.IO) {
@@ -2470,7 +2474,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------- reseller lines (Nov 21, 2026) ----------------
     /** [p]'s server and login, when it's on one of the reseller addresses: (server, username, password). */
     private fun resellerLogin(p: Playlist, hosts: List<String>): Triple<String, String, String>? {
-        if (hosts.isEmpty()) return null
+        if (hosts.isEmpty() || p.isPlex) return null
         val (server, u, pw) = if (p.isXtream) Triple(p.xtreamBase(), p.username, p.password) else {
             val uri = runCatching { android.net.Uri.parse(p.m3uUrl.trim()) }.getOrNull() ?: return null
             Triple(p.m3uUrl.trim(), uri.getQueryParameter("username").orEmpty(), uri.getQueryParameter("password").orEmpty())
@@ -2574,6 +2578,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (groupedFor != null && groupedFor != pids && regroupJob?.isActive != true) regroupLater(0)
     }
 
+    /** Movies and series of a playlist that keeps them apart from its channels (Xtream, Plex). */
+    private suspend fun ingestOwnVod(p: Playlist, onSeries: () -> Unit = {}) = if (p.isPlex) ingestPlexVod(p) else ingestXtreamVod(p, onSeries)
+
     /** Downloads an Xtream playlist's movies and series into the catalog (one save); null error when both loaded. */
     private suspend fun ingestXtreamVod(p: Playlist, onSeries: () -> Unit = {}): Triple<Int, Int, String?> {
         var movies = 0; var series = 0
@@ -2624,7 +2631,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun guideSourcesOf(p: Playlist): List<GuideSourceRef> {
         val out = ArrayList<GuideSourceRef>()
         if (p.providerGuide) {
-            val url = p.providerGuideUrl().ifBlank { withContext(Dispatchers.IO) { runCatching { M3u.headerGuideUrl(p) }.getOrNull() } ?: "" }
+            val url = p.providerGuideUrl().ifBlank { if (!p.isM3u) "" else withContext(Dispatchers.IO) { runCatching { M3u.headerGuideUrl(p) }.getOrNull() } ?: "" }
             if (url.isNotBlank()) out.add(GuideSourceRef("provider", "Provider's guide", url, 0))
         }
         p.epgSources.filter { it.enabled && it.url.isNotBlank() }.forEach { out.add(GuideSourceRef(it.id, it.name.ifBlank { "Guide source" }, it.url.trim(), it.offsetHours)) }
@@ -3008,17 +3015,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         otherLive.remove(p.id)
                     }
                 }
-                if (p.vodOn && p.isXtream) runCatching {
+                if (p.vodOn && !p.isM3u) runCatching {
                     val at = withContext(Dispatchers.IO) { catalog.savedAt(p.id) }
-                    if (force || at == 0L || nowMs - at > dayMs) {
-                        val (movies, series, _) = ingestXtreamVod(p)
-                        if (movies + series > 0) {
+                    // A Plex server says when its libraries changed, so new titles come in within minutes.
+                    if (force || at == 0L || nowMs - at > dayMs || (p.isPlex && plexChanged(p))) {
+                        val (movies, series, _) = ingestOwnVod(p)
+                        if (movies + series > 0 || p.isPlex) {
                             otherVod.remove(p.id)
                             if (vodLoadedFor != null && p.id in vodLoadedFor!!.split(',')) { vodLoadedFor = null; if (screen == Screen.MOVIES || screen == Screen.SERIES || screen == Screen.DISCOVER) ensureVod() }
                         }
                     }
                 }
             }
+            refreshPlexPlaces(force)
             logStartupWork()
             if (prefs.showSuggestions) refreshSuggestions()
         }
@@ -3322,7 +3331,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     downloadLive(p)
                     step("download ${p.name}", td)
                     otherLive.remove(p.id)
-                    if (!p.isXtream && p.vodOn) {
+                    if (p.isM3u && p.vodOn) {
                         otherVod.remove(p.id)
                         if (vodLoadedFor?.split(',')?.contains(p.id) == true) vodLoadedFor = null
                     }
@@ -4474,6 +4483,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * playlist to the account, or keep a login the account doesn't have yet, without typing it).
      */
     private suspend fun sendDevicePlaylists(token: String, accountKey: String?) {
+        // 1.35.0: a Plex playlist belongs to this TV only (the website can't add or change one), so it isn't sent.
+        val playlists = playlists.filterNot { it.isPlex }
         val logins = playlists.joinToString("|") { listOf(it.id, it.server, it.username, it.password, it.m3uUrl, it.epgUrl).joinToString("\u0001") }
         val sig = (playlists.joinToString("|") { listOf(it.id, it.name, it.type, it.enabled, it.liveOn, it.vodOn, it.remoteId).joinToString(",") } +
             "#" + (accountKey ?: "") + "#" + logins.hashCode()).hashCode().toString(16)
@@ -4955,8 +4966,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val items = withContext(Dispatchers.IO) { runCatching { catalog.byKeys(keys) }.getOrDefault(emptyList()) }
                 for (item in items) {
-                    val p = playlists.firstOrNull { it.id == item.playlistId && it.isXtream } ?: continue
-                    val eps = withContext(Dispatchers.IO) { runCatching { XtreamVod.episodes(p, item.seriesId ?: "") }.getOrNull() } ?: continue
+                    val p = playlists.firstOrNull { it.id == item.playlistId && !it.isM3u } ?: continue
+                    val eps = withContext(Dispatchers.IO) { runCatching { episodesOf(p, item.seriesId ?: "") }.getOrNull() } ?: continue
                     noteSeriesEpisodes(item, eps)
                 }
             } finally { checkingSeries = false }
@@ -5047,7 +5058,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val list = org.json.JSONArray()
         p.myList.forEach { x ->
             val o = org.json.JSONObject().put("t", if (x.kind == "series") "series" else "movie").put("name", x.name).put("year", x.year)
-                .put("id", x.key.substringAfter(':')).put("cat", x.category).put("rating", x.rating).put("poster", x.logo ?: "").put("added", x.added)
+                .put("id", x.key.substringAfter(':')).put("cat", x.category).put("rating", x.rating).put("poster", x.logo?.takeIf { !com.avidviewer.tv.data.Plex.isRef(it) } ?: "").put("added", x.added)
             remote[x.playlistId]?.takeIf { it.isNotEmpty() }?.let { o.put("pl", it) }
             list.put(o)
         }
@@ -5738,7 +5749,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         for ((acct, mine) in pairs) {
             trail("merged a duplicate account playlist")
             playlists = playlists.map { if (it.id == mine.id) it.copy(remoteId = acct.remoteId, profiles = acct.profiles) else it }
-            store.savePlaylists(playlists)
+            savePlaylists()
             if (prefs.activePlaylist == acct.id) updatePrefs { it.copy(activePlaylist = mine.id) }
             removePlaylist(acct.id)
             status = "${mine.name} was on this device twice; kept one copy."
@@ -5780,7 +5791,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val first = playlists.isEmpty()
         playlists = if (existing == null) playlists + p else playlists.map { if (it.id == p.id) p else it }
-        store.savePlaylists(playlists)
+        savePlaylists()
         playlistSaved++
         when {
             existing == null && first -> {
@@ -5905,7 +5916,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         avPanel = false
         if (vodPlaying != null) {
             saveResumePoint()
-            if (vodPlaying?.kind == PLEX_TEST) plexTest.finished(pictureAt.takeIf { it >= plexTestAt }?.minus(plexTestAt), playerError)
             player.stop()
             player.clearMediaItems()
             vodPlaying = null
@@ -6991,7 +7001,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val p = playlists.firstOrNull { it.id == item.playlistId } ?: return
         viewModelScope.launch {
             episodes = try {
-                withContext(Dispatchers.IO) { XtreamVod.episodes(p, item.seriesId ?: "") }.also { noteSeriesEpisodes(item, it) }
+                withContext(Dispatchers.IO) { episodesOf(p, item.seriesId ?: "") }.also { noteSeriesEpisodes(item, it) }
             } catch (e: Exception) {
                 emptyList()
             }
@@ -7017,6 +7027,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         soundTimingStarting(item.key, item.playlistId)
         playback.started(item.key, live = false)
         decoders.startingNow(item.key); decoderRetried = null
+        if (plex.has(item)) {
+            // The server is asked for the title's file first; the player starts once it answers.
+            player.stop(); player.clearMediaItems()
+            tracksChanged(androidx.media3.common.Tracks.EMPTY)
+            screen = Screen.PLAYER
+            plex.start(item, sharesWithPlex(item.playlistId)) { if (fromStart) 0L else resumeOf(item.key) }
+            return
+        }
         player.setMediaItem(MediaItem.fromUri(com.avidviewer.tv.data.ServerAddresses.move(item.url)), if (fromStart) 0L else resumeOf(item.key))
         tracksChanged(androidx.media3.common.Tracks.EMPTY)
         player.prepare()
@@ -7024,12 +7042,169 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.PLAYER
     }
 
+    // ---------------- Plex (1.35.0) ----------------
+    private val plexHub get() = com.avidviewer.tv.data.Plex.hub!!
+    /** What the last contact with each Plex playlist's server gave, for Settings: null, or what's wrong. */
+    var plexProblems by mutableStateOf<Map<String, String>>(emptyMap()); private set
+    /** Never titles, names or addresses. */
+    private fun plexNote(text: String) = playbackLog.add(com.avidviewer.tv.data.PlaybackLog.DEVICE, "", "Plex: $text")
+
+    internal val plex: PlexPlayback by lazy {
+        PlexPlayback(viewModelScope, { com.avidviewer.tv.data.Plex.hub }, { player }, { vodPlaying },
+            open = { item, at -> playerError = null; player.setMediaItem(item, at); player.prepare(); player.playWhenReady = true },
+            place = { at -> playlists.firstOrNull { it.id == at.key.substringBefore(':') }?.let { mergePlexPlaces(it, listOf(at)) } },
+            failed = { playerError = it }, notice = { showNotice(it, 5000) }, log = ::plexNote)
+    }
+
+    /** Adding or changing a Plex playlist in Settings. */
+    val plexSetup: PlexSetup by lazy { PlexSetup(plexHub.api, viewModelScope, ::plexNote) }
+    fun openPlexSetup(p: Playlist?) = plexSetup.open(p?.plex, p?.let { plexHub.store.token(it.id) })
+
+    /** The playlist saved last, for the list to land on. */
+    var lastSavedPlaylist: String? = null; private set
+
+    /** Saves what was chosen in [plexSetup]: a new playlist, or changes to [id]. */
+    fun savePlex(id: String?) {
+        val d = plexSetup.done() ?: return // the form says what's missing
+        val old = id?.let { i -> playlists.firstOrNull { it.id == i } ?: return }
+        // The profile adding it shares its progress with Plex, until another is chosen.
+        val source = if (old == null) d.source.copy(watchProfile = profile.accountKey) else d.source
+        val p = (old ?: Playlist(id = UUID.randomUUID().toString().take(8), name = d.server.name.ifBlank { "Plex" }, type = "plex", liveOn = false, providerGuide = false)).copy(plex = source)
+        val moved = old != null && old.plex?.serverId != source.serverId
+        if (moved) plexHub.store.forget(p.id)
+        plexHub.store.setToken(p.id, d.token)
+        playlists = if (old == null) playlists + p else playlists.map { if (it.id == p.id) p else it }
+        savePlaylists()
+        plexHub.forget(p.id, all = true)
+        plexProblems = plexProblems - p.id
+        otherVod.remove(p.id)
+        lastSavedPlaylist = p.id
+        plexSetup.cancel()
+        playlistSaved++
+        status = "Loading movies and series from ${p.name}…"
+        viewModelScope.launch {
+            // Titles of another server mean nothing here.
+            if (moved) withContext(Dispatchers.IO) { catalog.delete(p.id) }
+            val (movies, series, err) = ingestPlexVod(p)
+            status = err ?: "${p.name}: $movies movies and $series series."
+            resetVod()
+            refreshPlexPlaces(true)
+        }
+    }
+
+    /** Whether the profile in use shares its places and watched marks with this playlist's Plex account. */
+    private fun sharesWithPlex(pid: String) = playlists.firstOrNull { it.id == pid }?.plex?.sharesWith(profile) == true
+
+    /** Shows or hides a Plex playlist for one profile. */
+    fun setPlexProfile(pid: String, who: Profile, on: Boolean) {
+        val p = playlists.firstOrNull { it.id == pid && it.isPlex } ?: return
+        val seen = profiles.list.filter { if (it.id == who.id) on else p.visibleTo(it) }
+        // Everyone: no list, so a profile added later sees it too.
+        replacePlaylist(p.copy(profiles = if (seen.size == profiles.list.size) null else seen.map { it.accountKey }))
+        resetVod()
+    }
+
+    /** The next choice of who shares progress with Plex: each profile that sees the playlist, then nobody. */
+    fun nextPlexWatcher(pid: String) {
+        val p = playlists.firstOrNull { it.id == pid } ?: return
+        val src = p.plex ?: return
+        val who = profiles.list.filter { p.visibleTo(it) }
+        val next = who.getOrNull(who.indexOfFirst { src.sharesWith(it) } + 1)
+        plexHub.store.setPlayedAt(pid, 0L) // the new profile gets all of it
+        replacePlaylist(p.copy(plex = src.copy(watchProfile = next?.accountKey.orEmpty())))
+        if (next != null) refreshPlexPlaces(true)
+    }
+
+    private fun plexSaid(p: Playlist, problem: com.avidviewer.tv.data.PlexProblem?) {
+        val text = problem?.kind?.text
+        if (text != plexProblems[p.id] && text != null) plexNote("library not reached: ${problem.kind.name.lowercase()}")
+        plexProblems = if (text == null) plexProblems - p.id else plexProblems + (p.id to text)
+    }
+
+    /** Whether the playlist's libraries changed on the server since they were last loaded. */
+    private suspend fun plexChanged(p: Playlist): Boolean = try {
+        val now = withContext(Dispatchers.IO) { plexHub.stamp(p) }
+        plexSaid(p, null)
+        now != plexHub.store.stamp(p.id)
+    } catch (e: com.avidviewer.tv.data.PlexProblem) { plexSaid(p, e); false }
+
+    /** Loads a Plex playlist's titles into the catalog; the saved ones stay when the server can't be reached. */
+    private suspend fun ingestPlexVod(p: Playlist): Triple<Int, Int, String?> {
+        var counts = 0 to 0
+        var stamp = ""
+        val places = ArrayList<com.avidviewer.tv.data.PlexPlace>()
+        // An empty library is a fine answer; an error isn't.
+        val done = ingestVod(p.id, keep = { problem: com.avidviewer.tv.data.PlexProblem?, _ -> problem == null }) { add ->
+            try {
+                stamp = plexHub.stamp(p)
+                counts = plexHub.load(p, add, places::add)
+                null
+            } catch (e: com.avidviewer.tv.data.PlexProblem) { e }
+        }
+        plexSaid(p, done.result)
+        done.result?.let { return Triple(0, 0, it.kind.text) }
+        plexHub.store.setStamp(p.id, stamp)
+        plexNote("${counts.first} movies and ${counts.second} series loaded")
+        mergePlexPlaces(p, places)
+        return Triple(counts.first, counts.second, null)
+    }
+
+    private fun episodesOf(p: Playlist, seriesId: String): List<Episode> =
+        if (p.isPlex) plexHub.episodes(p.id, seriesId) { } else XtreamVod.episodes(p, seriesId)
+
+    private var plexPlacesAt = 0L
+    private var plexPlacesJob: Job? = null
+    /** Reads what was watched on Plex elsewhere, and sends marks still waiting. At most every 2 minutes unless [force]. */
+    fun refreshPlexPlaces(force: Boolean = false) {
+        val from = playlists.filter { it.plex?.watchProfile?.isNotEmpty() == true && it.enabled }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (from.isEmpty() || (!force && plexPlacesAt > 0 && now - plexPlacesAt < 2 * 60_000L)) return
+        plexPlacesAt = now
+        val before = plexPlacesJob
+        plexPlacesJob = viewModelScope.launch {
+            before?.join()
+            for (p in from) try {
+                mergePlexPlaces(p, withContext(Dispatchers.IO) { plexHub.sendWaiting(p.id); plexHub.played(p) })
+            } catch (_: com.avidviewer.tv.data.PlexProblem) { } // said when the library is checked
+        }
+    }
+
+    /**
+     * Joins what Plex has into the profile that shares its progress: the newer of the two wins, title by title. (Nothing
+     * is taken away here: a title marked unwatched on Plex keeps its mark in the app.)
+     */
+    private fun mergePlexPlaces(p: Playlist, places: List<com.avidviewer.tv.data.PlexPlace>) {
+        val src = playlists.firstOrNull { it.id == p.id }?.plex ?: return
+        val who = profiles.list.firstOrNull { src.sharesWith(it) } ?: return
+        if (places.isEmpty()) return
+        val here = who.id == profile.id
+        val rm = (if (here) resume else store.loadResume(who.id)).toMutableMap()
+        val ws = LinkedHashSet(if (here) watched else store.loadWatched(who.id))
+        val inf = (if (here) placeInfo else store.loadPlaceInfo(who.id)).toMutableMap()
+        var changed = false
+        for (x in places.sortedBy { it.at }) {
+            if ((inf[x.key]?.at ?: 0L) >= x.at) continue
+            // What's playing now is this TV's to say.
+            if (here && vodPlaying?.key == x.key && player.mediaItemCount > 0) continue
+            // This TV's own report coming back.
+            if (if (x.watched) x.key in ws && x.key !in rm else kotlin.math.abs((rm[x.key] ?: -60_000L) - x.posMs) < 15_000) continue
+            if (x.watched) { rm.remove(x.key); ws.remove(x.key); ws.add(x.key) } else if (x.posMs > 60_000) rm[x.key] = x.posMs else continue
+            inf[x.key] = com.avidviewer.tv.data.Store.PlaceInfo(x.durMs, x.at, "Plex")
+            changed = true
+        }
+        if (!changed) return
+        store.saveResume(rm, who.id); store.saveWatched(ws, who.id); store.savePlaceInfo(inf, who.id)
+        if (here) { resume = rm; watched = ws; placeInfo = inf; vodVersion++ }
+    }
+
     // ---------------- movies & series browsing ----------------
     fun resumeOf(key: String): Long = resume[key] ?: 0L
 
     /** Remembers where a movie or episode was stopped (cleared when nearly finished). */
     private fun saveResumePoint() {
-        val item = vodPlaying?.takeIf { it.kind != PLEX_TEST } ?: return // the Plex test keeps no place
+        val item = vodPlaying ?: return
+        // A Plex title that never got to the player: the place it had stays.
+        if (plex.has(item) && player.mediaItemCount == 0) return
         val pos = player.currentPosition; val dur = player.duration
         val m = resume.toMutableMap()
         if (pos > 60_000 && (dur <= 0 || pos < dur * 0.95)) m[item.key] = pos else m.remove(item.key)
@@ -7053,7 +7228,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The movie or episode playing reached its end: watched, and no place kept. */
     private fun markEndedWatched() {
-        val v = vodPlaying?.takeIf { it.kind != PLEX_TEST } ?: return
+        val v = vodPlaying ?: return
         watched.remove(v.key); watched.add(v.key); store.saveWatched(watched)
         if (v.key in resume) { resume = resume - v.key; store.saveResume(resume) }
         notePlace(v.key, player.duration.coerceAtLeast(0L))
@@ -7095,6 +7270,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         store.saveResume(resume); store.saveWatched(watched); store.savePlaceInfo(placeInfo)
         vodVersion++
+        if (sharesWithPlex(series.playlistId)) {
+            val ids = eps.mapNotNull { com.avidviewer.tv.data.Plex.ratingKey(it.url) }
+            viewModelScope.launch(Dispatchers.IO) { plexHub.mark(series.playlistId, ids, on) }
+        }
         val what = if (eps.size == 1) "S${eps[0].season} E${eps[0].number}" else "${eps.size} episodes"
         status = (if (on) "Marked $what as watched" else "Marked $what as not watched") + "."
     }
@@ -7461,21 +7640,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // highlight when coming back from the player (the page stays open then).
         lastEpisode = null
         val p = playlists.firstOrNull { it.id == item.playlistId }
-        if (p == null || !p.isXtream) { vodInfo = VodInfo(); detailEpisodes = emptyList(); return }
+        if (p == null || p.isM3u) { vodInfo = VodInfo(); detailEpisodes = emptyList(); return }
         viewModelScope.launch {
+            val places = ArrayList<com.avidviewer.tv.data.PlexPlace>()
             try {
                 if (item.kind == "series") {
-                    val (info, eps) = withContext(Dispatchers.IO) { XtreamVod.seriesInfo(p, item.seriesId ?: "") }
+                    val (info, eps) = withContext(Dispatchers.IO) { if (p.isPlex) plexHub.seriesInfo(p.id, item.seriesId ?: "", places::add) else XtreamVod.seriesInfo(p, item.seriesId ?: "") }
+                    mergePlexPlaces(p, places)
                     noteSeriesEpisodes(item, eps)
                     vodInfo = info; detailEpisodes = eps
                     // Coming back from an episode keeps its season; opening the page goes to the next one up.
                     val back = lastEpisode?.takeIf { l -> eps.any { it.key == l.key && it.season == l.season && it.number == l.number } }
                     detailSeason = (back ?: nextUpEpisode(item, eps))?.season ?: eps.firstOrNull()?.season
                 } else {
-                    vodInfo = withContext(Dispatchers.IO) { XtreamVod.movieInfo(p, item.streamId ?: "") }
+                    vodInfo = withContext(Dispatchers.IO) { if (p.isPlex) plexHub.movieInfo(p.id, item.streamId ?: "", places::add) else XtreamVod.movieInfo(p, item.streamId ?: "") }
+                    mergePlexPlaces(p, places)
                 }
             } catch (e: Exception) {
-                vodInfo = VodInfo(plot = "Details aren't available right now.")
+                vodInfo = VodInfo(plot = (e as? com.avidviewer.tv.data.PlexProblem)?.kind?.text ?: "Details aren't available right now.")
                 if (item.kind == "series") detailEpisodes = emptyList()
             }
         }
@@ -7749,6 +7931,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         audioTracks = audio
         captionTracks = text
         applyTracks()
+        plex.tracks(tracks)
     }
 
     /** Puts the saved audio track and captions on the player (only when something would change). */
@@ -7882,7 +8065,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun playerFailed(error: PlaybackException) {
         if (liveRewind.failed()) return
         if (recoverFromStuckPlayer(error)) return
+        if (plex.handled(error, badFile = isFormatError(error.errorCode))) return
         if (recoverFromDecoderError(error)) return
+        if (com.avidviewer.tv.data.Decoders.isDecoderError(error.errorCode) && plex.handled(error, badFile = true)) return
         if (retryConnection(error)) return
         // Nov 28, 2026: a combined channel tries its next version before showing the error.
         // While waiting for another device to stop (HTTP 458), the same answer is expected: no other copy, no new message.
@@ -7892,7 +8077,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (vodPlaying != null && tryOtherCopy(error)) return
         if (streamsInUse(error)) return
         val (text, refused) = playErrorText(error)
-        playerError = if (vodPlaying == null) text else vodErrorText(error, text)
+        playerError = if (vodPlaying == null) text else
+            plex.words(error, isFormatError(error.errorCode) || com.avidviewer.tv.data.Decoders.isDecoderError(error.errorCode)) ?: vodErrorText(error, text)
         // #29: a live channel the provider refused (or whose server can't be found) is marked in the guide.
         if (refused && vodPlaying == null) currentKey?.let { noteFailedChannel(it, true) }
     }

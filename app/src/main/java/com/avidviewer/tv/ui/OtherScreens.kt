@@ -431,7 +431,7 @@ fun PlaylistsScreen(vm: AppViewModel) {
         if (vm.playlistSaved != seenSaves.value) {
             seenSaves.value = vm.playlistSaved
             editing = false
-            if (sel == ADD_PLAYLIST) sel = vm.prefs.activePlaylist ?: vm.playlists.lastOrNull()?.id ?: ADD_PLAYLIST
+            if (sel == ADD_PLAYLIST) sel = vm.lastSavedPlaylist?.takeIf { id -> vm.playlists.any { it.id == id } } ?: vm.prefs.activePlaylist ?: vm.playlists.lastOrNull()?.id ?: ADD_PLAYLIST
         }
     }
 
@@ -481,17 +481,19 @@ fun PlaylistsScreen(vm: AppViewModel) {
                 item {
                     Column(Modifier.padding(bottom = 4.dp)) {
                         Label(selP.name, size = 17.sp, color = C.Text, weight = FontWeight.Bold, lines = 2)
-                        Label(if (selP.isXtream) "Xtream Codes" else "M3U link", size = 12.sp)
+                        Label(typeName(selP), size = 12.sp)
+                        vm.plexProblems[selP.id]?.let { Label(it, size = 12.sp, color = C.Accent, lines = 8, modifier = Modifier.testTag("pl-plex-problem")) }
                         vm.expiries[selP.id]?.let { at -> Label(expiryText(at), size = 12.sp, color = if (at - System.currentTimeMillis() < 30 * 86_400_000L) C.Accent else C.Soft, modifier = Modifier.testTag("pl-expiry")) }
                     }
                 }
-                item { TvButton("✎  Edit", modifier = Modifier.fillMaxWidth(), selected = editing) { editing = true; sources = false } }
-                item { TvButton("▤  Guide sources", modifier = Modifier.fillMaxWidth().testTag("pl-guide-sources"), selected = sources) { sources = true; editing = false } }
+                item { TvButton(if (selP.isPlex) "✎  Sign-in & libraries" else "✎  Edit", modifier = Modifier.fillMaxWidth(), selected = editing) { editing = true; sources = false } }
+                if (!selP.isPlex) item { TvButton("▤  Guide sources", modifier = Modifier.fillMaxWidth().testTag("pl-guide-sources"), selected = sources) { sources = true; editing = false } }
                 item {
                     TvButton(if (vm.busy) "Working…" else "↻  Refresh", modifier = Modifier.fillMaxWidth(), busy = vm.busy) {
                         if (!vm.busy) confirm = Confirm(
                             "Refresh ${selP.name}?",
-                            "Your saved channels, guide, movies and series for this playlist are replaced with what your provider has now. This can't be undone.",
+                            if (selP.isPlex) "Your saved movies and series for this playlist are replaced with what your Plex server has now." else
+                                "Your saved channels, guide, movies and series for this playlist are replaced with what your provider has now. This can't be undone.",
                             "Refresh",
                         ) { vm.refreshPlaylist(selP.id) }
                     }
@@ -510,15 +512,16 @@ fun PlaylistsScreen(vm: AppViewModel) {
                     }
                 }
                 item { Spacer(Modifier.height(4.dp)) }
-                item { MiniToggle("Playlist on", if (selP.enabled) "Shown in the guide, search and Sports" else "Hidden everywhere; nothing is deleted", selP.enabled) { vm.setPlaylistEnabled(selP.id, !selP.enabled) } }
-                item { MiniToggle("Live TV & guide", if (selP.liveOn) "Channels and TV guide load" else "Live channels aren't loaded", selP.liveOn, enabled = selP.enabled) { vm.setPlaylistContent(selP.id, !selP.liveOn, selP.vodOn) } }
-                item {
+                item { MiniToggle("Playlist on", if (selP.enabled) (if (selP.isPlex) "Shown in Movies, Series and Search" else "Shown in the guide, search and Sports") else "Hidden everywhere; nothing is deleted", selP.enabled) { vm.setPlaylistEnabled(selP.id, !selP.enabled) } }
+                if (selP.isPlex) plexSwitches(vm, selP)
+                if (!selP.isPlex) item { MiniToggle("Live TV & guide", if (selP.liveOn) "Channels and TV guide load" else "Live channels aren't loaded", selP.liveOn, enabled = selP.enabled) { vm.setPlaylistContent(selP.id, !selP.liveOn, selP.vodOn) } }
+                if (!selP.isPlex) item {
                     // 1.18.0: how this playlist's channels are sorted (every category, profile and TV). OK steps through.
                     val mode = vm.channelSortOf(selP.id)
                     val next = when (mode) { SORT_PROVIDER -> SORT_AZ; SORT_AZ -> SORT_MANUAL; else -> SORT_PROVIDER }
                     androidx.compose.foundation.layout.Box(Modifier.testTag("channel-sort")) { OptionRow("Channel order: " + vm.sortLabel(mode)) { vm.setChannelSort(selP.id, next) } }
                 }
-                item { MiniToggle("Movies & series", if (selP.vodOn) "Movies and series load" else "Movies and series aren't loaded", selP.vodOn, enabled = selP.enabled) { vm.setPlaylistContent(selP.id, selP.liveOn, !selP.vodOn) } }
+                if (!selP.isPlex) item { MiniToggle("Movies & series", if (selP.vodOn) "Movies and series load" else "Movies and series aren't loaded", selP.vodOn, enabled = selP.enabled) { vm.setPlaylistContent(selP.id, selP.liveOn, !selP.vodOn) } }
                 vm.status?.let { st -> item { Label(st, size = 12.sp, color = C.Soft, lines = Int.MAX_VALUE, modifier = Modifier.padding(top = 4.dp)) } }
             }
         }
@@ -530,6 +533,7 @@ fun PlaylistsScreen(vm: AppViewModel) {
                 adding -> PlaylistForm(vm, null, onCancel = null) { f ->
                     vm.addPlaylist(f.name, f.type, f.server, f.user, f.pass, f.m3u, f.epg, f.liveOn, f.vodOn)
                 }
+                editing && selP?.isPlex == true -> PlexPane(vm, selP, onCancel = { editing = false })
                 editing -> PlaylistForm(vm, selP, onCancel = { editing = false }) { f ->
                     confirm = Confirm(
                         "Save changes to ${selP!!.name}?",
@@ -557,6 +561,8 @@ fun PlaylistsScreen(vm: AppViewModel) {
     }
 }
 
+private fun typeName(p: com.avidviewer.tv.data.Playlist) = if (p.isXtream) "Xtream Codes" else if (p.isPlex) "Plex server" else "M3U link"
+
 private fun playlistState(p: com.avidviewer.tv.data.Playlist, active: Boolean): String = when {
     !p.enabled -> "Off"
     !p.liveOn && !p.vodOn -> "Nothing loaded"
@@ -574,19 +580,23 @@ private fun PlaylistDetails(p: com.avidviewer.tv.data.Playlist, active: Boolean,
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Details", color = C.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         DetailLine("Name", p.name)
-        DetailLine("Type", if (p.isXtream) "Xtream Codes" else "M3U link")
+        DetailLine("Type", typeName(p))
         DetailLine("Status", playlistState(p, active).ifBlank { "On" })
-        DetailLine("Last update", updatedText(loadInfo).first)
+        if (!p.isPlex) DetailLine("Last update", updatedText(loadInfo).first)
         if (expiresAt != null) DetailLine("Subscription", expiryText(expiresAt))
-        DetailLine("TV guide", p.epgUrl.ifBlank { if (p.isXtream) "From your login" else "From the playlist, if it lists one" })
+        if (!p.isPlex) DetailLine("TV guide", p.epgUrl.ifBlank { if (p.isXtream) "From your login" else "From the playlist, if it lists one" })
         if (p.isXtream) {
             DetailLine("Server", p.server)
             DetailLine("Username", p.username)
             DetailLine("Password", "•••••• (stored encrypted on this device)")
+        } else if (p.isPlex) {
+            DetailLine("Server", p.plex?.serverName.orEmpty())
+            DetailLine("Libraries", p.plex?.libraries.orEmpty().joinToString(", ") { it.title })
+            DetailLine("Sign-in", "Stored encrypted on this TV only")
         } else {
             DetailLine("Playlist link", p.m3uUrl)
         }
-        Label("Choose Edit to change these details.", size = 12.sp, modifier = Modifier.padding(top = 4.dp))
+        Label(if (p.isPlex) "Choose Sign-in & libraries to change these details. Removing the playlist leaves your Plex server as it is." else "Choose Edit to change these details.", size = 12.sp, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
@@ -642,7 +652,8 @@ private fun PlaylistForm(vm: AppViewModel, existing: com.avidviewer.tv.data.Play
     var epg by remember(k) { mutableStateOf(existing?.epgUrl ?: "") }
     var liveOn by remember(k) { mutableStateOf(true) }
     var vodOn by remember(k) { mutableStateOf(true) }
-    val dirty = type != (existing?.type ?: "xtream") || name != (existing?.name ?: "") || server != (existing?.server ?: "") ||
+    if (type == "plex") PlexSetupOpen(vm, null)
+    val dirty = type != "plex" && type != (existing?.type ?: "xtream") || name != (existing?.name ?: "") || server != (existing?.server ?: "") ||
         user != (existing?.username ?: "") || pass.isNotEmpty() || m3u != (existing?.m3uUrl ?: "") || epg != (existing?.epgUrl ?: "")
     DiscardGuard(dirty) {
         type = existing?.type ?: "xtream"; name = existing?.name ?: ""; server = existing?.server ?: ""; user = existing?.username ?: ""
@@ -659,8 +670,10 @@ private fun PlaylistForm(vm: AppViewModel, existing: com.avidviewer.tv.data.Play
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TvButton("Xtream Codes", selected = type == "xtream") { type = "xtream" }
                 TvButton("M3U link", selected = type == "m3u") { type = "m3u" }
+                if (existing == null) TvButton("Plex", selected = type == "plex", modifier = Modifier.testTag("type-plex")) { type = "plex" }
             }
         }
+        if (type == "plex") { plexItems(vm, null, onCancel); return@LazyColumn }
         // Next on the keyboard opens the next field; Done on the last moves to Add playlist / Save changes (BUG-044).
         val nx = androidx.compose.ui.text.input.ImeAction.Next
         item { TvField("Playlist name", name, imeAction = nx, next = { open2++ }) { name = it } }
@@ -951,8 +964,6 @@ fun SettingsScreen(vm: AppViewModel) {
                             if (vm.betaInstalled) item(key = "drive-check") { DriveCheckBlock(vm.driveCheck) }
                             // Dec 24, 2026 (owner): pause and rewind live TV, kept on the USB drive. Beta builds only.
                             if (vm.betaInstalled) item(key = "live-rewind") { LiveRewindBlock(vm.liveRewind) }
-                            // Dec 24, 2026 (owner): can this TV sign in to Plex and play from the server? Beta builds only.
-                            if (vm.betaInstalled) item(key = "plex-test") { PlexTestBlock(vm.plexTest) { vm.playPlexTest(it) } }
                             item(key = "playback-log") {
                                 @Suppress("UNUSED_VARIABLE") val rev = vm.playbackLogRev
                                 val log = vm.playbackLog

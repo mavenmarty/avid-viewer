@@ -49,7 +49,7 @@ fun ContinueScreen(vm: AppViewModel) {
     val live = if (vm.kidsMode) emptyList() else vm.recent
     val series = vm.continueTitles("series")
     val movies = vm.continueTitles("movie")
-    LaunchedEffect(Unit) { vm.refreshRecent() }
+    LaunchedEffect(Unit) { vm.refreshRecent(); vm.refreshPlexPlaces() }
     // The tile to highlight: the one came back from, else the first one.
     val requesters = remember { HashMap<String, FocusRequester>() }
     fun fr(key: String) = requesters.getOrPut(key) { FocusRequester() }
