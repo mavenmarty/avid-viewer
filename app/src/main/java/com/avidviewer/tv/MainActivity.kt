@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
         // Dec 24, 2026 (owner: play/pause on a live channel took its sound away until the volume was changed): a transport
         // button the app has no use for went on to Android, which gives it to another app. Not while something plays here.
         if (ownsTransport(event, playing = vm.player.mediaItemCount > 0)) {
-            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) vm.transportPressed()
+            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) vm.transportPressed(android.view.KeyEvent.keyCodeToString(event.keyCode).removePrefix("KEYCODE_MEDIA_"), event.device?.name)
             return true
         }
         return handled
