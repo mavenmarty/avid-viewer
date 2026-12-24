@@ -274,6 +274,99 @@ class PlaybackRecoveryTest {
     }
 
     @Test
+    fun aPlayerThatDoesntAnswerFor8SecondsIsReplaced() {
+        // #82 (AVR-635bb473, Dec 23, 2026): every channel stayed black for minutes; nothing noticed until the viewer left.
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("a channel") { vm.currentKey != null && vm.player.currentMediaItem != null }
+        val first = vm.player
+        vm.playback.newPlayer()
+        vm.playback.threadAnswersForTests = false
+        repeat(PlaybackMonitor.STUCK_S - 1) { vm.playback.sample() }
+        assertTrue("not before 8 s", vm.player === first)
+        // It answers once: the count starts over.
+        vm.playback.threadAnswersForTests = true; vm.playback.sample()
+        vm.playback.threadAnswersForTests = false
+        repeat(PlaybackMonitor.STUCK_S - 1) { vm.playback.sample() }
+        assertTrue("answered in between", vm.player === first)
+        vm.playback.sample()
+        assertTrue("a new player", vm.player !== first)
+        assertTrue("no decoder had started: the software one", vm.decoders.allSoftware)
+        assertNull(vm.playerError)
+        assertTrue(vm.playbackLog.entries().any { it.kind == PlaybackLog.RECOVER && it.text.startsWith("The TV's video decoder isn't answering") })
+    }
+
+    @Test
+    fun aPlayerStuckAfterPlayingKeepsTheTvsDecoderUntilItHappensOften() {
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("a channel") { vm.currentKey != null && vm.player.currentMediaItem != null }
+        repeat(3) {
+            val before = vm.player
+            vm.playerStuckForTests(started = true)
+            assertTrue("new player ${it + 1}", vm.player !== before)
+            assertFalse(vm.decoders.allSoftware)
+        }
+        vm.playerStuckForTests(started = true)
+        assertTrue("the 4th time in 10 minutes: the software decoder", vm.decoders.allSoftware)
+        // On the software decoder too: no more new players for now.
+        val last = vm.player
+        vm.playerStuckForTests(started = false)
+        assertTrue(vm.player === last)
+        assertTrue(vm.playbackLog.entries().any { it.text.contains("already started a new player 3 times") })
+    }
+
+    @Test
+    fun aSoftwareDecoderThatFellBehindIsntTriedAgainForAWeek() {
+        // #49 (Dec 23, 2026, a Fire TV Cube): 1080p without a stated frame rate went to a decoder that couldn't keep up.
+        var t = 1_000_000L
+        val prefs = app.getSharedPreferences("decoders-test", 0).apply { edit().clear().commit() }
+        val d = Decoders(prefs) { t }
+        assertTrue(d.softwareMayTake(1920, 1080, 0f, "video/avc"))
+        d.softwareFellBehind(1920, 1080)
+        assertFalse(d.softwareMayTake(1920, 1080, 0f, "video/avc"))
+        assertTrue("a smaller picture still may", d.softwareMayTake(1280, 720, 0f, "video/avc"))
+        assertFalse("after the app restarts too", Decoders(prefs) { t }.softwareMayTake(1920, 1080, 0f, "video/avc"))
+        t += Decoders.KEEP_MS + 1
+        assertTrue("forgotten after a week", d.softwareMayTake(1920, 1080, 0f, "video/avc"))
+    }
+
+    @Test
+    fun aTvWithLittleMemoryHoldsAFewHoursOfGuideAndStillShowsAndFindsTheRest() {
+        // #79 (Dec 23, 2026): a 1 GB Fire TV Stick closed the app 6 times with its 256 MB full.
+        val mb = 1024L * 1024
+        // (Always false in tests, where the computer's own limit says nothing about a TV.)
+        assertFalse(com.avidviewer.tv.data.DeviceClass.shortGuide(256 * mb))
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("the guide") { vm.currentKey != null && vm.guide.isNotEmpty() }
+        val now = System.currentTimeMillis()
+        val c = vm.channels.first { it.name.startsWith("KIDS Channel 1 ") }
+        val h = 3600_000L
+        assertTrue("36 hours without the limit", vm.programs(c).last().start > now + 30 * h)
+        vm.shortGuide = true
+        // (It was read for 36 hours before the limit was set, so it's read again only near the end of those.)
+        kotlinx.coroutines.runBlocking { vm.moveGuideOn(now + 34 * h) }
+        val held = vm.programs(c)
+        assertTrue("on now", held.any { it.start <= now && it.end > now })
+        assertTrue("about 6 hours", held.last().start in (now + 4 * h)..(now + 7 * h))
+        // Times past those are read for the channels on screen.
+        vm.guideViewing(listOf(c), now + 20 * h, now + 23 * h)
+        idleUntil("tomorrow's programmes") { vm.programsAt(c, now + 20 * h, now + 23 * h).any { it.start > now + 20 * h } }
+        // A programme 20 hours ahead is found by the guide's search.
+        val later = vm.programsAt(c, now + 20 * h, now + 23 * h).first { it.start > now + 20 * h }
+        vm.runGuideSearch(later.title)
+        idleUntil("the later programme") { vm.guideSearchHits.programs.any { it.first.key == c.key && it.second.title == later.title } }
+        // With under 4 hours left it's read again.
+        val before = vm.guideHeld
+        Thread.sleep(5)
+        kotlinx.coroutines.runBlocking { vm.moveGuideOn(now + h) }
+        assertEquals("5 hours left: kept", before, vm.guideHeld)
+        kotlinx.coroutines.runBlocking { vm.moveGuideOn(now + 3 * h) }
+        assertTrue("3 hours left: read again", vm.guideHeld.second > before.second)
+    }
+
+    @Test
     fun onlyStreamsSoftwareCanDecodeAreSwitchedForAFrozenPicture() {
         assertTrue(Decoders.softwareCanKeepUp(1280, 720, 60f, "video/avc"))
         assertTrue(Decoders.softwareCanKeepUp(1920, 1080, 30f, "video/avc"))

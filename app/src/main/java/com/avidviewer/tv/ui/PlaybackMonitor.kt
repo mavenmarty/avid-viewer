@@ -66,6 +66,28 @@ class PlaybackMonitor(
     private var startCheckFrom = 0L
     /** Called when the stream shows a picture but hasn't started playing 8 s after it began. */
     var onNeverStarted: (() -> Unit)? = null
+    /**
+     * Dec 23, 2026 (#82): the player's own thread hasn't answered for [STUCK_S] seconds, or a new player has data but no
+     * video decoder has started. The TV's decoder is hung, and nothing else in here can tell: no state changes and
+     * no error comes until the player is told to let go of its window, minutes later. ([started]: whether a video
+     * decoder has started, on this player and stream.)
+     */
+    var onPlayerStuck: ((why: String, started: Boolean) -> Unit)? = null
+    /** A message sent to the player's thread, and how many seconds it has gone unanswered. */
+    private class Ping { @Volatile var answered = false }
+    private var ping: Ping? = null
+    private var unanswered = 0
+    private var noDecoderFor = 0
+    /** Whether a video decoder has started on the player watched now. */
+    private var decoderOnPlayer = false
+    /** For tests: whether the player's thread answers (null: ask it). */
+    internal var threadAnswersForTests: Boolean? = null
+    /** Whether the software decoder may take a picture this size over (Dec 23, 2026: it couldn't keep up on this TV). */
+    var softwareTooSlow: ((width: Int, height: Int) -> Boolean)? = null
+    /** The software decoder dropped most frames of a picture this size. */
+    var onSoftwareBehind: ((width: Int, height: Int) -> Unit)? = null
+    /** Everything plays on the software decoder (the TV's own doesn't answer): there's no other one to go back to. */
+    var softwareOnly: (() -> Boolean)? = null
     /** Called when the stream's sound was lined up with its picture (Dec 17, 2026). */
     var onRetimed: (() -> Unit)? = null
     private var picturesAt = 0L
@@ -125,7 +147,7 @@ class PlaybackMonitor(
         DataFlow.lastBytesAt = startedAt
         name = log.label(key, live)
         everReady = false; lastRendered = -1; dropped = 0; droppedWindow = 0; recentLoadErrors.clear()
-        decoderStarts = 0; deviceLoggedAt = startedAt; bytesSeenAt = 0L; bufferAtBytes = 0L; softwareBehind = 0
+        decoderStarts = 0; deviceLoggedAt = startedAt; bytesSeenAt = 0L; bufferAtBytes = 0L
         stats = StreamStats()
         clockStuckSince = 0L; clockLogged = false; audioDecoder = ""; neverStartedLogged = false; startCheckFrom = startedAt; soundTracksLogged = ""
         log.add(PlaybackLog.START, name, if (live) "live channel" else "movie or episode")
@@ -133,9 +155,37 @@ class PlaybackMonitor(
 
     private var alignedSeen = com.avidviewer.tv.data.SoundAlign.applied
 
+    /** The app built a new player ([PlaybackMonitor.player] was replaced): no decoder has started on it yet. */
+    fun newPlayer() { ping = null; unanswered = 0; noDecoderFor = 0; decoderOnPlayer = false; decoderStarts = 0 }
+
+    /** Every second: whether the player's thread still answers, and a new player got a video decoder (#82). */
+    private fun checkStuck(): Boolean {
+        if (name.isEmpty() || !player.playWhenReady || player.mediaItemCount == 0) { ping = null; unanswered = 0; noDecoderFor = 0; return false }
+        // Counted in checks, not by the clock: a TV that slept in between didn't have a stuck player.
+        val sent = ping
+        // (Tests check many times within a millisecond, so there it only counts when they say so.)
+        val inTest = android.os.Build.FINGERPRINT == "robolectric"
+        val answered = threadAnswersForTests ?: (inTest || sent == null || sent.answered)
+        if (answered) {
+            unanswered = 0
+            val p = Ping()
+            ping = if (runCatching { android.os.Handler(player.playbackLooper).post { p.answered = true } }.getOrDefault(false)) p else null
+        } else if (++unanswered == STUCK_S) {
+            onPlayerStuck?.invoke("the player didn't answer for $STUCK_S s", decoderOnPlayer && decoderStarted)
+            return true
+        }
+        val waiting = !decoderOnPlayer && player.totalBufferedDuration >= 1_000 && player.surfaceSize.width > 0 &&
+            !com.avidviewer.tv.data.SoundAlign.waitingForPicture &&
+            player.currentTracks.groups.any { it.type == androidx.media3.common.C.TRACK_TYPE_VIDEO && it.isSelected }
+        noDecoderFor = if (waiting) noDecoderFor + 1 else 0
+        if (noDecoderFor == STUCK_S) { onPlayerStuck?.invoke("no video decoder started in $STUCK_S s, with data arriving", false); return true }
+        return false
+    }
+
     /** Every second: buffer, speed, frames; spots a picture that stopped while playback goes on. */
     fun sample() {
         val now = clock()
+        if (checkStuck()) return
         // Dec 17, 2026: the stream's sound was stamped far from its picture and was lined up with it.
         com.avidviewer.tv.data.SoundAlign.applied.let { n ->
             if (n != alignedSeen) {
@@ -209,8 +259,11 @@ class PlaybackMonitor(
                 "${player.videoFormat?.frameRate?.takeIf { it > 0 }?.let { ", ${"%.0f".format(it)} a second" } ?: ""})")
             // Nov 22, 2026: the software decoder dropping most frames can't keep up: back to the TV's own (once a stream).
             val fps = player.videoFormat?.frameRate?.takeIf { it > 0 } ?: 30f
+            // Dec 23, 2026 (#49): counted over channel starts too (a viewer choosing the channel again started the count over,
+            // and it stayed on the software decoder for 2 minutes), and remembered for this TV.
             softwareBehind = if (com.avidviewer.tv.data.Decoders.isSoftware(decoderName) && droppedWindow >= fps * 10 / 2) softwareBehind + 1 else 0
-            if (softwareBehind >= 2 && !decoderSwitched && onReconnect != null && name.isNotEmpty()) {
+            if (softwareBehind == 2) player.videoFormat?.let { onSoftwareBehind?.invoke(it.width, it.height) }
+            if (softwareBehind >= 2 && softwareOnly?.invoke() != true && !decoderSwitched && onReconnect != null && name.isNotEmpty()) {
                 softwareBehind = 0; decoderSwitched = true; reconnectAt = now; reconnectWhy = "the software video decoder couldn't keep up"
                 put(PlaybackLog.RECOVER, "Back to the TV's own video decoder: the software one dropped most frames.")
                 onReconnect?.invoke(live, true, true)
@@ -304,6 +357,7 @@ class PlaybackMonitor(
     private fun mayUseOtherDecoder(): Boolean {
         if (decoderName.isNotEmpty() && com.avidviewer.tv.data.Decoders.isSoftware(decoderName)) return true
         val f = player.videoFormat ?: return false
+        if (softwareTooSlow?.invoke(f.width, f.height) == true) return false
         return com.avidviewer.tv.data.Decoders.softwareCanKeepUp(f.width, f.height, f.frameRate, f.sampleMimeType ?: f.codecs)
     }
 
@@ -331,6 +385,13 @@ class PlaybackMonitor(
         put(PlaybackLog.RECOVER, "The TV's video decoder isn't answering ($error, no decoder started since the channel did): " +
             "playing with Android's software decoder until the app restarts. Restarting the TV usually fixes its decoder.")
         reconnectAt = clock(); reconnectWhy = "the software decoder"
+    }
+
+    /** Dec 23, 2026 (#82): the player is stuck ([why]), found by [checkStuck]; a new one is made. */
+    fun playerStuck(why: String, limit: Boolean) {
+        endStall(left = false); endPicture()
+        put(PlaybackLog.RECOVER, if (limit) "The player is stuck ($why); already started a new player 3 times in 10 minutes, so not again." else "The player is stuck ($why): started a new player.")
+        if (!limit) { reconnectAt = clock(); reconnectWhy = "a new player" }
     }
 
     /** Dec 15, 2026: the TV's decoder was slow to move the picture to another window; the stream started again. */
@@ -477,7 +538,7 @@ class PlaybackMonitor(
 
     override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
         // Nov 21, 2026: every start of the video decoder after the first on a stream (a new video window, a reconnect).
-        decoderStarts++
+        decoderStarts++; decoderOnPlayer = true
         if (decoderStarts > 1) put(PlaybackLog.FORMAT, "Video decoder started again ($decoderStarts times on this stream, ${initializationDurationMs} ms)")
         if (decoderName == this.decoderName) return
         this.decoderName = decoderName
@@ -534,6 +595,8 @@ class PlaybackMonitor(
 
     companion object {
         const val DEVICE_EVERY_MS = 120_000L
+        /** #82: how long the player's thread may not answer, or a new player go without a decoder, in seconds. */
+        const val STUCK_S = 8
         /** #48: "no data" reconnects only once less than this is left in the buffer. */
         const val NO_DATA_LEFT_MS = 3_000L
         /** After 3 reconnects in 3 minutes, the shortest gap between reconnects (BUG-058). */
@@ -613,6 +676,21 @@ class PlaybackMonitor(
 
         fun mbps(kbps: Int) = if (kbps >= 1000) "%.1f Mb/s".format(kbps / 1000.0) else "$kbps kb/s"
 
+        /** Dec 23, 2026 (#77): what was wrong with the answer, never the answer itself (it can hold anything). */
+        private fun protocolProblem(message: String?): String {
+            val m = message.orEmpty().lowercase()
+            return when {
+                m.isBlank() -> ""
+                "unexpected end of stream" in m -> " (it stopped part way)"
+                "status line" in m && "icy" in m -> " (an old radio-style answer, ICY)"
+                "status line" in m -> " (not an HTTP answer)"
+                "redirect" in m || "follow-up" in m -> " (sent on to another address too many times)"
+                "content-length" in m -> " (its length was wrong)"
+                "chunk" in m -> " (its data was cut up wrongly)"
+                else -> " (another problem)"
+            }
+        }
+
         /** A failed download in plain words: "HTTP 503 from the provider", "timed out", "server not found"… */
         fun describe(e: IOException): String {
             val chain = generateSequence<Throwable>(e) { it.cause }.toList()
@@ -626,7 +704,7 @@ class PlaybackMonitor(
                 chain.any { it is javax.net.ssl.SSLException } -> "secure connection failed (SSL)"
                 chain.any { it is java.io.EOFException } -> "the connection ended early"
                 chain.any { it is java.io.InterruptedIOException } -> "connection timed out"
-                chain.any { it is java.net.ProtocolException } -> "the server's answer couldn't be read"
+                chain.any { it is java.net.ProtocolException } -> "the server's answer couldn't be read" + protocolProblem(chain.first { it is java.net.ProtocolException }.message)
                 chain.any { it is androidx.media3.common.ParserException } -> "the stream's data couldn't be read"
                 chain.any { it is HttpDataSource.CleartextNotPermittedException } -> "plain http isn't allowed for this address"
                 chain.any { it is HttpDataSource.HttpDataSourceException } -> "download failed (network)"

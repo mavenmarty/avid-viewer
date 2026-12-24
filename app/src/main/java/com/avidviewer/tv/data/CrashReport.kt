@@ -88,8 +88,8 @@ object CrashReport {
         .put("version", appVersion)
         .put("device", BugReport.device())
         .put("summary", redact(summary).take(300))
-        // The newest part when it's long: the relay keeps 16,000 characters.
-        .put("crash", redact(log).let { if (it.length > 16_000) it.take(600) + "\n…\n" + it.takeLast(15_300) else it })
+        // The relay keeps 16,000 characters: routine entries are left out first when it's longer.
+        .put("crash", PlaybackLog.fit(redact(log), 16_000))
 
     fun sendLog(appVersion: String, summary: String, log: String, relay: String = Links.CRASH_RELAY): Boolean =
         post(logPayload(appVersion, summary, log), relay)

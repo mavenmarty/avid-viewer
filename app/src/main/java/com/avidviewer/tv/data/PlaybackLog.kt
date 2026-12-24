@@ -138,6 +138,39 @@ class PlaybackLog(private val file: File, private val max: Int = 400, private va
         const val DEVICE = "DEVICE"
         /** The app reconnected to the stream itself (a stuck picture, or data that stopped arriving). */
         const val RECOVER = "RECOVER"
+        /** An entry's kind in the log's text ("Dec 23 16:18:45  PICTURE  Live channel…"). */
+        private val KIND = Regex("""^\w{3} \d{1,2} \d\d:\d\d:\d\d  ([A-Z]+) """)
+
+        /**
+         * Dec 23, 2026 (#77): a log too long to send whole lost its oldest part, often with every freeze the summary
+         * counted. Now the routine entries go first (what's playing and its format, the TV's load every 2 minutes), then
+         * channel starts, failed downloads and dropped frames; freezes, errors and reconnects go last. The oldest go first
+         * within each, and a line says how many were left out.
+         */
+        fun fit(text: String, limit: Int): String {
+            if (text.length <= limit) return text
+            val lines = text.trimEnd('\n').split('\n')
+            val first = lines.indexOfFirst { KIND.containsMatchIn(it) }
+            if (first < 0) return text.take(limit)
+            val head = lines.take(first).joinToString("\n").take(900)
+            fun rank(l: String): Int = when (KIND.find(l)?.groupValues?.get(1)) {
+                STALL, PICTURE, ERROR, RECOVER -> 0
+                DEVICE -> if (l.contains("·  Memory ")) 2 else 0
+                FORMAT -> 2
+                else -> 1
+            }
+            var room = limit - head.length - 60
+            val keep = java.util.TreeSet<Int>()
+            for (r in 0..2) for (i in lines.indices.reversed()) {
+                if (i < first || rank(lines[i]) != r) continue
+                if (lines[i].length + 1 > room) { room = 0; break }
+                room -= lines[i].length + 1
+                keep.add(i)
+            }
+            val left = lines.size - first - keep.size
+            return head + "\n($left entries left out to fit: routine ones first)\n" + keep.joinToString("\n") { lines[it] } + "\n"
+        }
+
         val PROBLEMS = setOf(STALL, PICTURE, ERROR, RECOVER)
         val LABEL = Regex("^(Live channel|Title) [0-9A-F]{4}$|^Earlier stream$")
     }

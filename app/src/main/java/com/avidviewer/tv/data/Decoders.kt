@@ -46,6 +46,27 @@ class Decoders(private val prefs: SharedPreferences?, private val clock: () -> L
         return other
     }
 
+    /**
+     * Dec 23, 2026 (#49, a Fire TV Cube): the software decoder dropped most frames of a picture this size, so for
+     * [KEEP_MS] it isn't tried for one as big or bigger. (Most streams don't say their frame rate, so
+     * [softwareCanKeepUp] alone takes a 60 fps channel for 30.)
+     */
+    @Synchronized fun softwareFellBehind(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        val k = BEHIND + width.toLong() * height
+        mem[k] = clock()
+        prefs?.edit()?.putLong(k, clock())?.apply()
+    }
+
+    /** The software decoder couldn't keep up with a picture this size, or a smaller one, on this TV lately. */
+    @Synchronized fun softwareTooSlow(width: Int, height: Int): Boolean = mem.any { (k, at) ->
+        k.startsWith(BEHIND) && clock() - at < KEEP_MS && (k.removePrefix(BEHIND).toLongOrNull() ?: Long.MAX_VALUE) <= width.toLong() * height
+    }
+
+    /** Whether the software decoder may take a stream over: it can keep up in principle, and did on this TV. */
+    fun softwareMayTake(width: Int, height: Int, fps: Float, mime: String?): Boolean =
+        softwareCanKeepUp(width, height, fps, mime) && !softwareTooSlow(width, height)
+
     /** For the player: Android's list of decoders, with software ones first while [softwareFirst] is on (video only). */
     val selector = MediaCodecSelector { mime, secure, tunneling ->
         val list = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
@@ -55,6 +76,8 @@ class Decoders(private val prefs: SharedPreferences?, private val clock: () -> L
     companion object {
         /** How long a stream stays on the other decoder. */
         const val KEEP_MS = 7L * 24 * 3600 * 1000
+
+        private const val BEHIND = "software-behind:"
 
         /** Software decoders first, keeping the order within each kind. */
         fun order(list: List<MediaCodecInfo>): List<MediaCodecInfo> = list.sortedBy { if (isSoftware(it.name, it.softwareOnly)) 0 else 1 }

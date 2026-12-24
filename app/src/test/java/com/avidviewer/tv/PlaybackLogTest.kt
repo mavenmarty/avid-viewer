@@ -58,6 +58,34 @@ class PlaybackLogTest {
     }
 
     @Test
+    fun aLongLogLosesItsRoutineEntriesFirst() {
+        // #77 (Dec 23, 2026): the newest 15,300 characters were sent, often without any freeze the summary counted.
+        val head = "Playback log: 1 freeze (longest 31 s)\n\n"
+        val froze = "Dec 23 08:00:00  STALL    Live channel  ·  Froze 31 s waiting for data. Likely: unclear."
+        val routine = (0 until 400).joinToString("\n") {
+            val at = "Dec 23 %02d:%02d:00".format(9 + it / 60, it % 60)
+            if (it % 2 == 0) "$at  FORMAT   Live channel  ·  Video H.264 1920x1080, number $it" else "$at  DEVICE   ·  Memory 120 of 256 MB, number $it"
+        }
+        val out = PlaybackLog.fit(head + froze + "\n" + routine + "\n", 16_000)
+        assertTrue("${out.length}", out.length <= 16_000)
+        assertTrue(out, out.startsWith("Playback log: 1 freeze"))
+        assertTrue("the freeze is kept", out.contains(froze))
+        assertTrue("the newest routine entries too", out.contains("number 399"))
+        assertFalse(out.contains("number 0\n"))
+        assertTrue(out, Regex("""\(\d+ entries left out to fit""").containsMatchIn(out))
+        assertTrue("in time order", out.indexOf(froze) < out.indexOf("number 399"))
+        assertEquals("a short log is sent whole", head + froze, PlaybackLog.fit(head + froze, 16_000))
+    }
+
+    @Test
+    fun anUnreadableAnswerSaysWhatWasWrongButNotWhatItSaid() {
+        fun d(m: String) = PlaybackMonitor.describe(java.net.ProtocolException(m))
+        assertEquals("the server's answer couldn't be read (it stopped part way)", d("unexpected end of stream"))
+        assertEquals("the server's answer couldn't be read (not an HTTP answer)", d("Unexpected status line: secret-name"))
+        assertEquals("the server's answer couldn't be read (another problem)", d("secret-name"))
+    }
+
+    @Test
     fun theLogIsSentWithoutAddressesAndMarkedAsAPlaybackLog() {
         val text = "Nov 13 18:40:01  LOAD     ESPN HD  ·  http://my.provider.tv:8080/live/bob/hunter2/123.ts timed out\n"
         val p = CrashReport.logPayload("1.5.0", "Playback log: 1 freeze", text)
