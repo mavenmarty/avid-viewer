@@ -949,6 +949,8 @@ fun SettingsScreen(vm: AppViewModel) {
                             }
                             // Dec 24, 2026 (owner): can this device save to a USB drive? Beta builds only.
                             if (vm.betaInstalled) item(key = "drive-check") { DriveCheckBlock(vm.driveCheck) }
+                            // Dec 24, 2026 (owner): can this TV sign in to Plex and play from the server? Beta builds only.
+                            if (vm.betaInstalled) item(key = "plex-test") { PlexTestBlock(vm.plexTest) { vm.playPlexTest(it) } }
                             item(key = "playback-log") {
                                 @Suppress("UNUSED_VARIABLE") val rev = vm.playbackLogRev
                                 val log = vm.playbackLog

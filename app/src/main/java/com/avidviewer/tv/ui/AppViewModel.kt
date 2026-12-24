@@ -71,6 +71,9 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
 
+/** The kind of a title played by the Plex connection test: nothing about it is remembered. */
+internal const val PLEX_TEST = "plex-test"
+
 enum class Screen { SEARCH, CONTINUE, DISCOVER, FAVORITES, LIVE, GUIDE, SPORTS, MOVIES, SERIES, MANAGE, PLAYLISTS, SETTINGS, PLAYER }
 
 /** Where full-screen Up/Down and Channel Up/Down move: the group the user came from, or Favorites. */
@@ -821,10 +824,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * mark them; without these the player can wait for a marker the stream never sends. The usual settings for IPTV.
      */
     private fun streamSources(app: android.app.Application): androidx.media3.exoplayer.source.MediaSource.Factory {
-        val http = DefaultHttpDataSource.Factory().setUserAgent(USER_AGENT).setAllowCrossProtocolRedirects(true)
+        val web = DefaultHttpDataSource.Factory().setUserAgent(USER_AGENT).setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15000).setReadTimeoutMs(20000)
             // When data last arrived, for reconnecting a stream that stopped (PlaybackMonitor).
             .setTransferListener(PlaybackMonitor.transfer)
+        // Dec 24, 2026: the Plex test's sign-in goes with requests to that server only; every other address is unchanged.
+        val http = androidx.media3.datasource.ResolvingDataSource.Factory(web) { spec ->
+            val h = com.avidviewer.tv.data.PlexTestAuth.headers(spec.uri.toString())
+            if (h.isEmpty()) spec else spec.withAdditionalHeaders(h)
+        }
         val tsFlags = androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
             androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS
         // Dec 17, 2026: sound stamped minutes away from the picture is lined up with it (SoundAlign).
@@ -848,6 +856,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val playback = PlaybackMonitor(player, bandwidth, playbackLog)
     /** USB drive check (Dec 24, 2026): beta builds only, Settings › Updates & about. */
     val driveCheck by lazy { DriveCheckState(getApplication(), viewModelScope, playbackLog) }
+    /** Plex connection test (Dec 24, 2026): beta builds only, Settings › Updates & about. */
+    val plexTest by lazy { PlexTestState(getApplication(), viewModelScope, playbackLog, installed.second) }
+    private var plexTestAt = 0L
+    fun playPlexTest(i: com.avidviewer.tv.data.PlexApi.Item, test: PlexTestState = plexTest) {
+        val url = test.start(i) ?: return
+        plexTestAt = android.os.SystemClock.uptimeMillis()
+        playVod(VodItem("plex-test:${i.id}", "plex-test", PLEX_TEST, i.title, null, url), fromStart = true)
+    }
     var playbackLogBusy by mutableStateOf(false); private set
     var playbackLogStatus by mutableStateOf<String?>(null)
     /** Changes whenever the log does, so Settings redraws its summary. */
@@ -5881,6 +5897,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         avPanel = false
         if (vodPlaying != null) {
             saveResumePoint()
+            if (vodPlaying?.kind == PLEX_TEST) plexTest.finished(pictureAt.takeIf { it >= plexTestAt }?.minus(plexTestAt), playerError)
             player.stop()
             player.clearMediaItems()
             vodPlaying = null
@@ -7004,7 +7021,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Remembers where a movie or episode was stopped (cleared when nearly finished). */
     private fun saveResumePoint() {
-        val item = vodPlaying ?: return
+        val item = vodPlaying?.takeIf { it.kind != PLEX_TEST } ?: return // the Plex test keeps no place
         val pos = player.currentPosition; val dur = player.duration
         val m = resume.toMutableMap()
         if (pos > 60_000 && (dur <= 0 || pos < dur * 0.95)) m[item.key] = pos else m.remove(item.key)
@@ -7028,7 +7045,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The movie or episode playing reached its end: watched, and no place kept. */
     private fun markEndedWatched() {
-        val v = vodPlaying ?: return
+        val v = vodPlaying?.takeIf { it.kind != PLEX_TEST } ?: return
         watched.remove(v.key); watched.add(v.key); store.saveWatched(watched)
         if (v.key in resume) { resume = resume - v.key; store.saveResume(resume) }
         notePlace(v.key, player.duration.coerceAtLeast(0L))
