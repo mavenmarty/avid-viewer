@@ -345,7 +345,8 @@ class PlaybackRecoveryTest {
         val h = 3600_000L
         assertTrue("36 hours without the limit", vm.programs(c).last().start > now + 30 * h)
         vm.shortGuide = true
-        kotlinx.coroutines.runBlocking { vm.moveGuideOn(now) }
+        // (It was read for 36 hours before the limit was set, so it's read again only near the end of those.)
+        kotlinx.coroutines.runBlocking { vm.moveGuideOn(now + 34 * h) }
         val held = vm.programs(c)
         assertTrue("on now", held.any { it.start <= now && it.end > now })
         assertTrue("about 6 hours", held.last().start in (now + 4 * h)..(now + 7 * h))

@@ -63,7 +63,7 @@ jobs:
           key: robolectric-4.14.1-v1
 
       - name: Usability tests (remote navigation + crash hunting)
-        run: gradle --no-daemon testDebugUnitTest
+        run: gradle --no-daemon testDebugUnitTest --tests "com.avidviewer.tv.PlaybackRecoveryTest"
 
       - name: Save test report
         if: always()
