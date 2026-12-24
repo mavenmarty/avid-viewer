@@ -162,7 +162,7 @@ At the bottom of the menu you'll see:
 
 - The **clock and date** (if Show clock is on).
 - **Current weather** (if a postal code is set and Show weather is on).
-- An **Update x.y.z** button when a new version is available.
+- An **Update available** button under the menu when there's a new version, or **Install update** once it's downloaded. **OK** opens Settings › Updates & about with the highlight on the button that installs it.
 
 When the TV has a Kids profile, the app first asks **Who's watching?**; otherwise it opens on the last profile used (see [Which profile opens](#profiles)). Then it opens on **Continue watching** (nothing plays until you open Live TV).
 
@@ -241,6 +241,7 @@ If a channel shows the wrong listings, or none, press **Menu** on it and choose 
 - The guide channels with the closest names come first. Type in **Search guide channels** to find others.
 - Choose one to use its listings. ✓ marks the current match, and the dialog says whether it came from your provider or was matched by hand.
 - **Use provider's match** undoes a hand match. **No guide** shows no listings for the channel.
+- **Apply to** (on a linked TV, for a playlist from your account): **All my TVs** uses the match on every TV; **This TV only** keeps it here. The dialog and the channel's menu say which one a match is.
 - The guide downloads again a few seconds after a change. The list comes from the last guide download, so if it's empty, download the guide first (Settings › TV guide) or add a guide source.
 
 ### Category options (Menu on a category in the left navigation)
@@ -455,7 +456,7 @@ Settings has sections on the left and the open section's options on the right. *
   - **✕ Remove**: delete the playlist and its login from the device. To keep it for later, turn it off instead.
   - **▤ Guide sources**: where this playlist's TV guide comes from (see below).
   - Switches: **Playlist on** (off hides it everywhere without deleting anything), **Live TV & guide**, and **Movies & series**.
-- **Details** shows the type, server, username, playlist link, TV guide source and status.
+- **Details** shows the status, last update and subscription first, then the type, server, username, playlist link and TV guide source, one line each. It scrolls when it doesn't fit.
 - **Last updated:** each playlist's card shows when the device last updated it (in yellow), including an update that didn't finish.
 - **Subscription end date:** when your provider says when your subscription ends (most Xtream Codes logins do, and M3U links on the same kind of server), it shows under the playlist's name and in Details ("Subscription ends December 3, 2026"). It's checked each time the playlist's channels download. When the end is near, a reminder opens **30 days**, **14 days** and **2 days** before: **OK** or **Back** closes it, and each one appears only once. If the subscription is renewed (a later date), the reminders start over. See [If a subscription has ended](#if-a-subscription-has-ended).
 - **From your phone** (under the add form): link this device to your account, then add playlists at avidviewer.app/playlists. See [Set up with your phone](#set-up-with-your-phone).
@@ -627,8 +628,9 @@ Everything here stays on the device; nothing is uploaded or backed up to the clo
 
 ![Settings › Updates & about: Report a bug and the user guide and Control4 QR codes](images/settings-about.jpg)
 
-- **App updates**: the installed version, **Check now**, **Download and install**, and the **Check for updates automatically** switch.
-  - The main menu shows **Update x.y.z** as soon as a new version is found, and **Download and install** is here.
+- **App updates**: the installed version, **Check now**, **Download and install** (or **Install update** when it's already downloaded), and the **Check for updates automatically** switch.
+  - The main menu shows **Update available** as soon as a new version is found. **OK** on it brings you here with the install button highlighted; press **OK** again to install.
+  - New versions download in the background while nothing plays, and pause as soon as something does. Then the button says **Install update**, and only the installing is left. If the TV is short on space, the update downloads when you choose it.
   - The **Update available** dialog (**Update now** / **Later**) opens by itself only once the newest version has been out for **24 hours** and isn't installed yet. If an even newer version comes out in the meantime, the 24 hours start again. **Later** waits another 24 hours. It never opens over full-screen video. A TV left running checks for new versions every 6 hours (when **Check for updates automatically** is on).
   - The download shows its progress. If the connection stalls, the app waits 15 seconds and continues from where it stopped (up to 8 tries). The finished file is checked before installing, and a damaged download is refused.
   - **On Android 12 and later** (Google TV, newer Android TV), the update installs without Android's install screen, then Avid Viewer closes: open it again to use the new version. Fire TV still shows Android's install screen. This starts with the update after 1.32.0.
@@ -638,7 +640,7 @@ Everything here stays on the device; nothing is uploaded or backed up to the clo
 - **Playback log**: a summary ("Playback log: 3 freezes (longest 12 s), 1 error today") and the latest problems, each with its likely cause. Channels and titles appear as short codes ("Live channel 4F2A", "Title 9C01"), never by name. **Send playback log** sends it to avidviewer.app; **Clear log** asks first. **Send it automatically** (on by default) sends it at most once a day, and only when there were freezes or errors since the last send.
 - **Report a bug**: scan the **QR code** with your phone's camera. It opens **Report a problem** on avidviewer.app for this device, with no sign-in needed: say what happened and the steps that lead to it, and send. The device's details (app version, model, Android and Fire OS versions, and the last crash's error) are sent with it and listed here too; no playlists, logins or provider addresses. On a linked device, follow it afterwards at avidviewer.app › Reports. If avidviewer.app can't be reached, the block says so and tries again by itself every 30 seconds.
 - **User guide and Control4 driver**: two QR codes to scan with a phone. **User guide** opens this guide on avidviewer.app (always the latest version); **Control4 mini driver** downloads `um_avid_viewer.c4z` (see [Control4](#12-control4)).
-- **Moving through this section:** opening it (OK on Updates & about) highlights **Report a bug** first; **Down** moves to the QR codes, then to App updates. Blocks without buttons (Report a bug and the QR codes) take the highlight themselves, with a ring around the whole block, so the page scrolls each one fully into view.
+- **Moving through this section:** opening it (OK on Updates & about) highlights **Report a bug** first; **Down** moves to the QR codes, then to App updates. Opening it from the main menu's **Update available** or **Install update** goes straight to the install button. Blocks without buttons (Report a bug and the QR codes) take the highlight themselves, with a ring around the whole block, so the page scrolls each one fully into view.
 - **Credits**: TMDB, JustWatch, Open-Meteo and ESPN.
 
 ### Account
@@ -674,7 +676,7 @@ There are no backups to make or restore: your account keeps your playlists, prof
 
 ## 11. Troubleshooting
 
-**First, make sure Avid Viewer is up to date.** This guide describes the latest version, and many problems are already fixed in it. Open **Settings › Updates & about** and choose **Check now**; if a new version is offered, choose **Download and install**. The main menu also shows **Update** when one is ready. If the app can't update itself, install the latest version with the Downloader app (code **2895338**). If something still doesn't work as described here after updating, report it (Settings › Updates & about › **Report a bug**).
+**First, make sure Avid Viewer is up to date.** This guide describes the latest version, and many problems are already fixed in it. Open **Settings › Updates & about** and choose **Check now**; if a new version is offered, choose **Download and install** (or **Install update**). The main menu also shows **Update available** or **Install update** when there is one. If the app can't update itself, install the latest version with the Downloader app (code **2895338**). If something still doesn't work as described here after updating, report it (Settings › Updates & about › **Report a bug**).
 
 ### If a subscription has ended
 
@@ -998,13 +1000,26 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 
 ### 1.34.0 — December 24, 2026, 10:40 AM CT (current)
 
+**Release notes**
+
+- **Updates are ready when you are.** A new version downloads in the background while nothing plays. The main menu then shows **Install update**, and one press takes you straight to the install button.
+- **The copy you saved is the copy that plays.** When a channel has several copies, the one in your My List or lists is used on every TV, with its name and guide. A saved 4K copy is skipped on a TV that isn't 4K, and **⇄ Versions** still lets you choose another.
+- **Match guide… for all your TVs.** On a linked TV, choose whether a guide match applies to **All my TVs** or **This TV only**.
+- **Channels that lock up recover sooner.** A player that stops responding is replaced after about 8 seconds, where it could take minutes.
+- **Less memory used on smaller devices.** Fire TV Sticks with little memory keep less of the TV guide loaded at once, which should make the app close by itself less often. The full guide is still there as you move through it.
+- **Fewer freezes on low-power devices.** The software video decoder isn't used again for a picture size it couldn't keep up with on that TV.
+- **Playlist Details** shows the useful lines first and scrolls, so nothing is cut off.
+
 **Change log**
 
-- My List's saved copy plays on every TV; Match guide… can apply to all your TVs
-- Playlist Details: useful lines first, one line each, scrolls; menu's Update available opens Download and install
-- Updates download in the background while nothing plays, then Install update
-- Stuck players replaced in 8 s, less guide in memory on 256 MB TVs, software decoder only where it keeps up, clearer playback logs
-- Install update in the menu highlights the Install update button on the page
+- Updates download in the background while nothing plays, then Install update; the menu's button highlights the install button in Settings › Updates & about
+- The copy of a channel saved in My List or a list is the preferred copy on every TV
+- Match guide…: All my TVs or This TV only
+- A player that doesn't answer for 8 seconds, or gets no video decoder, is replaced (#82)
+- 6 hours of guide in memory instead of 36 on TVs that allow the app 256 MB; the rest is read when needed (#79)
+- A picture size the software decoder fell behind on isn't given to it again on that TV for a week (#49)
+- Playback log: says what was wrong with an answer that can't be read, and keeps freezes and errors when a log is shortened (#77)
+- Playlist Details: useful lines first, one line each, scrolls
 
 ### 1.33.2 — December 20, 2026, 11:01 AM CT
 
