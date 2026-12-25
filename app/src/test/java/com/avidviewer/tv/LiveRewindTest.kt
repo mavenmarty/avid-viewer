@@ -4,6 +4,11 @@ import android.app.Application
 import android.view.KeyEvent
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.avidviewer.tv.data.FolderPlace
 import com.avidviewer.tv.data.LiveCopy
@@ -117,6 +122,28 @@ class LiveRewindTest {
         rule.runOnUiThread { vm.stop() }
         waitFor("no connection") { open.get() == 0 }
         waitFor("no files") { File(dir, LiveCopy.FOLDER).listFiles().orEmpty().isEmpty() }
+    }
+
+    @Test fun `the share and a folder can be picked with the highlight always in the list`() {
+        val at = System.getenv("SMB_TEST_ADDRESS").orEmpty()
+        org.junit.Assume.assumeTrue("no test Samba server", at.isNotBlank())
+        val r = vm.liveRewind; val server = at.substringBeforeLast('/')
+        rule.runOnUiThread { r.saveTo(share = true); r.saveShare("$server/media/pick me", "test", "test") }
+        waitFor("a first folder") { !r.shareBusy && r.shareStatus!!.startsWith("Connected") }
+        rule.runOnUiThread { vm.navSelect(Screen.SETTINGS); vm.settingsSection = "playback"; vm.settingsInContent = true }
+        settle()
+        rule.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasTestTag("share-find"))
+        fun press(tag: String) = rule.onNodeWithTag(tag).performScrollTo().performClick()
+        fun lit(tag: String) = rule.onAllNodes(androidx.compose.ui.test.hasTestTag(tag) and androidx.compose.ui.test.isFocused()).fetchSemanticsNodes().isNotEmpty()
+        press("share-find"); waitFor("the shares, highlighted") { lit("share-pick-media") }
+        press("share-pick-media"); waitFor("its folders") { r.browse?.path == listOf("media") && lit("share-use") }
+        press("share-pick-pick me"); waitFor("inside it") { r.browse?.path == listOf("media", "pick me") && lit("share-use") }
+        press("share-up"); waitFor("back up") { r.browse?.path == listOf("media") && lit("share-use") }
+        press("share-pick-pick me"); waitFor("inside again") { r.browse?.path?.size == 2 && lit("share-use") }
+        press("share-use"); waitFor("saved") { !r.shareBusy && r.browse == null && r.shareStatus!!.startsWith("Connected") }
+        assertTrue(r.shareAddress, r.shareAddress.endsWith("\\media\\pick me")); assertTrue("the highlight stays here", lit("share-save"))
+        rule.runOnUiThread { r.saveShare("", "", null) }
+        ApplicationProvider.getApplicationContext<Application>().getSharedPreferences("live-rewind", 0).edit().clear().commit()
     }
 
     @Test fun `a network share can be chosen, and says why when it can't be used`() {

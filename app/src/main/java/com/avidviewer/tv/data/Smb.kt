@@ -24,15 +24,31 @@ object Smb {
     data class Target(val host: String, val port: Int, val share: String, val folder: String, val user: String, val password: String, val domain: String) {
         /** Without the password, wherever this ends up being printed. */
         override fun toString() = "a network share"
+        /** A Synology NAS's own path (/volume1/Media) typed as the address: the share is what comes after the volume. */
+        internal fun withoutVolume(): Target? = if (!VOLUME.matches(share) || folder.isEmpty()) null else copy(share = folder.substringBefore('\\'), folder = folder.substringAfter('\\', ""))
     }
 
     /** [message]: why the share can't be used, as the end of a sentence; never an address or a name. */
     class Problem(message: String, cause: Throwable? = null) : IOException(message, cause)
 
+    private val VOLUME = Regex("volume(usb)?\\d+", RegexOption.IGNORE_CASE)
+
+    private fun parts(address: String) = address.trim().replace('\\', '/').replace(Regex("^(smb|SMB):"), "").split('/').map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** Only the server of an address, with the login: to ask which shares it has. */
+    fun server(address: String, user: String, password: String): Target {
+        val host = parts(address).firstOrNull()?.takeIf { !VOLUME.matches(it) } ?: throw Problem("type the server's address first, like 192.168.1.20")
+        return target("$host/IPC$", user, password)
+    }
+    /** The address of a share and the folders in it ([path]) on the server of [address]. */
+    fun addressOf(address: String, path: List<String>) = "\\\\" + parts(address).first() + path.joinToString("") { "\\" + it }
+
+    internal fun login(t: Target) = if (t.user.isBlank()) AuthenticationContext.guest() else AuthenticationContext(t.user, t.password.toCharArray(), t.domain.ifBlank { null })
+
     /** Parses an address plus login into a target. "DOMAIN\user" is understood too. */
     fun target(address: String, user: String, password: String): Target {
-        val parts = address.trim().replace('\\', '/').replace(Regex("^(smb|SMB):"), "").split('/').map { it.trim() }.filter { it.isNotEmpty() }
-        if (parts.size < 2) throw Problem("the address needs a server and a share, like \\\\192.168.1.20\\Media")
+        val parts = parts(address)
+        if (parts.size < 2 || VOLUME.matches(parts[0])) throw Problem("the address needs a server and a share, like \\\\192.168.1.20\\Media")
         val host = parts[0].substringBefore(':')
         val port = parts[0].substringAfter(':', "").toIntOrNull() ?: 445
         val (domain, name) = if (user.contains('\\')) user.substringBefore('\\') to user.substringAfter('\\') else "" to user
@@ -69,10 +85,14 @@ object Smb {
  * connection. A connection that's lost is made again and what was being done is done again, for up to [patienceMs]:
  * Wi-Fi drops for a moment more often than a USB drive does.
  */
-class SmbPlace(private val t: Smb.Target, own: String, private val patienceMs: Long = 15_000) : DrivePlace {
+class SmbPlace(private val t: Smb.Target, private val own: String, private val patienceMs: Long = 15_000) : DrivePlace {
     override val label = "the network share"
     override val what = "the network share"
-    private val folder = if (t.folder.isEmpty()) own else t.folder + "\\" + own
+    /** The share and folder in use: the typed ones, or those without a NAS's internal volume name. */
+    @Volatile private var at = t
+    private val folder get() = if (at.folder.isEmpty()) own else at.folder + "\\" + own
+    /** The volume name that was left out of the address, if one was. */
+    val leftOut: String? get() = t.share.takeIf { at !== t }
 
     private val lock = Any()
     private var client: SMBClient? = null
@@ -87,8 +107,17 @@ class SmbPlace(private val t: Smb.Target, own: String, private val patienceMs: L
         drop(epoch)
         val c = SMBClient(SmbConfig.builder().withTimeout(ANSWER_S, TimeUnit.SECONDS).build()).also { client = it }
         val k = c.connect(t.host, t.port).also { connection = it }
-        val login = if (t.user.isBlank()) AuthenticationContext.guest() else AuthenticationContext(t.user, t.password.toCharArray(), t.domain.ifBlank { null })
-        val s = k.authenticate(login).connectShare(t.share) as? DiskShare ?: throw Smb.Problem("that share isn't a folder")
+        val login = k.authenticate(Smb.login(t))
+        fun missing(e: Exception) = (e as? SMBApiException)?.status == NtStatus.STATUS_BAD_NETWORK_NAME
+        val found = try { login.connectShare(at.share) } catch (e: SMBApiException) {
+            val other = if (at === t && missing(e)) t.withoutVolume() else null
+            if (other == null) throw e
+            try { login.connectShare(other.share).also { at = other } } catch (e2: SMBApiException) {
+                if (missing(e2)) throw Smb.Problem("the server is there, but has no share by that name. Leave out ${t.share.lowercase()}: it's the NAS's own name for its disks", e2)
+                throw e2
+            }
+        }
+        val s = found as? DiskShare ?: throw Smb.Problem("that share isn't a folder")
         share = s
         s to ++epoch
     }
