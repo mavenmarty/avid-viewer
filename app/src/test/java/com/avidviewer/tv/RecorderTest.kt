@@ -227,6 +227,21 @@ class RecorderTest {
         assertFalse(r.active!!.inUse)
     }
 
+    @Test fun `a refused channel tells the player's listeners of no data that began or ended`() {
+        refuse = IOException("no")
+        val r = recorder(); r.shared.live = URL; val told = ArrayList<String>()
+        val p = r.shared.factory(web, object : TransferListener {
+            override fun onTransferInitializing(s: DataSource, d: DataSpec, n: Boolean) {}
+            override fun onTransferStart(s: DataSource, d: DataSpec, n: Boolean) { told += "start" }
+            override fun onBytesTransferred(s: DataSource, d: DataSpec, n: Boolean, b: Int) {}
+            override fun onTransferEnd(s: DataSource, d: DataSpec, n: Boolean) { told += "end" }
+        }).createDataSource()
+        assertTrue(runCatching { p.open(DataSpec(Uri.parse(URL))) }.isFailure); p.close()
+        assertTrue("$told", told.isEmpty())
+        refuse = null; p.open(DataSpec(Uri.parse(URL))); p.close()
+        assertEquals(listOf("start", "end"), told)
+    }
+
     @Test fun `nothing arrived, a full drive, and deleting`() {
         refuse = IOException("no")
         val r = recorder(); r.set(show("x")); until("the reason") { r.active?.trouble != null }
