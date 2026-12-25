@@ -999,6 +999,7 @@ fun SettingsScreen(vm: AppViewModel) {
                                 SettingBlock("Credits", "This product uses the TMDB API but is not endorsed or certified by TMDB.") {
                                     Label("Streaming availability data provided by JustWatch.", size = 12.sp, color = C.Soft)
                                     Label("Weather by Open-Meteo. Sports scores from ESPN's public scoreboard.", size = 12.sp, color = C.Soft, lines = Int.MAX_VALUE)
+                                    Label("Works with Plex. Plex is a trademark of Plex and used under a license. Avid Viewer is not made or endorsed by Plex.", size = 12.sp, color = C.Soft, lines = Int.MAX_VALUE)
                                 }
                             }
                         }
