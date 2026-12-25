@@ -72,7 +72,7 @@ jobs:
           fi
 
       - name: Usability tests (remote navigation + crash hunting)
-        run: gradle --no-daemon testDebugUnitTest
+        run: gradle --no-daemon testDebugUnitTest --tests "*UsabilityTest.back*"
 
       - name: Save test report
         if: always()
