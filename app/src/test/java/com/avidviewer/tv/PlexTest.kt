@@ -195,7 +195,7 @@ class PlexTest {
         assertEquals("Plex (Test server)", added.name)
         assertEquals(listOf("Films", "Shows"), added.plex!!.libraries.map { it.title }) // no music
         waitFor("the show") { v.vodAll("series").any { it.playlistId == added.id } }
-        assertTrue(added.id in v.plexReached)
+        waitFor("it to say it's connected") { added.id in v.plexReached }
         v.search("Second Movie")
         waitFor("it in Search") { !v.searching && v.searchResults?.any { r -> r.playlist.id == added.id && r.movies.size == 1 } == true }
         // Its libraries can be changed afterwards.
