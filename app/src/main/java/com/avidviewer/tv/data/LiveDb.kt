@@ -260,6 +260,11 @@ class LiveDb(private val catalog: Catalog) {
         }
     }
 
+    /** Takes the programmes of [ids] out again (inside [replacingGuide]: read for a match that wasn't needed). */
+    fun dropGuide(pid: String, ids: Collection<String>) {
+        ids.chunked(400).forEach { part -> db.delete("prog", "p = ? AND e IN (${part.joinToString(",") { "?" }})", arrayOf(pid) + part) }
+    }
+
     /**
      * Programmes between [from] and [to] by guide id (null [ids] = every channel), each list by start time.
      *

@@ -316,9 +316,11 @@ object Xmltv {
     /** The same, handing each programme to [emit] (channel id as in [wanted]) as it's read; returns how many. */
     fun read(
         url: String, wanted: Set<String>, from: Long, to: Long,
-        offsetMs: Long, directory: MutableList<Pair<String, String>>?, onResponse: ((okhttp3.Response) -> Unit)? = null, emit: (String, Program) -> Unit,
+        offsetMs: Long, directory: MutableList<Pair<String, String>>?, onResponse: ((okhttp3.Response) -> Unit)? = null,
+        /** Asked for each channel the guide lists (id, name) before its programmes: true = read its programmes too ([GuideMatch]). */
+        also: ((String, String) -> Boolean)? = null, emit: (String, Program) -> Unit,
     ): Int = Net.open(url, onResponse) { input ->
-        val wantedLower = wanted.associateBy { it.lowercase() }
+        val wantedLower = wanted.associateByTo(HashMap()) { it.lowercase() }
         var n = 0
         val xp = Xml.newPullParser()
         xp.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
@@ -356,7 +358,10 @@ object Xmltv {
                     "title", "sub-title", "display-name" -> tag = null
                     "channel" -> {
                         val id = dirId
-                        if (directory != null && !id.isNullOrBlank()) directory.add(id to clean(dirName ?: id))
+                        if (directory != null && !id.isNullOrBlank()) {
+                            directory.add(id to clean(dirName ?: id))
+                            if (also != null && also(id, dirName ?: id)) wantedLower.getOrPut(id.lowercase()) { id }
+                        }
                         dirId = null
                     }
                     "programme" -> {

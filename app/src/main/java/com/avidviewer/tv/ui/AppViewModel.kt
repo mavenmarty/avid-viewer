@@ -168,6 +168,16 @@ data class PlaylistHits(val playlist: Playlist, val stations: List<Hit>, val pro
 @OptIn(UnstableApi::class)
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     val store = Store(app)
+
+    /**
+     * Dec 25, 2026 (owner): channel key → the guide channel of the same name, for channels whose own guide id is missing
+     * or has no listings ([com.avidviewer.tv.data.GuideMatch]); worked out as each playlist's guide downloads. A plain
+     * lookup here: [epgIdOf] runs on the screen's thread for every channel.
+     */
+    private var autoGuide by mutableStateOf(runCatching { store.loadAutoGuides() }.getOrDefault(emptyMap()))
+    /** A playlist removed, or now from another provider: its channel keys may mean other channels. */
+    private fun forgetAutoGuide(pid: String) { autoGuide = autoGuide.filterKeys { !it.startsWith("$pid:") } }
+
     /** Movies and series of every playlist, on the device; screens read pages from it. */
     val catalog = com.avidviewer.tv.data.Catalog(app)
     /** Live channels and guide programmes of every playlist, in the same database. */
@@ -1970,6 +1980,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             status = "Saved ${p.name}."
             playlistSaved++
             if (sourceChanged) {
+                forgetAutoGuide(p.id)
                 withContext(Dispatchers.IO) { store.deletePlaylistData(p.id); live.delete(p.id) }
                 if (p.enabled) refreshPlaylist(p.id)
             }
@@ -2062,6 +2073,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         playlists = playlists.filterNot { it.id == id }
         savePlaylists()
         otherLive.remove(id); otherVod.remove(id)
+        forgetAutoGuide(id)
         // Its channels, guide and movies can be hundreds of thousands of rows, and a download may still be writing them:
         // delete them in the background (1.15.2: doing it here froze the app until Fire OS closed it). Once more a minute
         // later, for anything a download that was still running wrote meanwhile.
@@ -2693,14 +2705,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------- guide sources, matching and refresh ----------------
     fun guideMs() = prefs.guideRefreshHours * 3600 * 1000L
 
+    /** [channelKey]'s listings come from a guide channel found by name. */
+    fun guideMatchedByName(channelKey: String): Boolean = !prefs.epgMap.containsKey(channelKey) && channelKey in autoGuide
+
+    /** For Settings: channels of a playlist that can have a guide, with listings of their own, and matched by name; null = not matched yet. */
+    fun guideMatchCounts(pid: String): com.avidviewer.tv.data.GuideMatch.Counts? =
+        validatorPrefs.getString("auto|$pid", null)?.split(',')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 3 }
+            ?.let { (all, own, matched) -> com.avidviewer.tv.data.GuideMatch.Counts(all, own, matched) }
+
     /**
-     * The guide channel a channel uses: the one matched by hand, else the provider's, else (an event
-     * slot without a guide id) listings read from its name, see [EventNames] (null = no guide).
+     * The guide channel a channel uses: the one matched by hand, else the provider's (or, when that has no listings,
+     * the one found by name), else (an event slot without a guide id) listings read from its name, see [EventNames]
+     * (null = no guide).
      */
     fun epgIdOf(c: Channel): String? {
         savedCopy(c)?.let { return epgIdOf(it) } // Dec 20, 2026: the copy saved in My List brings its guide
         val m = prefs.epgMap[c.key]
         if (m != null) return m.ifBlank { null }
+        autoGuide[c.key]?.let { return it }
         if (!c.epgId.isNullOrEmpty()) return c.epgId
         return if (EventNames.parse(c.name, c.group) != null) EventNames.ID_PREFIX + c.key else null
     }
@@ -2745,7 +2767,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val covered = HashSet<String>()
         // DATA-05: when every source says it hasn't changed since the last download (and the same channels are
         // wanted), the saved guide is kept and nothing is downloaded again.
-        val wantedSig = wanted.sorted().hashCode().toString()
+        val idsSig = wanted.sorted().hashCode().toString()
+        // The channels' names count too: a renamed channel may match another guide channel by name.
+        val matcher = withContext(Dispatchers.IO) {
+            com.avidviewer.tv.data.GuideMatch.Matcher().also { m ->
+                forEachGuideChannel(p.id) { key, name, raw, epg ->
+                    val byHand = prefs.epgMap[key]
+                    if (byHand != "") m.add(key, byHand ?: epg, name, raw) // "" = No guide, chosen by hand
+                }
+            }
+        }
+        val wantedSig = idsSig + "." + matcher.signature
         val known = sources.map { guideValidators(p.id, it.url) }
         if (known.all { it != null && it.first.any && it.second == wantedSig } && live.guideSavedAt(p.id) > 0) {
             val same = withContext(Dispatchers.IO) { sources.zip(known).all { (src, k) -> runCatching { Net.unchanged(src.url, k!!.first) }.getOrDefault(false) } }
@@ -2757,6 +2789,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         val got = HashMap<String, Net.Validators>()
+        var byName: Map<String, String> = emptyMap()
+        var counts = com.avidviewer.tv.data.GuideMatch.Counts(0, 0, 0)
         // Programmes go straight into the database as each source is read; nothing is collected here.
         val done = withContext(Dispatchers.IO) {
             live.replacingGuide(p.id, keep = { ok: Boolean, _ -> ok }) { add ->
@@ -2765,7 +2799,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val dir = ArrayList<Pair<String, String>>()
                     val seen = HashSet<String>()
                     runCatching {
-                        Xmltv.read(src.url, wanted, from, to, src.offsetHours * 3600 * 1000L, dir, onResponse = { r -> got[src.url] = Net.Validators.of(r) }) { id, pr ->
+                        Xmltv.read(src.url, wanted, from, to, src.offsetHours * 3600 * 1000L, dir, onResponse = { r -> got[src.url] = Net.Validators.of(r) }, also = matcher::offer) { id, pr ->
                             if (id !in covered) { add(id, pr); seen.add(id) }
                         }
                     }.onSuccess {
@@ -2777,6 +2811,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     covered.addAll(seen)
                 }
+                matcher.resolve(covered).let { (found, n) -> byName = found; counts = n }
+                // Guide channels read in case a channel needed them, and none did.
+                val needed = wanted + byName.values
+                val spare = covered.filter { it !in needed }
+                live.dropGuide(p.id, spare); covered.removeAll(spare.toSet())
                 anyOk
             }
         }
@@ -2784,7 +2823,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!done.committed) throw java.io.IOException("no guide source could be downloaded")
         // Remember what each source said, for asking "changed?" next time (only when every source was read).
         sources.forEach { src -> saveGuideValidators(p.id, src.url, got[src.url]?.takeIf { got.size == sources.size }, wantedSig, covered.size) }
-        validatorPrefs.edit().putString("kept|${p.id}", wantedSig).apply()
+        validatorPrefs.edit().putString("kept|${p.id}", idsSig).putString("auto|${p.id}", "${counts.channels},${counts.own},${counts.matched}").apply()
+        autoGuide = autoGuide.filterKeys { !it.startsWith(p.id + ":") } + byName
+        withContext(Dispatchers.IO) { runCatching { store.saveAutoGuide(p.id, byName) } }
+        trail("guide: ${counts.matched} of ${counts.channels} channels matched by name, ${counts.own} have their own")
         recordings.planAt = 0L // new episodes, or other times
         withContext(Dispatchers.IO) { store.saveGuideChannels(p.id, directory.distinctBy { it.id }) }
         guideChannelCache.remove(p.id)
@@ -2816,8 +2858,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Showing them again downloads the guide again ([guideWantedChanged]).
      */
     private suspend fun guideIdsFor(p: Playlist): Set<String> = withContext(Dispatchers.IO) {
+        val ids = HashSet<String>()
+        forEachGuideChannel(p.id) { key, _, _, epg ->
+            val e = prefs.epgMap[key]?.let { m -> m.ifBlank { null } } ?: epg
+            if (!e.isNullOrBlank()) ids.add(e)
+        }
+        ids
+    }
+
+    /** The channels whose guide is kept (see [guideIdsFor]): key, name, the provider's category and guide id. */
+    private fun forEachGuideChannel(pid: String, fn: (String, String, String, String?) -> Unit) {
         liveReady()
-        val pid = p.id
         val views = profiles.list.map { prof -> prof to (if (prof.id == profile.id) prefs else runCatching { store.loadPrefs(prof.id) }.getOrDefault(prefs)) }
         val kept = HashSet<String>()
         views.forEach { (_, pr) -> (pr.favorites + pr.lists.flatMap { it.keys } + listOfNotNull(pr.lastChannel)).forEach { if (it.startsWith("$pid:")) kept.add(it) } }
@@ -2825,14 +2876,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             key !in pr.hiddenChannels && raw !in pr.hiddenGroups && hiddenId(pid, raw) !in pr.hiddenGroups &&
                 (!prof.kids || (hiddenId(pid, raw) in prof.allowedGroups && !com.avidviewer.tv.data.Kids.isAdult(raw)))
         }
-        val ids = HashSet<String>()
-        live.forEachChannel(pid) { key, _, raw, epg ->
-            if (key in kept || seen(key, raw)) {
-                val e = prefs.epgMap[key]?.let { m -> m.ifBlank { null } } ?: epg
-                if (!e.isNullOrBlank()) ids.add(e)
-            }
-        }
-        ids
+        live.forEachChannel(pid) { key, name, raw, epg -> if (key in kept || seen(key, raw)) fn(key, name, raw, epg) }
     }
 
     /**
@@ -3248,7 +3292,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val exactPr = live.searchPrograms(p.id, q, nowMs, maxPrograms * 2)
         val progs = exactPr + if (exactPr.size < 20) live.nearPrograms(p.id, q, nowMs, maxPrograms) else emptyList()
         val ids = progs.map { it.first }.toHashSet()
-        val mapped = prefs.epgMap.filter { (k, v) -> k.startsWith(p.id + ":") && v in ids }.keys
+        val mapped = (autoGuide + prefs.epgMap).filter { (k, v) -> v in ids && k.startsWith(p.id + ":") }.keys
         val byProg = (live.channelsWithEpg(p.id, ids) + live.channelsByKeys(mapped)).filter { epgIdOf(it) in ids }
         val chs = (byName + byProg).distinctBy { it.key }
         // Dec 23, 2026: 36 hours of these few channels, also when less is held in memory for every channel.
@@ -6729,7 +6773,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val before = sportGames.associateBy { it.game.id }
         sportGames = kept.sortedBy { it.start }.map { g -> sportGame(g, before[g.id]?.found.orEmpty()) }
         val hiddenKeys = prefs.hiddenChannels
-        val epgMap = prefs.epgMap
+        val epgMap = autoGuide + prefs.epgMap
         val pls = livePlaylists.filter { it.enabled }
         // Reading the guide can still fail if it is replaced under us (issue #9): try once more, and if
         // that fails too, keep the games and channels already shown. Matching is never worth a crash.

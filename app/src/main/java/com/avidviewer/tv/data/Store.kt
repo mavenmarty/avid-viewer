@@ -304,6 +304,16 @@ class Store(private val context: Context) {
     fun loadGuideChannels(playlistId: String): List<GuideChannel> =
         readArray(File(dataDir, "guidech_$playlistId.json")) { GuideChannel(it.getString("i"), it.optString("n"), it.optString("s")) }
 
+    // ---- channels matched to a guide channel by name (see GuideMatch): channel key → guide id ----
+    fun saveAutoGuide(playlistId: String, map: Map<String, String>) =
+        writeArrayAtomic(File(dataDir, "guideauto_$playlistId.json"), map.entries.toList()) { JSONObject().put("k", it.key).put("e", it.value) }
+
+    /** Every playlist's. */
+    fun loadAutoGuides(): Map<String, String> = HashMap<String, String>().also { out ->
+        dataDir.listFiles { f -> f.name.startsWith("guideauto_") && f.name.endsWith(".json") }.orEmpty()
+            .forEach { f -> readArray(f) { it.getString("k") to it.getString("e") }.forEach { (k, e) -> out[k] = e } }
+    }
+
     // ---- channel references from a restored backup, used once to find them in the new list ----
     fun saveKeyRefs(playlistId: String, refs: List<ChannelKeys.Ref>) =
         if (refs.isEmpty()) { File(dataDir, "keyrefs_$playlistId.json").delete(); Unit }
@@ -355,6 +365,7 @@ class Store(private val context: Context) {
         File(dataDir, "channels_$playlistId.json").delete()
         File(dataDir, "guide_$playlistId.json").delete()
         File(dataDir, "guidech_$playlistId.json").delete()
+        File(dataDir, "guideauto_$playlistId.json").delete()
     }
 
     // ---- watch history ----
