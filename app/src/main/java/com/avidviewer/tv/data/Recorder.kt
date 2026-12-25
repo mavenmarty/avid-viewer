@@ -1,0 +1,306 @@
+package com.avidviewer.tv.data
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.PowerManager
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Records shows (Dec 25, 2026, owner): the one being watched, or one set in the TV Guide, one at a time. It belongs to the
+ * app and not to a screen, so it goes on when the app is left ([RecordService] keeps the app running) and starts at the set
+ * time when the app is closed (an alarm, [RecordAlarm]). What's set is kept on this TV; recordings are on the drive.
+ */
+class Recorder internal constructor(private val context: Context, web: DataSource.Factory, private val clock: () -> Long = System::currentTimeMillis) {
+    /** The connection the player and the recording share. */
+    val shared = SharedStream(web, behindMax = (if (DeviceClass.isSmall(context)) 16L else 32L) shl 20)
+    private val saved = context.getSharedPreferences("recordings", Context.MODE_PRIVATE)
+    private val me: String by lazy { saved.getString("id", null) ?: java.util.UUID.randomUUID().toString().take(8).also { saved.edit().putString("id", it).commit() } }
+
+    /** What's being recorded. [trouble]: why nothing is being saved right now, the end of a sentence; [inUse]: because the provider allows no more streams. */
+    data class Active(val plan: Planned, val until: Long, val ms: Long = 0L, val bytes: Long = 0L, val trouble: String? = null, val inUse: Boolean = false)
+
+    @Volatile var active: Active? = null; private set
+    /** Set to record, or being recorded; in order of time. */
+    @Volatile var planned: List<Planned> = load("planned"); private set
+    /** Set, and never started: the TV was off. */
+    @Volatile var missed: List<Planned> = load("missed"); private set
+    /** Something above changed, or a recording was finished; any thread. */
+    var onChange: (() -> Unit)? = null
+    /** Told about things worth a line in the playback log (never a name). Kept while nobody listens. */
+    var onNote: ((String) -> Unit)? = null
+        set(v) { field = v; if (v != null) synchronized(waiting) { waiting.toList().also { waiting.clear(); saved.edit().remove("notes").apply() } }.forEach(v) }
+    private val waiting = ArrayList<String>().also { w -> runCatching { JSONArray(saved.getString("notes", "[]")).let { a -> for (i in 0 until a.length()) w += a.getString(i) } } }
+    /** The address of a show's channel when it's the one being watched now, whichever version that is. */
+    var watchedAddress: ((Planned) -> String?)? = null
+
+    private var job: Job? = null
+    val busy: Boolean get() = synchronized(this) { job != null }
+
+    private fun load(key: String): List<Planned> = runCatching { JSONArray(Crypto.decrypt(saved.getString(key, "").orEmpty())).let { a -> List(a.length()) { Planned.of(a.getJSONObject(it)) } } }.getOrDefault(emptyList())
+    // Encrypted: a channel's address has the provider's login in it.
+    private fun save() { fun j(l: List<Planned>) = Crypto.encrypt(JSONArray(l.map { it.toJson() }).toString()); saved.edit().putString("planned", j(planned)).putString("missed", j(missed)).commit() }
+    private fun changed() { onChange?.invoke() }
+    internal fun note(text: String) {
+        onNote?.let { it(text); return }
+        val at = java.text.SimpleDateFormat("MMM d HH:mm:ss", java.util.Locale.US).format(java.util.Date(clock()))
+        synchronized(waiting) { waiting += "$text (at $at)"; while (waiting.size > 40) waiting.removeAt(0); saved.edit().putString("notes", JSONArray(waiting).toString()).commit() }
+    }
+
+    // ---- what's set ----
+    /** The show already set for part of the same time (its own times, not the extra minutes). */
+    fun clash(p: Planned): Planned? = planned.firstOrNull { it.id != p.id && it.airStart < p.airEnd && p.airStart < it.airEnd }
+
+    /** Sets [p] to record, or starts it when it's time. False: another one is set for that time ([clash]). */
+    fun set(p: Planned): Boolean {
+        synchronized(this) {
+            if (clash(p) != null) return false
+            planned = (planned.filter { it.id != p.id } + p).sortedBy { it.from }; save()
+        }
+        note(if (p.from > clock()) "a show was set, ${(p.from - clock()) / 60_000} min ahead" else "started by hand" + if (p.open) ", without an end" else "")
+        fire(); changed()
+        return true
+    }
+
+    /** Takes [id] off the list; stops it when it's being recorded (what was saved is kept). */
+    fun remove(id: String) {
+        synchronized(this) { val j = job; if (j?.plan?.id == id) { j.stopAsked = true; j.interrupt(); return } }
+        synchronized(this) { planned = planned.filter { it.id != id }; missed = missed.filter { it.id != id }; save() }
+        arm(); changed()
+    }
+
+    /** When [p] has to stop: at its end, or earlier when the next one begins in its extra minutes. */
+    private fun untilOf(p: Planned): Long = planned.filter { it.id != p.id && it.airStart >= p.airEnd }.minOfOrNull { maxOf(it.from, p.airEnd) }?.let { minOf(it, p.until) } ?: p.until
+
+    /** Starts what's due, and sets the alarm for what's next. */
+    fun fire() {
+        val now = clock()
+        val starts: Planned?
+        synchronized(this) {
+            val gone = planned.filter { it.until <= now && it.id != job?.plan?.id }
+            if (gone.isNotEmpty()) {
+                val begun = saved.getStringSet("begun", emptySet()).orEmpty()
+                missed = (missed + gone.filter { it.id !in begun }).takeLast(10)
+                planned = planned - gone.toSet(); save()
+                gone.forEach { note(if (it.id in begun) "a recording was cut off: the app was closed" else "a show that was set never started: the TV was off or asleep") }
+                changed()
+            }
+            starts = if (job != null) null else planned.firstOrNull { it.from <= now && now < untilOf(it) }
+            if (starts != null) {
+                val late = now - maxOf(starts.from, starts.askedAt)
+                if (late > 5_000) note("started ${late / 1000} s late")
+                saved.edit().putStringSet("begun", saved.getStringSet("begun", emptySet()).orEmpty().toList().takeLast(20).toSet() + starts.id).commit()
+                active = Active(starts, untilOf(starts))
+                job = Job(starts).also { it.start() }
+            }
+        }
+        if (starts != null) { RecordService.start(context, this); changed() }
+        arm()
+    }
+
+    /**
+     * The alarm for the next show. An alarm clock's kind of alarm: the only one Android doesn't put off while the device
+     * sleeps, and it lets the app start its service. [soon]: a show that's due starts by alarm too (after a restart, Android
+     * doesn't let the app start it directly).
+     */
+    fun arm(soon: Boolean = false) {
+        val now = clock()
+        val next = synchronized(this) { planned.filter { it.id != job?.plan?.id && it.until > now && (soon || it.from > now) }.minOfOrNull { maxOf(it.from, now + 5_000) } }
+        val alarms = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val pi = PendingIntent.getBroadcast(context, 1, Intent(context, RecordAlarm::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        if (next == null) { alarms.cancel(pi); return }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 31 && !alarms.canScheduleExactAlarms()) { alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pi); note("this TV doesn't allow alarms at an exact time") }
+            else alarms.setAlarmClock(AlarmManager.AlarmClockInfo(next, null), pi)
+        }.onFailure { note("the alarm couldn't be set (${it.javaClass.simpleName})") }
+    }
+
+    // ---- recording ----
+    private inner class Job(val plan: Planned) : Thread("record-save") {
+        @Volatile var stopAsked = false
+        private val batch = ByteArray(1024 * 1024)
+        private var trouble: String? = null
+        private var full = false
+        private lateinit var rec: Recording
+        private var infoAt = 0L
+
+        private fun until() = synchronized(this@Recorder) { untilOf(plan) }
+        private fun over() = stopAsked || full || clock() >= until()
+        private fun tell(t: String?, inUse: Boolean = false, ms: Long = rec.ms, bytes: Long = rec.bytes) {
+            if (t != null && t != trouble) { note("nothing is being saved: $t"); trouble = t }
+            val a = Active(plan, until(), ms, bytes, t, inUse)
+            if (a != active) { active = a; changed() }
+        }
+
+        override fun run() {
+            rec = Recording(plan.id, plan.title, plan.subtitle, plan.channel, plan.airStart, clock(), by = me, at = clock())
+            var place: RecordingPlace? = null
+            var pump: SharedStream.Pump? = null
+            try {
+                val url = watchedAddress?.let { f -> runCatching { f(plan) }.getOrNull() } ?: plan.url
+                // The channel first, so its beginning waits in memory while the drive or share answers.
+                val p = shared.record(url).also { pump = it }
+                val w = p.writer()
+                var base = ""
+                while (!over()) {
+                    if (p.hopeless) { trouble = "this channel's format can't be recorded yet"; break }
+                    try {
+                        val d = place ?: RecordingPlace.current(context).also { found ->
+                            base = begin(found); place = found
+                            note("saving to ${found.what}, ${found.freeBytes().let { if (it < 0) "free space unknown" else "${it shr 30} GB free" }}")
+                        }
+                        val tables = w.begin(1_000)
+                        if (tables == null) { if (p.refused != 0) tell(if (p.refused == 458) "the provider allows no more streams" else "the channel isn't answering", inUse = p.refused == 458); continue }
+                        part(d, w, base, tables)
+                    } catch (e: Exception) {
+                        if (stopAsked) break
+                        tell(DriveTest.why(e))
+                        nap(5_000)
+                        w.skipToNow()
+                    }
+                }
+            } catch (e: InterruptedException) { // asked to stop
+            } catch (e: Exception) { trouble = DriveTest.why(e) }
+            finally {
+                pump?.release()
+                interrupted() // the last file and its description are still written
+                finish(place)
+            }
+        }
+
+        private fun nap(ms: Long) { val end = System.nanoTime() + ms * 1_000_000; while (!over() && System.nanoTime() < end) try { sleep(200) } catch (e: InterruptedException) { if (stopAsked) return } }
+
+        /** The recording's name on the drive; goes on with one that was cut off by a restart. */
+        private fun begin(d: RecordingPlace): String {
+            val mine = Recording.infoName(plan.id)
+            if (d.files(Recording.INFO).contains("${plan.id}.json")) runCatching { Recording.of(JSONObject(String(d.read(mine)))) }.getOrNull()?.let { rec = it.copy(state = Recording.RECORDING, why = null) }
+            rec.parts.firstOrNull()?.let { return it.file.removeSuffix(".ts") }
+            val base = Recording.fileBase(plan)
+            val there = d.files(base.substringBefore('/'))
+            var n = 1
+            fun name() = if (n == 1) base else "$base ($n)"
+            while (there.contains(name().substringAfter('/') + ".ts")) n++
+            return name()
+        }
+
+        /** One file: from a picture until the connection is lost, the file is as big as it may be, or the show is over. */
+        private fun part(d: RecordingPlace, w: SharedStream.Pump.Writer, base: String, tables: ByteArray) {
+            checkRoom(d); if (full) return
+            val before = rec
+            val name = base + (if (before.parts.isEmpty()) "" else " - pt${before.parts.size + 1}") + ".ts"
+            var bytes = 0L
+            fun now() = before.copy(parts = before.parts + Recording.Part(name, bytes, w.ms))
+            val out = d.create(name)
+            var kept = before
+            try {
+                out.write(tables, tables.size); bytes += tables.size
+                info(d, now())
+                val split = d.fileMax?.let { it - SPLIT_ROOM }
+                while (!over()) {
+                    val n = w.take(batch, WRITE_AT_LEAST, toPicture = split != null && bytes >= split)
+                    if (n < 0) { if (n == SharedStream.LOST) { note("the drive fell behind, part of the show was skipped"); trouble = "${d.what} was too slow" }; break }
+                    if (n == 0) continue
+                    out.write(batch, n); bytes += n
+                    kept = now(); rec = kept
+                    tell(null)
+                    if (clock() - infoAt > INFO_MS) { out.sync(); info(d, kept); checkRoom(d) }
+                }
+            } finally {
+                // What was written before any trouble stays part of the recording.
+                rec = if (kept === before && bytes <= tables.size) before else kept
+                runCatching { out.close() }
+                if (rec === before) runCatching { d.delete(name) }
+            }
+        }
+
+        private fun checkRoom(d: RecordingPlace) {
+            val free = d.freeBytes()
+            if (free in 0 until LEAVE_FREE) { full = true; trouble = "${d.what} is full"; note("stopped: ${d.what} is full") }
+        }
+
+        private fun info(d: RecordingPlace, r: Recording) { infoAt = clock(); d.write(Recording.infoName(r.id), r.copy(at = clock()).toJson().toString().toByteArray()) }
+
+        private fun finish(d: RecordingPlace?) {
+            val end = minOf(clock(), until())
+            val from = maxOf(plan.airStart, plan.askedAt)
+            val missing = maxOf(rec.startedAt - from, minOf(end, plan.airEnd) - from - rec.ms)
+            val state = when { !rec.playable -> Recording.FAILED; full || missing > MISSING_OK_MS -> Recording.CUT; else -> Recording.DONE }
+            rec = rec.copy(state = state, why = if (state == Recording.DONE) null else trouble ?: if (state == Recording.FAILED) "nothing arrived from the channel" else "it started late")
+            if (d != null) { runCatching { info(d, rec) }.onFailure { note("the recording's description couldn't be saved: ${DriveTest.why(it)}") }; d.release() }
+            note("ended: ${rec.ms / 60_000} min, ${rec.bytes shr 20} MB, ${rec.parts.size} file${if (rec.parts.size == 1) "" else "s"}, " + when (state) { Recording.DONE -> "complete"; Recording.CUT -> "${missing / 1000} s missing"; else -> "nothing saved" } + (trouble?.let { " ($it)" } ?: ""))
+            synchronized(this@Recorder) {
+                planned = planned.filter { it.id != plan.id }
+                // With no drive to say so, the list on this TV does.
+                if (d == null && !stopAsked) missed = (missed + plan).takeLast(10)
+                save(); active = null; job = null
+            }
+            fire(); changed()
+            RecordService.idle(this@Recorder)
+        }
+    }
+
+    // ---- what's recorded ----
+    private val finished = java.util.concurrent.ConcurrentHashMap<String, Recording>()
+
+    /** Every recording in the place that's set up, newest first. Blocking; throws when it can't be reached. */
+    fun list(): List<Recording> {
+        val d = RecordingPlace.current(context)
+        try {
+            val names = d.files(Recording.INFO).filter { it.endsWith(".json") }
+            val all = names.mapNotNull { n ->
+                val id = n.removeSuffix(".json")
+                finished[id] ?: runCatching { Recording.of(JSONObject(String(d.read("${Recording.INFO}/$n")))) }.getOrNull()?.also { if (it.state != Recording.RECORDING) finished[id] = it }
+            }
+            // Files can be taken away with a computer.
+            val there = HashMap<String, Set<String>>()
+            fun has(p: Recording.Part) = p.file.substringAfterLast('/') in there.getOrPut(p.file.substringBeforeLast('/', "")) { d.files(p.file.substringBeforeLast('/', "")).toSet() }
+            return all.mapNotNull { r ->
+                val parts = r.parts.filter(::has)
+                val going = r.state == Recording.RECORDING && (if (r.by == me) active?.plan?.id == r.id else clock() - r.at < 5 * 60_000L)
+                when {
+                    parts.isEmpty() && r.parts.isNotEmpty() && !going -> null
+                    r.state == Recording.RECORDING && !going -> r.copy(parts = parts, state = if (parts.isEmpty()) Recording.FAILED else Recording.CUT, why = "it was interrupted")
+                    else -> r.copy(parts = parts)
+                }
+            }.sortedByDescending { it.startedAt }
+        } finally { d.release() }
+    }
+
+    /** Deletes [r] and its files. Blocking; throws when it can't. */
+    fun delete(r: Recording) {
+        val d = RecordingPlace.current(context)
+        try {
+            r.parts.forEach { d.delete(it.file) }
+            r.parts.map { it.file.substringBeforeLast('/', "") }.filter { it.isNotEmpty() }.distinct().forEach { d.deleteFolder(it) }
+            d.delete(Recording.infoName(r.id)); finished.remove(r.id)
+        } finally { d.release() }
+    }
+
+    companion object {
+        private const val WRITE_AT_LEAST = 512 * 1024
+        private const val INFO_MS = 30_000L
+        private const val LEAVE_FREE = 500L shl 20
+        private const val SPLIT_ROOM = 64L shl 20
+        /** A show missing no more than this counts as whole. */
+        private const val MISSING_OK_MS = 90_000L
+
+        @Volatile private var one: Recorder? = null
+        fun get(context: Context): Recorder = one ?: synchronized(this) {
+            one ?: Recorder(context.applicationContext, DefaultHttpDataSource.Factory().setUserAgent(USER_AGENT).setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)).also { one = it }
+        }
+        /** Each test has a TV of its own. */
+        internal fun forgetForTests() { one?.let { r -> r.active?.let { r.remove(it.plan.id) } }; one = null; RecordingPlace.forTests = null }
+
+        /** For the log: whether the TV was asleep. */
+        internal fun awake(context: Context): String {
+            val p = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return "unknown"
+            return (if (p.isInteractive) "awake" else "asleep") + if (p.isDeviceIdleMode) ", in deep sleep" else ""
+        }
+    }
+}

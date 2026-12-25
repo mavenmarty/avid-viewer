@@ -30,6 +30,12 @@ object DeviceClass {
     fun shortGuide(maxHeap: Long = Runtime.getRuntime().maxMemory()): Boolean =
         android.os.Build.FINGERPRINT != "robolectric" && maxHeap <= SHORT_GUIDE_HEAP
 
+    /** Dec 25, 2026: recording is left out on devices with about 1 GB of memory until it's been tried on one. */
+    fun canRecord(context: Context): Boolean = runCatching {
+        val mi = ActivityManager.MemoryInfo().also { (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it) }
+        mi.totalMem !in 1..1_400L * 1024 * 1024
+    }.getOrDefault(true)
+
     @Volatile private var cached: Boolean? = null
 
     /** Android says it's a low-RAM device, or it has about 2 GB or less. Unknown memory (tests) counts as not small. */

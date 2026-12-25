@@ -144,6 +144,14 @@ class TsIndex {
         return offsets[best]
     }
 
+    /** The first picture at or after [offset] that can be shown on its own ([marked]), or the first place known there; null: none yet. */
+    fun placeFrom(offset: Long, marked: Boolean): Long? {
+        var lo = first; var hi = n
+        while (lo < hi) { val m = (lo + hi) / 2; if (offsets[m] < offset) lo = m + 1 else hi = m }
+        while (lo < n) { if (!marked || keys[lo]) return offsets[lo]; lo++ }
+        return null
+    }
+
     /** The programme map's packet id from a programme association section. */
     private fun programme(s: ByteArray): Int {
         var i = 8
