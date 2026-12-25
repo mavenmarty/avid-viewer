@@ -9,8 +9,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import com.avidviewer.tv.data.DiskPlace
 import com.avidviewer.tv.data.Program
@@ -88,6 +88,7 @@ class RecordingsUiTest {
         store.saveChannels(TestData.P1, (1..6).map { com.avidviewer.tv.data.Channel("${TestData.P1}:n$it", "News $it", "NEWS", null, "http://127.0.0.1:${server.localPort}/$it.ts", "epg$it") })
         val half = 30 * 60_000L; val at = System.currentTimeMillis() / half * half
         store.saveGuide(TestData.P1, (1..6).associate { c -> "epg$c" to (0 until 20).map { k -> Program(at + k * half, at + (k + 1) * half, listOf("Harbor Lights", "Metro Tonight", "Kitchen Table", "The Long Way Home")[(k + c) % 4], "Episode $k", k == 0) } })
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         vm = AppViewModel(app)
         rule.setContent { AppRoot(vm) }
         rule.runOnUiThread { rule.activity.window.decorView.requestFocus() }
@@ -114,6 +115,8 @@ class RecordingsUiTest {
         }
         settle()
     }
+    /** OK on it, without a touch: a touch would take the highlight away, as a remote never does. */
+    private fun press(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); settle() }
     private fun shown(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun lit(tag: String) = rule.onAllNodes(hasTestTag(tag) and isFocused()).fetchSemanticsNodes().isNotEmpty()
     private fun text(t: String) = rule.onAllNodesWithText(t, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
@@ -135,7 +138,7 @@ class RecordingsUiTest {
         val before = asked.get()
         key(KeyEvent.KEYCODE_MENU); waitFor("the panel") { shown("av-record") && shown("av-record-open") }
         waitFor("the first setting, highlighted") { lit("av-format") }; shot("panel")
-        rule.onNodeWithTag("av-record").performClick()
+        press("av-record")
         waitFor("saving") { (vm.recordings.active?.ms ?: 0) > 50_000 }
         key(KeyEvent.KEYCODE_DPAD_CENTER); waitFor("the mark") { shown("rec-mark") }; shot("info-bar")
         assertEquals("over the channel's own connection", before, asked.get()); assertEquals(1, open.get())
@@ -167,9 +170,9 @@ class RecordingsUiTest {
         val c = vm.channels[2]; val p = vm.programs(c)[2]
         rule.runOnUiThread { vm.menuProgram = p; vm.channelMenu = c.key }
         waitFor("the options") { shown("record-show") }
-        rule.onNodeWithTag("record-show").performClick()
+        press("record-show")
         waitFor("how, with Record highlighted") { lit("record-go") }
-        rule.onNodeWithTag("record-go").performClick()
+        press("record-go")
         waitFor("set") { vm.recordings.planned.size == 1 }
         val plan = vm.recordings.planned.single()
         assertEquals(p.start - 60_000, plan.from); assertEquals(p.end + 5 * 60_000, plan.until); assertEquals(TestData.P1, plan.playlistId)
@@ -178,7 +181,7 @@ class RecordingsUiTest {
         rule.runOnUiThread { vm.openRecordings() }; waitFor("the list") { lit("rec-row") }; shot("list-set")
         rule.runOnUiThread { vm.closeRecordings(); vm.menuProgram = p; vm.channelMenu = c.key }
         waitFor("the options") { shown("record-remove") }
-        rule.onNodeWithTag("record-remove").performClick()
+        press("record-remove")
         waitFor("taken off") { vm.recordings.planned.isEmpty() && !shown("rec-dot") }
     }
 
@@ -189,12 +192,12 @@ class RecordingsUiTest {
         rule.runOnUiThread { vm.step(1) }
         waitFor("the question, highlighted", 30_000) { lit("taken-watch") }
         assertNull("not the message about other devices", vm.inUse); assertEquals(1, open.get())
-        rule.onNodeWithTag("taken-watch").performClick()
+        press("taken-watch")
         waitFor("back on it") { vm.currentKey == vm.channels[1].key && vm.recordings.takesStream == null && vm.playerError == null }
         assertEquals(1, open.get()); assertTrue(vm.recordings.active != null)
         rule.runOnUiThread { vm.step(1) }
         waitFor("the question again", 30_000) { lit("taken-watch") }
-        rule.onNodeWithTag("taken-stop").performClick()
+        press("taken-stop")
         waitFor("the other channel", 40_000) { vm.recordings.active == null && open.get() == 1 && vm.playerError == null && vm.currentKey == vm.channels[2].key }
         waitFor("what was saved") { vm.recordings.list?.size == 1 }
     }
@@ -214,9 +217,9 @@ class RecordingsUiTest {
         key(KeyEvent.KEYCODE_BACK)
         waitFor("its place") { vm.resumeOf("rec:r2") >= 80_000 && lit("rec-row") }; assertTrue(text("left"))
         key(KeyEvent.KEYCODE_MENU); waitFor("its menu") { shown("rec-restart") && shown("rec-delete") }
-        rule.onNodeWithTag("rec-delete").performClick(); waitFor("the question") { shown("rec-delete-yes") }
+        press("rec-delete"); waitFor("the question") { shown("rec-delete-yes") }
         assertEquals("nothing gone yet", 3, vm.recordings.list!!.size)
-        rule.onNodeWithTag("rec-delete-yes").performClick()
+        press("rec-delete-yes")
         waitFor("gone, and the highlight on the next") { vm.recordings.list!!.map { it.id } == listOf("r1", "r3") && lit("rec-row") }
         assertFalse(File(dir, "${RecordingPlace.FOLDER}/Metro Tonight").exists())
         // On Continue watching too.
@@ -229,7 +232,7 @@ class RecordingsUiTest {
         settle(500); assertFalse(shown("nav-recordings"))
         rule.runOnUiThread { vm.navSelect(Screen.SETTINGS); vm.settingsSection = "playback"; vm.settingsInContent = true }; settle()
         rule.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction()).onFirst().performScrollToNode(hasTestTag("recordings-on"))
-        rule.onNodeWithTag("recordings-on").performClick()
+        press("recordings-on")
         waitFor("ready") { vm.recordings.on && vm.recordings.check?.startsWith("Ready") == true }; shot("settings")
     }
 }
