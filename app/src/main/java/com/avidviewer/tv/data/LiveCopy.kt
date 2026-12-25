@@ -43,6 +43,8 @@ class LiveCopy(
     @Volatile private var session: Session? = null
     /** The channel copied last. Until the player lets go of it, it tries it again: that must not open a second stream. */
     @Volatile private var left: String? = null
+    /** Counts the channels started: a place in the copy is only good while its own channel is the one playing. */
+    @Volatile private var visit = 0
     /** The viewer paused or is behind: a lost connection is made again here, not by the player. */
     @Volatile var behind = false
         set(v) { field = v; session?.let { s -> synchronized(s.lock) { s.lock.notifyAll() } } }
@@ -63,6 +65,7 @@ class LiveCopy(
     /** The app is about to play [url], a live channel. */
     fun starting(url: String) {
         if (session?.url != url) stop(url)
+        if (wanted != url) visit++ // before [wanted]: see openNow
         wanted = url
     }
 
@@ -105,6 +108,9 @@ class LiveCopy(
             uri = spec.uri
             val place = spec.uri.scheme == SCHEME
             val url = if (place) session?.url ?: wanted ?: throw IOException("the copy is gone") else spec.uri.toString()
+            // Dec 25, 2026: changing the channel after a pause or a rewind, the player tried the old place once more. That
+            // opened the new channel, a moment before the player did: two connections at once, which some providers refuse.
+            if (place && spec.uri.getQueryParameter("c") != "$visit") throw IOException("the channel was changed")
             val copied = place || (url == wanted && spec.position == 0L)
             if (!copied && url == left) throw IOException("the channel was changed")
             if (!copied) return web.createDataSource().also { d -> listeners.forEach(d::addTransferListener); direct = d }.open(spec)
@@ -137,7 +143,7 @@ class LiveCopy(
         private val places = AtomicInteger()
         /** Places given out: their first position in the copy; taken off once opened. */
         private val froms = HashMap<Int, Long>()
-        fun given(offset: Long): Uri { val n = places.incrementAndGet(); froms.clear(); froms[n] = offset; return Uri.parse("$SCHEME:///live.ts?n=$n") }
+        fun given(offset: Long): Uri { val n = places.incrementAndGet(); froms.clear(); froms[n] = offset; return Uri.parse("$SCHEME:///live.ts?n=$n&c=$visit") }
 
         // All below under [lock].
         private val blocks = ArrayDeque<Block>()
