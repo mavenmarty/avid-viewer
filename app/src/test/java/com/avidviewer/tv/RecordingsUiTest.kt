@@ -240,6 +240,33 @@ class RecordingsUiTest {
         assertNull(vm.playerError)
     }
 
+    @Test fun `every new episode is set from the guide, listed, and taken off again`() {
+        rule.runOnUiThread { vm.navSelect(Screen.GUIDE); vm.selectedGroup = "NEWS"; vm.navMode = NavMode.GROUPS }
+        settle(500)
+        val c = vm.channels[2]; val p = vm.programs(c)[2] // on every two hours; its guide marks only the first show new
+        rule.runOnUiThread { vm.menuProgram = p; vm.channelMenu = c.key }
+        waitFor("the options") { shown("record-every") }; shot("menu-every")
+        press("record-every")
+        waitFor("what counts as new") { lit("record-go") && text("no new episode in the coming days") }; shot("every")
+        rule.runOnUiThread { vm.recordAsk = null }
+        // A guide that marks this show's episodes.
+        val store = vm.live
+        store.replacingGuide(TestData.P1) { add -> vm.programs(c).forEach { add("epg3", it.copy(isNew = it.title == p.title)) } }
+        rule.runOnUiThread { vm.askRecord(c.key, p, every = true) }
+        waitFor("how many") { lit("record-go") && text("new in the coming days") }
+        press("record-go")
+        waitFor("the episodes") { vm.recordings.planned.size == vm.programs(c).count { it.title == p.title && it.end > System.currentTimeMillis() } && vm.recordings.planned.all { it.series.isNotEmpty() } }
+        rule.runOnUiThread { vm.openRecordings() }; waitFor("the list") { lit("rec-row") && text("every new episode") }; shot("list-every")
+        val first = vm.recordings.planned.first()
+        rule.runOnUiThread { vm.closeRecordings(); vm.recordShow(c, Program(first.airStart, first.airEnd, "Something Else", null, false)) }
+        waitFor("the episode gave way") { vm.recordings.skipped.size == 1 && vm.recordings.planned.any { it.title == "Something Else" } }
+        rule.runOnUiThread { vm.openRecordings() }; waitFor("it says so") { text("is at the same time") }; shot("list-conflict")
+        rule.runOnUiThread { vm.closeRecordings(); vm.menuProgram = p; vm.channelMenu = c.key }
+        waitFor("the options") { shown("series-remove") }
+        press("series-remove")
+        waitFor("only the one by hand") { vm.recordings.planned.map { it.title } == listOf("Something Else") && vm.recordings.series.isEmpty() }
+    }
+
     @Test fun `off, nothing of it shows, and it's switched on in Settings`() {
         rule.runOnUiThread { vm.recordings.turn(false); vm.navSelect(Screen.GUIDE); vm.selectedGroup = FAV_GROUP; vm.navMode = NavMode.GROUPS }
         settle(500); assertFalse(shown("nav-recordings"))

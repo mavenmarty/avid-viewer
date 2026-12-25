@@ -11,7 +11,7 @@ import android.database.sqlite.SQLiteDatabase
  * (menu audit DATA-01/DATA-02, work plan 1.5 step 3).
  *
  * channel: k key, p playlist, o position, n name, g category, l logo, u url, e guide id, tk address token.
- * prog: p playlist, e guide id (as the playlist's channels name it), s start, x end, t title, st subtitle, nw new.
+ * prog: p playlist, e guide id (as the playlist's channels name it), s start, x end, t title, st subtitle, nw 1 new, 2 a repeat, 0 the guide doesn't say.
  * live_saved: when a playlist's channels ("ch") or guide ("guide") were last saved.
  */
 class LiveDb(private val catalog: Catalog) {
@@ -33,7 +33,7 @@ class LiveDb(private val catalog: Catalog) {
 
         private const val CH_COLS = "k, n, g, l, u, e"
         private fun channel(c: Cursor) = Channel(c.getString(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4), c.getString(5))
-        private fun program(c: Cursor, from: Int) = Program(c.getLong(from), c.getLong(from + 1), c.getString(from + 2), c.getString(from + 3), c.getInt(from + 4) == 1)
+        private fun program(c: Cursor, from: Int) = Program(c.getLong(from), c.getLong(from + 1), c.getString(from + 2), c.getString(from + 3), c.getInt(from + 4) == 1, c.getInt(from + 4) == 2)
 
         /** Rows per page for the one-at-a-time readers ([forEachChannel], [forEachProgram], [guide]): well inside one CursorWindow. */
         const val PAGE = 500
@@ -245,7 +245,7 @@ class LiveDb(private val catalog: Catalog) {
                 st.clearBindings()
                 st.bindString(1, pid); st.bindString(2, e); st.bindLong(3, pr.start); st.bindLong(4, pr.end); st.bindString(5, pr.title)
                 if (pr.subtitle != null) st.bindString(6, pr.subtitle) else st.bindNull(6)
-                st.bindLong(7, if (pr.isNew) 1 else 0)
+                st.bindLong(7, if (pr.isNew) 1 else if (pr.repeat) 2 else 0)
                 st.executeInsert(); added++
             }
             if (!keep(result, added)) return Ingest(result, added, committed = false)

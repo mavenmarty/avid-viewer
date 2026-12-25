@@ -582,7 +582,10 @@ fun ChannelOptionsDialog(vm: AppViewModel) {
                     val going = vm.recordings.active?.plan?.takeIf { it.channelKey == key && (it.id == set?.id || it.open && show.start <= vm.now) }
                     if (going != null) OptionRow("■  Stop recording", Modifier.testTag("record-stop")) { vm.channelMenu = null; vm.recordings.remove(going) }
                     else if (set != null) OptionRow("✕  Don't record “${show.title}”", Modifier.testTag("record-remove")) { vm.channelMenu = null; vm.recordings.remove(set) }
-                    else OptionRow("●  Record “${show.title}”", Modifier.testTag("record-show")) { vm.channelMenu = null; vm.recordAsk = key to show }
+                    else OptionRow("●  Record “${show.title}”", Modifier.testTag("record-show")) { vm.channelMenu = null; vm.askRecord(key, show) }
+                    val every = vm.recordings.series.firstOrNull { it.isFor(key, show.title) }
+                    if (every != null) OptionRow("✕  Stop recording every new episode", Modifier.testTag("series-remove")) { vm.channelMenu = null; vm.recordings.stopEvery(every) }
+                    else if (vm.canRecordEvery(c)) OptionRow("●  Record every new episode", Modifier.testTag("record-every")) { vm.channelMenu = null; vm.askRecord(key, show, every = true) }
                 }
                 // Nov 29, 2026 (owner): choose which version plays, like Movies and Series.
                 if (versions.size > 1) OptionRow("⇄  Versions (${versions.size})   now: " + vm.versionText(versions[vm.versionNowPlaying(key) ?: vm.preferredVersion(key)]),

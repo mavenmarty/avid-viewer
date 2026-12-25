@@ -127,6 +127,8 @@ data class Program(
     val title: String,
     val subtitle: String?,
     val isNew: Boolean,
+    /** The guide says it was shown before. */
+    val repeat: Boolean = false,
 )
 
 /** Everything the user can change, saved to the app's private storage. */
