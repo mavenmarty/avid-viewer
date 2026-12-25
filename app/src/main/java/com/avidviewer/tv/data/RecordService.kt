@@ -42,7 +42,8 @@ class RecordService : Service() {
         if (wifi == null) wifi = runCatching { (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "avidviewer:record").also { it.setReferenceCounted(false); it.acquire() } }.getOrNull()
     }
 
-    private fun finish() { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE); stopSelf() }
+    // (No longer [up] at once: a recording that starts while Android is still closing this gets a service of its own.)
+    private fun finish() { if (up === this) up = null; ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE); stopSelf() }
 
     override fun onDestroy() {
         if (up === this) up = null
@@ -70,7 +71,7 @@ class RecordService : Service() {
                 .onFailure { r.note("the background service wasn't allowed to start (${it.javaClass.simpleName}, the TV is ${Recorder.awake(context)})") }
         }
         /** A recording ended: nothing else to do, so the TV may sleep. */
-        internal fun idle(r: Recorder) { val s = up ?: return; ContextCompat.getMainExecutor(s).execute { if (!r.busy && up === s) s.finish() } }
+        internal fun idle(r: Recorder) { val s = up ?: return; ContextCompat.getMainExecutor(s).execute { if (!r.busy) s.finish() } }
     }
 }
 

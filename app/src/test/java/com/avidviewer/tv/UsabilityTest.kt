@@ -2841,6 +2841,74 @@ class UsabilityTest {
         }
     }
 
+    private val manyShows = listOf("Amber", "Birch", "Cedar", "Delta", "Ember", "Falcon", "Garnet", "Harbor", "Indigo", "Juniper", "Kestrel", "Lantern")
+
+    /** The provider with 12 series; [mine]: in My List, so in Continue watching. */
+    private fun withManyShows(mine: Boolean, then: () -> Unit) = FakeProvider().use { server ->
+        rule.runOnIdle { vm.addPlaylist("Fake provider", "xtream", "http://127.0.0.1:${server.port}", "u", "", "", "", liveOn = false, vodOn = true) }
+        waitFor("the provider to be added (status=${vm.status})") { vm.playlists.any { it.name == "Fake provider" } }
+        val pid = vm.playlists.first { it.name == "Fake provider" }.id
+        val shows = manyShows.mapIndexed { i, n -> com.avidviewer.tv.data.VodItem("$pid:s${300 + i}", pid, "series", "$n Harvest", null, "", seriesId = "${300 + i}", category = "Shows") }
+        rule.runOnIdle { vm.catalog.replace(pid, shows.asSequence()) { false } }
+        if (mine) rule.runOnIdle { shows.forEach { vm.toggleMyList(it) } }
+        rule.runOnIdle { vm.asyncLists = true } // as on a TV
+        then()
+    }
+
+    /**
+     * ▶ to the series [steps] along its row, OK, Back: it has the highlight again, and the next press starts from it.
+     * [datesKnown]: every page was opened before, so its place in the row stays; else opening it moves it to the front.
+     */
+    private fun continueSeriesAndBack(steps: Int, datesKnown: Boolean = true) = withManyShows(mine = true) {
+        if (datesKnown) for (x in vm.prefs.myList.toList()) {
+            rule.runOnIdle { vm.openVodDetail(x) }
+            waitFor("${x.name}'s episodes") { vm.vodDetail?.key == x.key && vm.detailEpisodes?.size == 3 }
+            rule.runOnIdle { vm.closeVodDetail() }
+        }
+        rule.runOnIdle { vm.navSelect(Screen.CONTINUE) }
+        waitFor("12 series in Continue watching (${vm.continueTitles("series").size})") { vm.continueTitles("series").size == 12 }
+        waitFor("the first one has the highlight (focus: ${focused()})") { focused().contains(vm.continueTitles("series").first().name) }
+        repeat(steps) { press(listOf(Key.DirectionRight)) }
+        val name = vm.continueTitles("series")[steps].name
+        waitFor("$name has the highlight (focus: ${focused()})") { focused().contains(name) }
+        press(listOf(Key.DirectionCenter))
+        waitFor("its page") { vm.vodDetail?.name == name && vm.detailEpisodes?.size == 3 }
+        press(listOf(Key.Back))
+        waitFor("back on Continue watching") { vm.screen == Screen.CONTINUE }
+        Thread.sleep(800); rule.waitForIdle()
+        assertEquals("its place in the row", if (datesKnown) steps else 0, vm.continueTitles("series").indexOfFirst { it.name == name })
+        waitFor("$name has the highlight again (focus: ${focused()})") { focused().contains(name) }
+        rule.onNode(androidx.compose.ui.test.isFocused()).assertIsDisplayed()
+        press(listOf(Key.DirectionRight))
+        assertTrue("▶ stays in Continue watching (focus: ${focused()}, nav ${vm.navMode})", focused().contains("Harvest"))
+    }
+
+    /** Dec 25, 2026 (owner): Back from a series page left nothing highlighted, and ▶ then went to the menu at the top left. */
+    @Test
+    fun backFromTheFirstSeriesInContinueWatchingHighlightsIt() = continueSeriesAndBack(0)
+
+    /** The same, for a series that isn't in view when its row starts at the first one. */
+    @Test
+    fun backFromASeriesFarAlongContinueWatchingHighlightsIt() = continueSeriesAndBack(9)
+
+    /** The same, when opening the page moved the series to the front of its row. */
+    @Test
+    fun backFromASeriesThatMovedInContinueWatchingHighlightsIt() = continueSeriesAndBack(9, datesKnown = false)
+
+    /** The same from Search, for a result further down than the first screen of them. */
+    @Test
+    fun backToASearchResultFarDownHighlightsIt() = withManyShows(mine = false) {
+        rule.runOnIdle { vm.navSelect(Screen.SEARCH); vm.searchQuery = "harvest"; vm.search("harvest") }
+        waitFor("12 results") { vm.searchResults?.sumOf { it.series.size } == 12 }
+        val hit = vm.searchResults!!.first { it.series.isNotEmpty() }.series[11]
+        rule.runOnIdle { vm.openHit(hit) }
+        waitFor("its page") { vm.vodDetail?.key == hit.vod?.key && vm.detailEpisodes?.size == 3 }
+        press(listOf(Key.Back))
+        waitFor("back on Search") { vm.screen == Screen.SEARCH }
+        Thread.sleep(800); rule.waitForIdle()
+        waitFor("${hit.title} has the highlight (focus: ${focused()})") { focused().contains(hit.title) }
+    }
+
     /**
      * Dec 8, 2026 (owner's video): Continue watching shows one copy per title, the one watched last. After watching
      * another copy of the series, Back lands on Continue watching with nothing highlighted, and the next press opened
