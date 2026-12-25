@@ -37,9 +37,12 @@ import kotlinx.coroutines.withContext
 
 /**
  * Adding or changing a Plex playlist (1.35.0): a code to enter at plex.tv/link, then the server, then its libraries.
- * Nothing is saved until the last step, and the sign-in is handed over only then ([Done]).
+ * A new playlist is saved as soon as its server answers, with every library (owner, 1.35.0 beta 6: nobody could tell
+ * that a linked server still had to be added); a changed one when Save is pressed. The sign-in is handed over then ([Done]).
  */
-class PlexSetup(private val api: PlexApi, private val scope: CoroutineScope, private val note: (String) -> Unit, private val pollMs: Long = 2_000L) {
+class PlexSetup(private val api: PlexApi, private val scope: CoroutineScope, private val note: (String) -> Unit,
+    /** A new playlist's server answered: it's added at once, with all its libraries. */
+    private val ready: () -> Unit = {}, private val pollMs: Long = 2_000L) {
     /** What was chosen. [token] is the Plex account's sign-in. */
     class Done(val token: String, val server: PlexApi.Connected, val source: PlexSource)
 
@@ -54,20 +57,31 @@ class PlexSetup(private val api: PlexApi, private val scope: CoroutineScope, pri
     /** Signed in during this set-up, or before it for a playlist being changed. */
     val signedIn get() = token != null
 
+    /** A new playlist was started and isn't added yet: the form opens on it again. */
+    val unfinished get() = existing == null && (code != null || token != null)
+
     private var token by mutableStateOf<String?>(null)
     private var serverId = ""
-    private var existing: PlexSource? = null
+    private var existing by mutableStateOf<PlexSource?>(null)
     private var job: Job? = null
     /** Counts the steps started, so one that was replaced doesn't end the newer one's "busy". */
     private var turn = 0
 
-    /** Starts over: for a new playlist, or for [source] with the [saved] sign-in (null: it was signed out). */
+    /**
+     * Starts over: for a new playlist, or for [source] with the [saved] sign-in (null: it was signed out). Leaving the
+     * form for a new playlist doesn't lose the code or the sign-in: the wait goes on, and coming back shows it.
+     */
     fun open(source: PlexSource?, saved: String?) {
+        if (source == null && existing == null && (code != null || busy)) return
         cancel()
-        existing = source; token = saved; serverId = ""
+        token = saved ?: token.takeIf { source == null && existing == null }
+        existing = source; serverId = ""
         servers = emptyList(); server = null; libraries = emptyList(); chosen = emptySet(); message = null
-        if (saved != null) step { findServers() }
+        if (token != null) step { findServers() }
     }
+
+    /** Saved: the next set-up starts from the beginning. */
+    fun finished() { cancel(); token = null; existing = null; servers = emptyList(); server = null; libraries = emptyList(); message = null }
 
     fun cancel() { turn++; job?.cancel(); code = null; busy = false }
 
@@ -115,16 +129,16 @@ class PlexSetup(private val api: PlexApi, private val scope: CoroutineScope, pri
         server = null; libraries = emptyList()
         val found = withContext(Dispatchers.IO) { api.servers(t) }
         servers = found
-        if (found.isEmpty()) { message = "This Plex account has no server. Check that yours is on and signed in to the same account, then look again."; note("no server on the account"); return }
+        if (found.isEmpty()) { message = "You're signed in, but this Plex account has no server. Check that yours is on and signed in to the same account, then look again."; note("no server on the account"); return }
         val same = found.firstOrNull { it.id == existing?.serverId }
-        if (same != null) connect(same) else if (found.size == 1) connect(found[0])
+        if (same != null) connect(same) else if (found.size == 1) connect(found[0]) else note("${found.size} servers to choose from")
     }
 
     fun choose(s: PlexApi.Server) = step { connect(s) }
 
     private suspend fun connect(s: PlexApi.Server) {
         val c = try { withContext(Dispatchers.IO) { api.connect(s) } } catch (e: java.io.IOException) {
-            message = if (e is PlexApi.Refused) "${s.name} refused this account (answer ${e.code})." else "Found ${s.name}, but this TV couldn't connect to it. Check that it's on, and that this TV is on the same network."
+            message = if (e is PlexApi.Refused) "${s.name} refused this account (answer ${e.code})." else "You're signed in, but this TV couldn't connect to ${s.name}, so it isn't added yet. Check that it's on, and that this TV is on the same network, then look again."
             note("couldn't connect to the server")
             return
         }
@@ -134,8 +148,9 @@ class PlexSetup(private val api: PlexApi, private val scope: CoroutineScope, pri
         libraries = libs
         val before = existing?.takeIf { it.serverId == s.id }?.libraries?.map { it.key }?.toSet()
         chosen = libs.map { it.key }.filter { before == null || it in before }.toSet()
+        if (libs.isEmpty()) { message = "You're signed in, but ${s.name} has no movie or TV library yet. Add one in Plex, then look again."; return }
         server = c
-        if (libs.isEmpty()) message = "${s.name} has no movie or TV library yet. Add one in Plex, then look again."
+        if (existing == null) ready()
     }
 
     /** Back to the list of servers. */
@@ -152,10 +167,13 @@ class PlexSetup(private val api: PlexApi, private val scope: CoroutineScope, pri
     }
 }
 
-/** Starts the set-up while a form for it is on screen, and drops it when it closes. */
+/**
+ * Starts the set-up while a form for it is on screen. For a playlist being changed, closing the form drops it; a new
+ * one keeps waiting for its code to be entered (Cancel stops it), and the server is added wherever the viewer is by then.
+ */
 @Composable
 internal fun PlexSetupOpen(vm: AppViewModel, existing: Playlist?) =
-    DisposableEffect(existing?.id) { vm.openPlexSetup(existing); onDispose { vm.plexSetup.cancel() } }
+    DisposableEffect(existing?.id) { vm.openPlexSetup(existing); onDispose { if (existing != null) vm.plexSetup.cancel() } }
 
 /** The form for changing a Plex playlist. */
 @Composable
@@ -200,7 +218,7 @@ private fun PlexSteps(vm: AppViewModel, existing: Playlist?, onCancel: (() -> Un
             }
             s.servers.size > 1 -> Label("Choose a server below", size = 15.sp, color = C.Text, weight = FontWeight.SemiBold)
             !s.signedIn -> Label("Watch the movies and shows on your own Plex server here. You sign in on your phone or computer with a short code, so no password is typed on the TV. " +
-                "The sign-in is stored encrypted on this TV only.", size = 13.sp, color = C.Soft, lines = Int.MAX_VALUE)
+                "Your server is then added to your playlists. The sign-in is stored encrypted on this TV only.", size = 13.sp, color = C.Soft, lines = Int.MAX_VALUE)
         }
         s.message?.let { Label(it, size = 13.sp, color = C.Accent, lines = Int.MAX_VALUE, modifier = Modifier.testTag("plex-message")) }
         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -230,7 +248,7 @@ private fun PlexSteps(vm: AppViewModel, existing: Playlist?, onCancel: (() -> Un
         if (code == null && c == null && s.servers.size > 1) for (x in s.servers) key(x.id) {
             TvButton(x.name + if (x.owned) "" else " (shared with you)", busy = s.busy, modifier = Modifier.testTag("plex-server-" + x.id)) { if (!s.busy) { toMain(); s.choose(x) } }
         }
-        if (existing != null && code == null && s.signedIn) TvButton("Sign in again", modifier = Modifier.testTag("plex-again")) { toMain(); s.signIn() }
+        if (code == null && s.signedIn) TvButton("Sign in again", modifier = Modifier.testTag("plex-again")) { toMain(); s.signIn() }
         Label("Watching away from home needs a paid Plex plan. Works with Plex. Plex is a trademark of Plex and used under a license. Privacy: avidviewer.app/privacy", size = 11.sp, lines = Int.MAX_VALUE)
     }
 }

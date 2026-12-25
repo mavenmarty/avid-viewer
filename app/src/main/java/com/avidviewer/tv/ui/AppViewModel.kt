@@ -1888,6 +1888,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Forget loaded movies & series (after a playlist change); they load again when a VOD screen opens. */
     private fun resetVod() {
         vod = emptyList(); vodLoadedFor = null; otherVod.clear()
+        vodVersion++ // the copies of a title found before may be of a playlist that's now off, or lack a new one's
         if (screen == Screen.MOVIES || screen == Screen.SERIES || screen == Screen.DISCOVER) ensureVod()
     }
 
@@ -7067,6 +7068,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val plexHub get() = com.avidviewer.tv.data.Plex.hub!!
     /** What the last contact with each Plex playlist's server gave, for Settings: null, or what's wrong. */
     var plexProblems by mutableStateOf<Map<String, String>>(emptyMap()); private set
+    /** Plex playlists whose server answered the last time it was asked. */
+    var plexReached by mutableStateOf<Set<String>>(emptySet()); private set
     /** Never titles, names or addresses. */
     private fun plexNote(text: String) = playbackLog.add(com.avidviewer.tv.data.PlaybackLog.DEVICE, "", "Plex: $text")
 
@@ -7078,7 +7081,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Adding or changing a Plex playlist in Settings. */
-    val plexSetup: PlexSetup by lazy { PlexSetup(plexHub.api, viewModelScope, ::plexNote) }
+    val plexSetup: PlexSetup by lazy { PlexSetup(plexHub.api, viewModelScope, ::plexNote, ready = { savePlex(null) }) }
     fun openPlexSetup(p: Playlist?) = plexSetup.open(p?.plex, p?.let { plexHub.store.token(it.id) })
 
     /** The playlist saved last, for the list to land on. */
@@ -7087,10 +7090,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Saves what was chosen in [plexSetup]: a new playlist, or changes to [id]. */
     fun savePlex(id: String?) {
         val d = plexSetup.done() ?: return // the form says what's missing
-        val old = id?.let { i -> playlists.firstOrNull { it.id == i } ?: return }
+        // Adding a server that's already there signs it in again, instead of a second copy of every title.
+        val old = if (id != null) playlists.firstOrNull { it.id == id } ?: return else playlists.firstOrNull { it.plex?.serverId == d.source.serverId }
         // The profile adding it shares its progress with Plex, until another is chosen.
-        val source = if (old == null) d.source.copy(watchProfile = profile.accountKey) else d.source
-        val p = (old ?: Playlist(id = UUID.randomUUID().toString().take(8), name = d.server.name.ifBlank { "Plex" }, type = "plex", liveOn = false, providerGuide = false)).copy(plex = source)
+        val source = d.source.copy(watchProfile = if (old == null) profile.accountKey else old.plex?.watchProfile.orEmpty())
+        // The server's own name is often a computer's: "Plex" says what it is.
+        val name = d.server.name.trim().let { if (it.isEmpty()) "Plex" else if (it.contains("plex", ignoreCase = true)) it else "Plex ($it)" }
+        val p = (old ?: Playlist(id = UUID.randomUUID().toString().take(8), name = name, type = "plex", liveOn = false, providerGuide = false)).copy(plex = source)
         val moved = old != null && old.plex?.serverId != source.serverId
         if (moved) plexHub.store.forget(p.id)
         plexHub.store.setToken(p.id, d.token)
@@ -7100,14 +7106,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         plexProblems = plexProblems - p.id
         otherVod.remove(p.id)
         lastSavedPlaylist = p.id
-        plexSetup.cancel()
+        plexSetup.finished()
+        plexNote(if (old == null) "added as a playlist, ${source.libraries.size} libraries" else "playlist changed, ${source.libraries.size} libraries")
         playlistSaved++
+        if (old == null) showNotice("Plex is connected. ${p.name} is now in your playlists.", 6000)
         status = "Loading movies and series from ${p.name}…"
         viewModelScope.launch {
             // Titles of another server mean nothing here.
             if (moved) withContext(Dispatchers.IO) { catalog.delete(p.id) }
             val (movies, series, err) = ingestPlexVod(p)
-            status = err ?: "${p.name}: $movies movies and $series series."
+            status = err ?: "Loaded from Plex: ${if (movies == 1) "1 movie" else "$movies movies"} and $series series."
+            searchedFor = "" // the same search again finds its titles
             resetVod()
             refreshPlexPlaces(true)
         }
@@ -7140,6 +7149,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val text = problem?.kind?.text
         if (text != plexProblems[p.id] && text != null) plexNote("library not reached: ${problem.kind.name.lowercase()}")
         plexProblems = if (text == null) plexProblems - p.id else plexProblems + (p.id to text)
+        plexReached = if (text == null) plexReached + p.id else plexReached - p.id
     }
 
     /** Whether the playlist's libraries changed on the server since they were last loaded. */

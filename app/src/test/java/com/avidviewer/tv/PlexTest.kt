@@ -188,20 +188,29 @@ class PlexTest {
         waitFor("a code") { s.code == "AB12" }
         assertFalse(s.signedIn)
         fake.entered = true
-        waitFor("the libraries") { s.libraries.isNotEmpty() && !s.busy }
+        // Entering the code is all it takes: the server is added with its movie and TV libraries (owner, Dec 24, 2026).
+        waitFor("the playlist") { v.playlists.any { it.isPlex } }
         assertNull(s.code)
-        assertEquals(listOf("Films", "Shows"), s.libraries.map { it.title }) // no music
+        val added = v.playlists.single { it.isPlex }
+        assertEquals("Plex (Test server)", added.name)
+        assertEquals(listOf("Films", "Shows"), added.plex!!.libraries.map { it.title }) // no music
+        waitFor("the show") { v.vodAll("series").any { it.playlistId == added.id } }
+        assertTrue(added.id in v.plexReached)
+        v.search("Second Movie")
+        waitFor("it in Search") { !v.searching && v.searchResults?.any { r -> r.playlist.id == added.id && r.movies.size == 1 } == true }
+        // Its libraries can be changed afterwards.
+        v.openPlexSetup(added)
+        waitFor("the libraries") { s.server != null && !s.busy }
         s.toggle("1"); s.toggle("2")
-        v.savePlex(null)
+        v.savePlex(added.id)
         assertEquals("Choose at least one library.", s.message)
         s.toggle("1")
-        v.savePlex(null)
+        v.savePlex(added.id)
         val p = v.playlists.single { it.isPlex }
-        assertEquals("Test server", p.name); assertEquals(listOf("Films"), p.plex!!.libraries.map { it.title })
+        assertEquals(added.id, p.id); assertEquals(listOf("Films"), p.plex!!.libraries.map { it.title })
         assertFalse(p.liveOn); assertEquals(p.id, v.lastSavedPlaylist)
         assertEquals("ACCOUNT", hub.store.token(p.id))
-        waitFor("the movies") { v.vodAll("movie").count { it.playlistId == p.id } == 2 }
-        assertTrue(v.vodAll("series").none { it.playlistId == p.id })
+        waitFor("only the movies") { v.vodAll("movie").count { it.playlistId == p.id } == 2 && v.vodAll("series").none { it.playlistId == p.id } }
         // It's still there after a restart, and the sign-in is in no playlist file.
         val again = Store(app).loadPlaylists().single { it.isPlex }
         assertEquals(p.plex, again.plex)
@@ -225,6 +234,43 @@ class PlexTest {
         waitFor("a code") { v.plexSetup.code != null }
         rule.onNodeWithTag("plex-code").assertIsDisplayed()
         rule.runOnUiThread { v.plexSetup.cancel() }
+    }
+
+    /** Signed in while the server is off: it says so, and coming back to the form goes on without a new code. */
+    @Test
+    fun aSignInIsKeptUntilTheServerAnswers() {
+        TestData.seed(app)
+        val v = AppViewModel(app).also { vm = it }
+        val s = v.plexSetup
+        fake.off = true; fake.entered = true
+        v.openPlexSetup(null); s.signIn()
+        waitFor("the answer") { s.message != null && !s.busy }
+        assertTrue(s.message!!, "isn't added yet" in s.message!!)
+        assertTrue(v.playlists.none { it.isPlex })
+        s.cancel(); fake.off = false
+        v.openPlexSetup(null)
+        waitFor("the playlist") { v.playlists.any { it.isPlex } }
+        assertEquals(1, fake.asked("POST /api/v2/pins").size)
+        // The same server again: still one playlist.
+        v.openPlexSetup(null); assertFalse(s.signedIn); s.signIn()
+        waitFor("signed in again") { v.playlistSaved >= 2 }
+        assertEquals(1, v.playlists.count { it.isPlex })
+    }
+
+    /** Owner, 1.35.0 beta 6: a movie that's on Plex is found with every other playlist's movies off, and among a title's copies. */
+    @Test
+    fun searchAndCopiesHaveThePlexTitle() {
+        val other = Store(app).let { TestData.seed(app); it.loadPlaylists().first() }
+        fake.movies = mapOf(10 to "Test Movie: Minus One")
+        val v = appWithPlex()
+        v.catalog.replace(other.id, sequenceOf(VodItem(key = "${other.id}:x1", playlistId = other.id, kind = "movie", name = "Test Movie Minus One (2020)", logo = null, url = "http://127.0.0.1:9/x.mp4", category = "Drama"))) { false }
+        v.ensureVod(refresh = false)
+        waitFor("both copies") { v.versionsOfItem(v.plexMovie()).map { it.playlistId }.toSet() == setOf("px", other.id) }
+        for (p in v.playlists.filter { !it.isPlex }) v.setPlaylistContent(p.id, true, false)
+        v.search("Test Movie: Minus One")
+        waitFor("the search") { v.searchResults?.any { r -> r.playlist.id == "px" && r.movies.any { it.vod?.key == "px:m10" } } == true && !v.searching }
+        assertTrue(v.searchResults!!.filter { it.playlist.id != "px" }.all { it.movies.isEmpty() })
+        waitFor("one copy") { v.versionsOfItem(v.vodAll("movie").firstOrNull { it.key == "px:m10" } ?: return@waitFor false).map { it.playlistId } == listOf("px") }
     }
 
     /** Owner, 1.35.0 beta 6: the code showed for a moment, then another playlist's details did. Remote keys, whole app. */
@@ -255,14 +301,26 @@ class PlexTest {
         settle()
         assertTrue("the code stays on screen", shown("plex-code") && v.plexSetup.code == "AB12")
         rule.onNodeWithTag("plex-cancel").assertIsFocused()
+        // Going to another playlist and back: the same code is still there and still waited for.
+        rule.onAllNodesWithText("My provider").onFirst().requestFocus(); settle()
+        assertFalse(shown("plex-code")); assertEquals("AB12", v.plexSetup.code)
+        rule.onAllNodesWithText("Add playlist").onFirst().requestFocus(); settle()
+        assertTrue("the code again", shown("plex-code"))
+        rule.onNodeWithTag("plex-cancel").requestFocus(); settle()
+        assertEquals(1, fake.asked("POST /api/v2/pins").size)
         fake.entered = true
-        waitFor("the libraries") { v.plexSetup.server != null && !v.plexSetup.busy }
-        settle()
-        rule.onNodeWithTag("plex-save").assertIsFocused(); assertTrue(shown("plex-lib-1"))
-        ok()
         waitFor("the playlist") { v.playlists.any { it.isPlex } }
         settle(); settle()
         assertTrue("the new playlist's own page", rule.onAllNodesWithText("Sign-in & libraries", substring = true).fetchSemanticsNodes().isNotEmpty())
+        assertTrue("says it's connected", shown("pl-plex-connected"))
+        // Its libraries: the highlight can go in and out without leaving the playlist.
+        rule.onNode(androidx.compose.ui.test.hasText("Sign-in & libraries", substring = true) and androidx.compose.ui.test.hasClickAction()).requestFocus(); ok()
+        waitFor("the libraries") { v.plexSetup.server != null && !v.plexSetup.busy }
+        settle()
+        rule.onNodeWithTag("plex-again").requestFocus(); ok()
+        waitFor("another code") { v.plexSetup.code != null || v.plexSetup.server != null }
+        settle()
+        assertTrue("still that playlist", shown("pl-plex-connected") && (shown("plex-cancel") || shown("plex-save")))
     }
 
     @Test

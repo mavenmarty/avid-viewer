@@ -480,7 +480,7 @@ fun PlaylistsScreen(vm: AppViewModel) {
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Label(p.name, size = 15.sp, color = if (p.enabled) C.Text else C.Muted, weight = FontWeight.SemiBold)
                         // Dec 2, 2026 (owner): the card's yellow line is the last update (the content types are under Details).
-                        val line = if (p.enabled && p.liveOn) updatedText(vm.loadInfo(p.id), short = true).first else playlistState(p, false)
+                        val line = if (p.enabled && p.liveOn) updatedText(vm.loadInfo(p.id), short = true).first else (if (p.isPlex && p.enabled) "Plex · " else "") + playlistState(p, false)
                         Label(line, size = 12.sp, color = if (p.enabled) C.Accent else C.Muted, modifier = Modifier.testTag("pl-updated-" + p.id))
                     }
                     if (on) Glyph("›", C.Accent, 20.sp, Modifier.padding(end = 10.dp))
@@ -497,6 +497,7 @@ fun PlaylistsScreen(vm: AppViewModel) {
                         Label(selP.name, size = 17.sp, color = C.Text, weight = FontWeight.Bold, lines = 2)
                         Label(typeName(selP), size = 12.sp)
                         vm.plexProblems[selP.id]?.let { Label(it, size = 12.sp, color = C.Accent, lines = 8, modifier = Modifier.testTag("pl-plex-problem")) }
+                        if (selP.id in vm.plexReached) Label("✓ Connected to your server", size = 12.sp, color = C.Soft, modifier = Modifier.testTag("pl-plex-connected"))
                         vm.expiries[selP.id]?.let { at -> Label(expiryText(at), size = 12.sp, color = if (at - System.currentTimeMillis() < 30 * 86_400_000L) C.Accent else C.Soft, modifier = Modifier.testTag("pl-expiry")) }
                     }
                 }
@@ -652,7 +653,7 @@ fun DiscardGuard(dirty: Boolean, onDiscard: () -> Unit) {
 @Composable
 private fun PlaylistForm(vm: AppViewModel, existing: com.avidviewer.tv.data.Playlist?, onCancel: (() -> Unit)?, onSubmit: (PlaylistFields) -> Unit) {
     val k = existing?.id ?: ADD_PLAYLIST
-    var type by remember(k) { mutableStateOf(existing?.type ?: "xtream") }
+    var type by remember(k) { mutableStateOf(existing?.type ?: if (vm.plexSetup.unfinished) "plex" else "xtream") }
     var name by remember(k) { mutableStateOf(existing?.name ?: "") }
     var server by remember(k) { mutableStateOf(existing?.server ?: "") }
     var user by remember(k) { mutableStateOf(existing?.username ?: "") }
