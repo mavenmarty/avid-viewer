@@ -22,6 +22,8 @@ data class Planned(
     val playlistId: String = "",
     /** The [SeriesRule] it was planned by; "" when it was set by hand. */
     val series: String = "",
+    /** Which episode it is, as [SeriesPlan] tells them apart; "" when it was set by hand. */
+    val episode: String = "",
 ) {
     val from: Long get() = airStart - earlyMs
     val until: Long get() = airEnd + lateMs
@@ -29,11 +31,11 @@ data class Planned(
     fun isFor(key: String, start: Long) = !open && channelKey == key && airStart == start
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("key", channelKey).put("channel", channel).put("url", url).put("title", title).put("sub", subtitle ?: "")
-        .put("start", airStart).put("end", airEnd).put("early", earlyMs).put("late", lateMs).put("open", open).put("asked", askedAt).put("pid", playlistId).put("series", series)
+        .put("start", airStart).put("end", airEnd).put("early", earlyMs).put("late", lateMs).put("open", open).put("asked", askedAt).put("pid", playlistId).put("series", series).put("ep", episode)
 
     companion object {
         fun of(o: JSONObject) = Planned(o.getString("id"), o.getString("key"), o.optString("channel"), o.getString("url"), o.getString("title"), o.optString("sub").ifBlank { null },
-            o.getLong("start"), o.getLong("end"), o.optLong("early"), o.optLong("late"), o.optBoolean("open"), o.optLong("asked"), o.optString("pid"), o.optString("series"))
+            o.getLong("start"), o.getLong("end"), o.optLong("early"), o.optLong("late"), o.optBoolean("open"), o.optLong("asked"), o.optString("pid"), o.optString("series"), o.optString("ep"))
     }
 }
 

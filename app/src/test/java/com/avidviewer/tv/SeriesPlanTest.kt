@@ -39,6 +39,9 @@ class SeriesPlanTest {
     }
     @Test fun `no marks and no names, or the same line every time, is by time of day`() {
         for (sub in listOf(null, "News at eight")) assertEquals(listOf(8.0, 32.25), plan(listOf(show(2.0, sub), show(8.0, sub), show(14.0, sub), show(32.25, sub), show(40.0, sub))).hours())
+        val daily = (0..3).map { show(8.0 + 24 * it, "News at eight", true) }
+        assertEquals("marked new every day with the same line", 4, plan(daily).planned.size)
+        assertEquals("one of them recorded: the others still are", 3, plan(daily, done = setOf(plan(daily).planned[0].episode)).planned.size)
         assertEquals(SeriesPlan.How.TIME, SeriesPlan.how("Harbor Lights", listOf(show(1.0), show(2.0))))
     }
     @Test fun `two shows at once, the first chosen wins and the other takes a later airing or is reported`() {

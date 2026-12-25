@@ -91,7 +91,7 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
         arm(); changed()
     }
 
-    private fun hadEpisode(p: Planned) { val key = SeriesPlan.episode(p.title, p.subtitle, p.airStart); episodes = (episodes - key + key).takeLast(600) }
+    private fun hadEpisode(p: Planned) { val key = p.episode.ifEmpty { SeriesPlan.episode(p.title, p.subtitle, p.airStart) }; episodes = (episodes - key + key).takeLast(600) }
 
     /** Channels have other keys now (old to new). */
     fun rename(m: Map<String, String>) {

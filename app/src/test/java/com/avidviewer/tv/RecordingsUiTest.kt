@@ -248,7 +248,7 @@ class RecordingsUiTest {
         waitFor("the options") { shown("record-every") }; shot("menu-every")
         press("record-every")
         waitFor("what counts as new") { lit("record-go") && text("no new episode in the coming days") }; shot("every")
-        rule.runOnUiThread { vm.recordAsk = null }
+        rule.runOnUiThread { vm.recordAsk = null }; waitFor("closed") { !shown("record-go") }
         // A guide that marks this show's episodes.
         val store = vm.live
         store.replacingGuide(TestData.P1) { add -> vm.programs(c).forEach { add("epg3", it.copy(isNew = it.title == p.title)) } }
