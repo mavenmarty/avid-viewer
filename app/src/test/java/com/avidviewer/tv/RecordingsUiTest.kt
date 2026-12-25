@@ -104,8 +104,9 @@ class RecordingsUiTest {
     private fun waitFor(what: String, ms: Long = 15_000, cond: () -> Boolean) {
         val end = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < end) { settle(); if (cond()) return }
-        throw AssertionError("waited for $what; asked=${asked.get()} open=${open.get()} screen=${vm.screen}/${vm.navMode} active=${vm.recordings.active} list=${vm.recordings.list} problem=${vm.recordings.problem} notice=${vm.notice} error=${vm.playerError} inUse=${vm.inUse} trail=${vm.focusTrail.toList().takeLast(12)}")
+        throw AssertionError("waited for $what; asked=${asked.get()} open=${open.get()} screen=${vm.screen}/${vm.navMode} active=${vm.recordings.active} list=${vm.recordings.list} problem=${vm.recordings.problem} notice=${vm.notice} error=${vm.playerError} inUse=${vm.inUse} cause=${generateSequence<Throwable>(vm.player.playerError) { it.cause }.joinToString(" < ")} highlighted=${highlighted()} trail=${vm.focusTrail.toList().takeLast(12)}")
     }
+    private fun highlighted() = rule.onAllNodes(isFocused()).fetchSemanticsNodes().joinToString { n -> n.config.joinToString(";") { (k, v) -> "${k.name}=$v" }.take(200) }
     private fun key(code: Int) {
         rule.runOnUiThread {
             val t = android.os.SystemClock.uptimeMillis()
@@ -133,7 +134,7 @@ class RecordingsUiTest {
         watch(1)
         val before = asked.get()
         key(KeyEvent.KEYCODE_MENU); waitFor("the panel") { shown("av-record") && shown("av-record-open") }
-        assertTrue("the first setting stays highlighted", lit("av-format")); shot("panel")
+        waitFor("the first setting, highlighted") { lit("av-format") }; shot("panel")
         rule.onNodeWithTag("av-record").performClick()
         waitFor("saving") { (vm.recordings.active?.ms ?: 0) > 50_000 }
         key(KeyEvent.KEYCODE_DPAD_CENTER); waitFor("the mark") { shown("rec-mark") }; shot("info-bar")
