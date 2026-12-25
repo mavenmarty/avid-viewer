@@ -229,6 +229,9 @@ class GuideSourcesTest {
             assertEquals("the West feed isn't the main one", null, title("west"))
             assertEquals("a guide channel without programmes isn't used", null, vm.epgIdOf(vm.channel(key("none"))!!))
             assertEquals(com.avidviewer.tv.data.GuideMatch.Counts(channels = 6, own = 1, matched = 3), vm.guideMatchCounts(TestData.P1))
+            val logged = vm.playbackLog.entries().last { it.text.startsWith("Guide downloaded") }.text
+            assertTrue(logged, logged.endsWith("6 channels · 1 with their own listings · 3 matched by name"))
+            assertFalse("no channel names in the log", logged.contains("Bravo"))
             // Read just in case, and not needed: not kept.
             assertTrue(vm.live.guide(TestData.P1, listOf("alpha2.us"), 0L, Long.MAX_VALUE).isEmpty())
             // A hand match wins, "No guide" too.
