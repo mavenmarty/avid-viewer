@@ -199,7 +199,9 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
             var place: RecordingPlace? = null
             var pump: SharedStream.Pump? = null
             try {
-                val url = watchedAddress?.let { f -> runCatching { f(plan) }.getOrNull() } ?: plan.url
+                val watched = watchedAddress?.let { f -> runCatching { f(plan) }.getOrNull() }
+                val url = watched ?: plan.url
+                note(if (watched != null) "over the connection of the channel being watched" else "over a connection of its own")
                 this.url = url; active = active?.copy(url = url); changed()
                 // The channel first, so its beginning waits in memory while the drive or share answers.
                 val p = shared.record(url).also { pump = it }
