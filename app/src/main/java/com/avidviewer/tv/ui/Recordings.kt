@@ -317,7 +317,10 @@ fun RecordingsScreen(vm: AppViewModel) {
     val requesters = remember { HashMap<String, FocusRequester>() }
     fun fr(id: String) = requesters.getOrPut(id) { FocusRequester() }
     var focused by remember { mutableStateOf<String?>(null) }
-    val keys = r.planned.map { it.id } + r.skipped.map { "skip:" + it.plan.id } + r.missed.map { "missed:" + it.id } + r.series.map { "series:" + it.id } + list.map { "rec:" + it.id }
+    // Of the new episodes the next three only, so the recorded shows aren't a long way down; the show's row says how many are set.
+    val soon = r.planned.filter { it.series.isNotEmpty() && it.id != r.active?.plan?.id }.take(3).map { it.id }.toSet()
+    val set = r.planned.filter { it.series.isEmpty() || it.id in soon || it.id == r.active?.plan?.id }
+    val keys = set.map { it.id } + r.skipped.map { "skip:" + it.plan.id } + r.missed.map { "missed:" + it.id } + r.series.map { "series:" + it.id } + list.map { "rec:" + it.id }
     val now = remember { arrayOf(keys) }.also { it[0] = keys }
     // The row come back to, else the first one; the button when there's nothing yet. The list is read in the background,
     // so a row that comes later still gets it, unless the viewer has moved.
@@ -339,9 +342,9 @@ fun RecordingsScreen(vm: AppViewModel) {
         }
         r.problem?.let { Label("The recordings can't be reached: $it.", size = 14.sp, color = C.Accent, lines = 2, modifier = Modifier.testTag("recordings-problem")) }
         LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.testTag("recordings-list")) {
-            if (r.planned.isNotEmpty() || r.skipped.isNotEmpty() || r.missed.isNotEmpty()) item(key = "t1") { SectionTitle("Set to record", Modifier.padding(top = 4.dp)) }
-            items(r.planned.size, key = { r.planned[it].id }) { i ->
-                val p = r.planned[i]
+            if (set.isNotEmpty() || r.skipped.isNotEmpty() || r.missed.isNotEmpty()) item(key = "t1") { SectionTitle("Set to record", Modifier.padding(top = 4.dp)) }
+            items(set.size, key = { set[it].id }) { i ->
+                val p = set[i]
                 val going = r.active?.takeIf { it.plan.id == p.id }
                 RecRow(row(p.id), p.title + episodeName(p.subtitle), listOfNotNull(p.channel, if (going != null) (if (p.open) "until you stop it" else "until ${vm.fmtTime(going.until)}") else "${vm.dayLabel(p.airStart)} ${vm.fmtTime(p.airStart)} – ${vm.fmtTime(p.airEnd)}").joinToString(" · "),
                     if (going == null) (if (p.series.isEmpty()) "Set" else "Set · every new episode") else if (going.trouble != null) "Not recording right now: ${going.trouble}" else "● Recording · ${length(going.ms)} · ${size(going.bytes)}", going != null, onMenu = { planFor = p }) { planFor = p }
@@ -357,8 +360,9 @@ fun RecordingsScreen(vm: AppViewModel) {
             if (r.series.isNotEmpty()) item(key = "t3") { SectionTitle("Every new episode", Modifier.padding(top = 10.dp)) }
             items(r.series.size, key = { "series:" + r.series[it].id }) { i ->
                 val s = r.series[i]
-                val next = r.planned.firstOrNull { it.series == s.id }
-                RecRow(row("series:" + s.id), s.title, s.channel, if (next != null) "Next: ${vm.dayLabel(next.airStart)} ${vm.fmtTime(next.airStart)}" else "No new episode in the guide yet", false, onMenu = { seriesFor = s }) { seriesFor = s }
+                val mine = r.planned.filter { it.series == s.id }
+                val next = mine.firstOrNull()
+                RecRow(row("series:" + s.id), s.title, s.channel, if (next != null) "Next: ${vm.dayLabel(next.airStart)} ${vm.fmtTime(next.airStart)}" + (if (mine.size > 1) " · ${mine.size} episodes set" else "") else "No new episode in the guide yet", false, onMenu = { seriesFor = s }) { seriesFor = s }
             }
             item(key = "t2") { SectionTitle("Recorded", Modifier.padding(top = 10.dp)) }
             if (r.list == null && r.problem == null) item(key = "wait") { Label("Reading the list…", size = 14.sp, color = C.Soft) }
