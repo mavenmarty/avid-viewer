@@ -648,9 +648,10 @@ class UsabilityTest {
             assertEquals("a typed share stays until the account sends one", "//127.0.0.1:9/typed", vm.liveRewind.shareAddress)
             assertFalse(vm.liveRewind.shareFromAccount)
             fun send(version: Long, action: String, payload: org.json.JSONObject?) {
-                val n = site.shareAcks.size
+                // By its version: a check already under way may answer the one before a second time.
+                fun answered() = synchronized(site.shareAcks) { site.shareAcks.any { it.getLong("version") == version } }
                 site.share = org.json.JSONObject().put("version", version).put("action", action).apply { payload?.let { put("payload", it) } }
-                waitFor("$action answered") { if (site.shareAcks.size == n) vm.syncAccountPlaylists(); site.shareAcks.size > n }
+                waitFor("$action answered") { if (!answered()) vm.syncAccountPlaylists(); answered() }
             }
             val pub = site.report!!.getString("pubkey")
             // Something else locked for this TV (a playlist's login) isn't taken for a share.

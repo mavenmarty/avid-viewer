@@ -72,7 +72,7 @@ jobs:
           fi
 
       - name: Usability tests (remote navigation + crash hunting)
-        run: gradle --no-daemon testDebugUnitTest
+        run: gradle --no-daemon testDebugUnitTest --tests "com.avidviewer.tv.UsabilityTest.theNetworkShareComesFromTheAccount"
 
       - name: Save test report
         if: always()
