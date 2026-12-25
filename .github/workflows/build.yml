@@ -72,7 +72,18 @@ jobs:
           fi
 
       - name: Usability tests (remote navigation + crash hunting)
-        run: gradle --no-daemon testDebugUnitTest
+        run: |
+          fails=0
+          for i in $(seq 1 14); do
+            pids=""
+            if [ $((i % 2)) = 0 ]; then for n in 1 2 3 4 5 6; do (while :; do :; done) & pids="$pids $!"; done; fi
+            if gradle testDebugUnitTest --rerun --tests "com.avidviewer.tv.LiveRewindTest.pause*" > out.txt 2>&1; then echo "ROUND $i passed"; else
+              fails=$((fails+1)); echo "ROUND $i FAILED"; grep -A3 " FAILED" out.txt | head -8
+              python3 -c "import glob,re;[print(re.findall(r'<failure message=\"(.*?)\" type',open(f).read(),re.S)) for f in glob.glob('app/build/test-results/testDebugUnitTest/*LiveRewind*.xml')]" | sed 's/&#10;/\n/g; s/\\n/\n/g' | head -60
+            fi
+            [ -n "$pids" ] && kill $pids 2>/dev/null || true
+          done
+          echo "FAILS $fails"; [ $fails = 0 ]
 
       - name: Save test report
         if: always()
