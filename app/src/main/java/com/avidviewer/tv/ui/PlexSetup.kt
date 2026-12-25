@@ -1,6 +1,8 @@
 package com.avidviewer.tv.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,10 +13,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -162,58 +167,72 @@ internal fun PlexPane(vm: AppViewModel, existing: Playlist, onCancel: () -> Unit
     }
 }
 
-/** Each step of the set-up; the same rows for a new playlist, under the type buttons, and for [existing]. */
+/** The set-up's rows; the same for a new playlist, under the type buttons, and for [existing]. */
 internal fun LazyListScope.plexItems(vm: AppViewModel, existing: Playlist?, onCancel: (() -> Unit)?) {
+    item(key = "plex-steps") { PlexSteps(vm, existing, onCancel) }
+}
+
+/**
+ * Each step of the set-up. The steps change by themselves (a code arrives, it's entered on a phone, the server
+ * answers), so the main button is one button that stays and changes its words: when each step had its own, the one
+ * just pressed went away, the highlight fell onto the list of playlists, and that closed the form and dropped the
+ * sign-in (owner, 1.35.0 beta 6). A button that does go away hands the highlight to the main one first.
+ */
+@Composable
+private fun PlexSteps(vm: AppViewModel, existing: Playlist?, onCancel: (() -> Unit)?) {
     val s = vm.plexSetup
     val c = s.server
     val code = s.code
-    when {
-        code != null -> item {
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.foundation.layout.Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Label("On your phone or computer, go to", size = 14.sp, color = C.Soft)
-                    Label("plex.tv/link", size = 22.sp, color = C.Text, weight = FontWeight.Bold)
-                    Label("sign in to Plex, and enter this code:", size = 14.sp, color = C.Soft)
-                    Label(code, size = 40.sp, color = C.Accent, weight = FontWeight.Bold, modifier = Modifier.testTag("plex-code"))
-                    Label("This screen goes on by itself once you've entered it.", size = 12.sp, lines = 2)
-                }
+    val main = remember { FocusRequester() }
+    fun toMain() { runCatching { main.requestFocus() } }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        when {
+            code != null -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Label("On your phone or computer, go to", size = 14.sp, color = C.Soft)
+                Label("plex.tv/link", size = 22.sp, color = C.Text, weight = FontWeight.Bold)
+                Label("sign in to Plex, and enter this code:", size = 14.sp, color = C.Soft)
+                Label(code, size = 40.sp, color = C.Accent, weight = FontWeight.Bold, modifier = Modifier.testTag("plex-code"))
+                Label("This screen goes on by itself once you've entered it.", size = 12.sp, lines = 2)
             }
-        }
-        c != null -> {
-            item { Label("Libraries on ${c.name}", size = 15.sp, color = C.Text, weight = FontWeight.SemiBold, modifier = Modifier.testTag("plex-server")) }
-            item { Label("Their titles appear in Movies, Series and Search.", size = 12.sp, lines = 2) }
-            items(s.libraries, key = { "lib-" + it.key }) { l ->
-                androidx.compose.foundation.layout.Box(Modifier.testTag("plex-lib-" + l.key)) {
-                    SettingSwitch(l.title, if (l.show) "TV shows" else "Movies", l.key in s.chosen, compact = true) { s.toggle(l.key) }
-                }
+            c != null -> {
+                Label("Libraries on ${c.name}", size = 15.sp, color = C.Text, weight = FontWeight.SemiBold, modifier = Modifier.testTag("plex-server"))
+                Label("Their titles appear in Movies, Series and Search. Turn off any you don't want, below.", size = 12.sp, lines = 2)
             }
-        }
-        s.servers.size > 1 -> {
-            item { Label("Choose a server", size = 15.sp, color = C.Text, weight = FontWeight.SemiBold) }
-            items(s.servers, key = { "srv-" + it.id }) { x -> TvButton(x.name + if (x.owned) "" else " (shared with you)", busy = s.busy, modifier = Modifier.testTag("plex-server-" + x.id)) { if (!s.busy) s.choose(x) } }
-        }
-        !s.signedIn -> item {
-            Label("Watch the movies and shows on your own Plex server here. You sign in on your phone or computer with a short code, so no password is typed on the TV. " +
+            s.servers.size > 1 -> Label("Choose a server below", size = 15.sp, color = C.Text, weight = FontWeight.SemiBold)
+            !s.signedIn -> Label("Watch the movies and shows on your own Plex server here. You sign in on your phone or computer with a short code, so no password is typed on the TV. " +
                 "The sign-in is stored encrypted on this TV only.", size = 13.sp, color = C.Soft, lines = Int.MAX_VALUE)
         }
-    }
-    s.message?.let { item { Label(it, size = 13.sp, color = C.Accent, lines = Int.MAX_VALUE, modifier = Modifier.testTag("plex-message")) } }
-    item {
+        s.message?.let { Label(it, size = 13.sp, color = C.Accent, lines = Int.MAX_VALUE, modifier = Modifier.testTag("plex-message")) }
         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            when {
-                code != null -> TvButton("Cancel", modifier = Modifier.testTag("plex-cancel")) { s.cancel() }
-                c != null -> {
-                    TvButton(if (existing == null) "Add to my playlists" else "Save", primary = true, modifier = Modifier.testTag("plex-save")) { vm.savePlex(existing?.id) }
-                    if (s.servers.size > 1) TvButton("Other server") { s.otherServer() }
-                }
-                !s.signedIn -> TvButton(if (s.busy) "Getting a code…" else "Sign in with Plex", primary = true, busy = s.busy, modifier = Modifier.testTag("plex-sign-in")) { if (!s.busy) s.signIn() }
-                else -> TvButton(if (s.busy) "Looking for your server…" else "Look again", busy = s.busy, modifier = Modifier.testTag("plex-look")) { if (!s.busy) s.look() }
+            val (tag, text) = when {
+                code != null -> "plex-cancel" to "Cancel"
+                c != null -> "plex-save" to if (existing == null) "Add to my playlists" else "Save"
+                !s.signedIn -> "plex-sign-in" to if (s.busy) "Getting a code…" else "Sign in with Plex"
+                else -> "plex-look" to if (s.busy) "Looking for your server…" else "Look again"
             }
+            TvButton(text, primary = code == null, busy = s.busy && code == null, modifier = Modifier.focusRequester(main).testTag(tag)) {
+                when {
+                    s.code != null -> s.cancel()
+                    s.busy -> Unit
+                    s.server != null -> vm.savePlex(existing?.id)
+                    !s.signedIn -> s.signIn()
+                    else -> s.look()
+                }
+            }
+            if (code == null && c != null && s.servers.size > 1) TvButton("Other server") { toMain(); s.otherServer() }
             if (code == null && onCancel != null) TvButton("Cancel") { onCancel() }
         }
+        if (code == null && c != null) for (l in s.libraries) key(l.key) {
+            Box(Modifier.testTag("plex-lib-" + l.key)) {
+                SettingSwitch(l.title, if (l.show) "TV shows" else "Movies", l.key in s.chosen, compact = true) { s.toggle(l.key) }
+            }
+        }
+        if (code == null && c == null && s.servers.size > 1) for (x in s.servers) key(x.id) {
+            TvButton(x.name + if (x.owned) "" else " (shared with you)", busy = s.busy, modifier = Modifier.testTag("plex-server-" + x.id)) { if (!s.busy) { toMain(); s.choose(x) } }
+        }
+        if (existing != null && code == null && s.signedIn) TvButton("Sign in again", modifier = Modifier.testTag("plex-again")) { toMain(); s.signIn() }
+        Label("Watching away from home needs a paid Plex plan. Works with Plex. Plex is a trademark of Plex and used under a license. Privacy: avidviewer.app/privacy", size = 11.sp, lines = Int.MAX_VALUE)
     }
-    if (existing != null && code == null && s.signedIn) item { TvButton("Sign in again", modifier = Modifier.testTag("plex-again")) { s.signIn() } }
-    item { Label("Watching away from home needs a paid Plex plan. Works with Plex. Plex is a trademark of Plex and used under a license. Privacy: avidviewer.app/privacy", size = 11.sp, lines = Int.MAX_VALUE) }
 }
 
 /** The switches and details of a Plex playlist, in the middle column of Settings › Playlists. */

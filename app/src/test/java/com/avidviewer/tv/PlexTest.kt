@@ -2,8 +2,13 @@ package com.avidviewer.tv
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.requestFocus
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.PlaybackException
 import androidx.test.core.app.ApplicationProvider
@@ -220,6 +225,44 @@ class PlexTest {
         waitFor("a code") { v.plexSetup.code != null }
         rule.onNodeWithTag("plex-code").assertIsDisplayed()
         rule.runOnUiThread { v.plexSetup.cancel() }
+    }
+
+    /** Owner, 1.35.0 beta 6: the code showed for a moment, then another playlist's details did. Remote keys, whole app. */
+    @Test
+    fun theHighlightStaysInTheFormFromTheCodeToTheNewPlaylist() {
+        TestData.seed(app)
+        com.avidviewer.tv.data.AccountStore(app).save(com.avidviewer.tv.data.AccountApi.Linked("TVTOKEN_abcdefghijklmnopqrstuvwxyz", "viewer@example.com", "Living room", "d1"))
+        val v = AppViewModel(app).also { vm = it }
+        rule.setContent { com.avidviewer.tv.ui.AppRoot(v) }
+        rule.runOnUiThread { rule.activity.window.decorView.requestFocus() }
+        waitFor("channels") { v.channels.isNotEmpty() }
+        /** Time for the app to put a lost highlight somewhere, which it does after about a quarter of a second. */
+        fun settle() = repeat(8) { rule.waitForIdle(); shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)); Thread.sleep(20) }
+        fun ok() {
+            rule.runOnUiThread {
+                val t = android.os.SystemClock.uptimeMillis()
+                for (a in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) rule.activity.dispatchKeyEvent(android.view.KeyEvent(t, t, a, android.view.KeyEvent.KEYCODE_DPAD_CENTER, 0))
+            }
+            settle()
+        }
+        fun shown(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        rule.runOnIdle { v.navSelect(com.avidviewer.tv.ui.Screen.SETTINGS) }; settle()
+        rule.runOnIdle { v.settingsSection = "playlists" }; settle()
+        rule.onAllNodesWithText("Add playlist").onFirst().requestFocus(); settle()
+        rule.onNodeWithTag("type-plex").requestFocus(); ok()
+        rule.onNodeWithTag("plex-sign-in").requestFocus(); ok()
+        waitFor("a code") { v.plexSetup.code != null }
+        settle()
+        assertTrue("the code stays on screen", shown("plex-code") && v.plexSetup.code == "AB12")
+        rule.onNodeWithTag("plex-cancel").assertIsFocused()
+        fake.entered = true
+        waitFor("the libraries") { v.plexSetup.server != null && !v.plexSetup.busy }
+        settle()
+        rule.onNodeWithTag("plex-save").assertIsFocused(); assertTrue(shown("plex-lib-1"))
+        ok()
+        waitFor("the playlist") { v.playlists.any { it.isPlex } }
+        settle(); settle()
+        assertTrue("the new playlist's own page", rule.onAllNodesWithText("Sign-in & libraries", substring = true).fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test

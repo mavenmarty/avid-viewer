@@ -427,11 +427,25 @@ fun PlaylistsScreen(vm: AppViewModel) {
     val adding = selP == null
     val active = vm.activePlaylist()?.id
     val seenSaves = remember { mutableStateOf(vm.playlistSaved) }
+    // A playlist just added gets the highlight in the list: its form is gone, and the highlight falling onto another
+    // playlist would show that one instead.
+    var landOn by remember { mutableStateOf<String?>(null) }
+    val landFocus = remember { FocusRequester() }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(landOn) {
+        val at = vm.playlists.indexOfFirst { it.id == landOn }
+        if (at < 0) return@LaunchedEffect
+        focusWhenReady(vm, frames = 60) { runCatching { listState.requestScrollToItem(at + 2); landFocus.requestFocus() }.isSuccess }
+        landOn = null
+    }
     LaunchedEffect(vm.playlistSaved) {
         if (vm.playlistSaved != seenSaves.value) {
             seenSaves.value = vm.playlistSaved
             editing = false
-            if (sel == ADD_PLAYLIST) sel = vm.lastSavedPlaylist?.takeIf { id -> vm.playlists.any { it.id == id } } ?: vm.prefs.activePlaylist ?: vm.playlists.lastOrNull()?.id ?: ADD_PLAYLIST
+            if (sel == ADD_PLAYLIST) {
+                sel = vm.lastSavedPlaylist?.takeIf { id -> vm.playlists.any { it.id == id } } ?: vm.prefs.activePlaylist ?: vm.playlists.lastOrNull()?.id ?: ADD_PLAYLIST
+                if (formFocused) landOn = sel
+            }
         }
     }
 
@@ -441,7 +455,7 @@ fun PlaylistsScreen(vm: AppViewModel) {
         // #15: with the highlight in the form or Guide sources, the list steps aside altogether (the actions column
         // still names the playlist), so the right side has room; Left brings it back.
         val listW by androidx.compose.animation.core.animateDpAsState(if (formFocused && selP != null) 0.dp else if (formFocused) 140.dp else 220.dp, label = "playlistList")
-        if (listW > 1.dp) LazyColumn(Modifier.width(listW).fillMaxHeight().staysInSection().dimWhenInactive(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (listW > 1.dp) LazyColumn(Modifier.width(listW).fillMaxHeight().staysInSection().dimWhenInactive(), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item { Text("Playlists", color = C.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
             if (!formFocused) item { Label("Up/Down to choose · Right for options", size = 12.sp, modifier = Modifier.padding(bottom = 4.dp)) }
             item(key = "add") {
@@ -458,7 +472,7 @@ fun PlaylistsScreen(vm: AppViewModel) {
             items(vm.playlists, key = { "pl-" + it.id }) { p ->
                 val on = p.id == sel
                 Focusable(
-                    modifier = Modifier.fillMaxWidth().height(58.dp).activePath(on),
+                    modifier = Modifier.fillMaxWidth().height(58.dp).then(if (p.id == landOn) Modifier.focusRequester(landFocus) else Modifier).activePath(on),
                     color = if (on) C.Surface2 else C.Surface,
                     onFocus = { if (sel != p.id) { sel = p.id; editing = false } },
                     onClick = { sel = p.id },
