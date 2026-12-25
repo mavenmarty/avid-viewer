@@ -73,7 +73,7 @@ jobs:
 
       - name: Usability tests (remote navigation + crash hunting)
         run: |
-          gradle --no-daemon testDebugUnitTest --tests "*RecordingsUiTest" && r=0 || r=1
+          gradle --no-daemon testDebugUnitTest && r=0 || r=1
           grep -h "<testsuite " app/build/test-results/testDebugUnitTest/*.xml | cut -c1-200 || true
           for f in app/build/reports/tests/testDebugUnitTest/screens/recordings-*.png; do [ -f "$f" ] && echo "PNG $(basename $f) $(base64 -w0 $f)"; done
           exit $r
