@@ -23,7 +23,8 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
     private val me: String by lazy { saved.getString("id", null) ?: java.util.UUID.randomUUID().toString().take(8).also { saved.edit().putString("id", it).commit() } }
 
     /** What's being recorded. [trouble]: why nothing is being saved right now, the end of a sentence; [inUse]: because the provider allows no more streams. */
-    data class Active(val plan: Planned, val until: Long, val ms: Long = 0L, val bytes: Long = 0L, val trouble: String? = null, val inUse: Boolean = false)
+    data class Active(val plan: Planned, val until: Long, val ms: Long = 0L, val bytes: Long = 0L, val trouble: String? = null, val inUse: Boolean = false,
+                      /** The channel's address it's recorded from, once it has begun. */ val url: String? = null)
 
     @Volatile var active: Active? = null; private set
     /** Set to record, or being recorded; in order of time. */
@@ -44,7 +45,10 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
 
     private fun load(key: String): List<Planned> = runCatching { JSONArray(Crypto.decrypt(saved.getString(key, "").orEmpty())).let { a -> List(a.length()) { Planned.of(a.getJSONObject(it)) } } }.getOrDefault(emptyList())
     // Encrypted: a channel's address has the provider's login in it.
-    private fun save() { fun j(l: List<Planned>) = Crypto.encrypt(JSONArray(l.map { it.toJson() }).toString()); saved.edit().putString("planned", j(planned)).putString("missed", j(missed)).commit() }
+    private fun save() {
+        fun j(l: List<Planned>) = Crypto.encrypt(JSONArray(l.map { it.toJson() }).toString())
+        saved.edit().putString("planned", j(planned)).putString("missed", j(missed)).commit()
+    }
     private fun changed() { onChange?.invoke() }
     internal fun note(text: String) {
         onNote?.let { it(text); return }
@@ -128,12 +132,13 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
         private var full = false
         private lateinit var rec: Recording
         private var infoAt = 0L
+        private var url: String? = null
 
         private fun until() = synchronized(this@Recorder) { untilOf(plan) }
         private fun over() = stopAsked || full || clock() >= until()
         private fun tell(t: String?, inUse: Boolean = false, ms: Long = rec.ms, bytes: Long = rec.bytes) {
             if (t != null && t != trouble) { note("nothing is being saved: $t"); trouble = t }
-            val a = Active(plan, until(), ms, bytes, t, inUse)
+            val a = Active(plan, until(), ms, bytes, t, inUse, url)
             if (a != active) { active = a; changed() }
         }
 
@@ -143,6 +148,7 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
             var pump: SharedStream.Pump? = null
             try {
                 val url = watchedAddress?.let { f -> runCatching { f(plan) }.getOrNull() } ?: plan.url
+                this.url = url; active = active?.copy(url = url); changed()
                 // The channel first, so its beginning waits in memory while the drive or share answers.
                 val p = shared.record(url).also { pump = it }
                 val w = p.writer()
@@ -290,13 +296,11 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
         private const val MISSING_OK_MS = 90_000L
 
         @Volatile private var one: Recorder? = null
-        fun get(context: Context): Recorder = one ?: synchronized(this) {
-            one ?: Recorder(context.applicationContext, DefaultHttpDataSource.Factory().setUserAgent(USER_AGENT).setAllowCrossProtocolRedirects(true)
+        fun get(context: Context): Recorder = synchronized(this) {
+            // (A test has an application of its own.)
+            one?.takeIf { it.context === context.applicationContext } ?: Recorder(context.applicationContext, DefaultHttpDataSource.Factory().setUserAgent(USER_AGENT).setAllowCrossProtocolRedirects(true)
                 .setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)).also { one = it }
         }
-        /** Each test has a TV of its own. */
-        internal fun forgetForTests() { one?.let { r -> r.active?.let { r.remove(it.plan.id) } }; one = null; RecordingPlace.forTests = null }
-
         /** For the log: whether the TV was asleep. */
         internal fun awake(context: Context): String {
             val p = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return "unknown"

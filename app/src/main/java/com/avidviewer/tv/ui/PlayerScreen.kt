@@ -236,6 +236,9 @@ private fun InfoBar(vm: AppViewModel, modifier: Modifier) {
             Row {
                 Label(listOf(vm.channelName(c) + if (vm.isFavorite(c.key)) "  ★" else "", vm.playlistName(c)).filter { it.isNotBlank() }.joinToString(" · "), size = 13.sp)
                 Label("  ·  ${vm.contextLabel()}", size = 13.sp, color = C.Accent)
+                vm.recordings.active?.takeIf { it.plan.channelKey == c.key }?.let { a ->
+                    Label("  ·  " + if (a.trouble != null) "Not recording: ${a.trouble}" else if (a.plan.open) "● REC" else "● REC until ${vm.fmtTime(a.until)}", size = 13.sp, color = C.Live, weight = FontWeight.Bold, modifier = Modifier.testTag("rec-mark"))
+                }
             }
             Label(now?.title ?: "No guide information", size = 20.sp, color = C.Text, weight = FontWeight.Bold)
             vm.lastLive?.let { l -> vm.channel(l.key)?.let { lc -> Label("▶ Last channel: " + vm.channelName(lc), size = 12.sp, color = C.Accent) } }
