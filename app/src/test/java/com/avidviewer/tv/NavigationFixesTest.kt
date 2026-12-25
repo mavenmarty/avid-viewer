@@ -230,6 +230,38 @@ class NavigationFixesTest {
         expectFocus("Add guide source again") { it.contains("Add guide source") }
     }
 
+    /**
+     * Dec 25, 2026 (owner: My List stayed up for about 2 minutes after choosing a category of a big playlist): the guide
+     * says what it's loading, the channels show before the listings are read, and going elsewhere calls it off.
+     */
+    @Test fun aCategoryOfAnotherPlaylistShowsItsChannelsBeforeItsListings() {
+        rule.runOnIdle { vm.chooseGroup(TestData.P2, "Free News") }
+        assertTrue("the other playlist's category (${where()})", waitFor { vm.selectedGroup == "Free News" && vm.openingGroup == null })
+        rule.runOnIdle { vm.chooseGroup(TestData.P2, FAV_GROUP) }; settle()
+
+        val channels = kotlinx.coroutines.CompletableDeferred<Unit>(); val guide = kotlinx.coroutines.CompletableDeferred<Unit>()
+        vm.switchWaitForTests = { if (it == "channels") channels.await() else guide.await() }
+        // Called off: nothing of the switch happens later.
+        rule.runOnIdle { vm.chooseGroup(TestData.P1, "KIDS") }
+        assertTrue("says it's loading", waitFor { rule.onAllNodesWithTag("guide-opening").fetchSemanticsNodes().isNotEmpty() })
+        rule.runOnIdle { vm.navSelect(Screen.SETTINGS) }; settle()
+        assertEquals(null, vm.openingGroup)
+        assertEquals(TestData.P2, vm.activePlaylist()?.id)
+        assertEquals(8, vm.channels.size)
+        rule.runOnIdle { vm.navSelect(Screen.GUIDE) }; settle()
+
+        rule.runOnIdle { vm.chooseGroup(TestData.P1, "KIDS") }
+        assertTrue("says it's loading", waitFor { rule.onAllNodesWithTag("guide-opening").fetchSemanticsNodes().isNotEmpty() })
+        channels.complete(Unit)
+        expectFocus("the first channel, before any listings") { it.contains("KIDS Channel 1 with") }
+        assertEquals(TestData.P1, vm.activePlaylist()?.id)
+        assertTrue("no listings read yet", vm.guide.isEmpty())
+        guide.complete(Unit)
+        assertTrue("the whole playlist's listings", waitFor { vm.guide.containsKey("epg4-1") && vm.guide.containsKey("epgbig80") })
+        assertTrue("noted in the playback log", waitFor { vm.playbackLog.entries().any { "another playlist opened, 152 channels" in it.toString() } })
+        assertTrue("the highlight stayed", focused().contains("KIDS Channel 1 with"))
+    }
+
     private fun openGuideSources() {
         rule.runOnIdle { vm.navSelect(Screen.SETTINGS) }; settle()
         rule.runOnIdle { vm.settingsSection = "playlists" }; settle()

@@ -84,8 +84,23 @@ fun localDayStart(ms: Long, zone: java.util.TimeZone): Long =
         timeInMillis = ms; set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
     }.timeInMillis
 
+/** The guide while a category of another playlist opens: the preview goes on, and the list says what's coming. */
+@Composable
+private fun GuideOpening(vm: AppViewModel, raw: String) {
+    Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (!vm.streamParked) Row(Modifier.fillMaxWidth().height(195.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            PreviewWindow(vm, Modifier.width(347.dp).fillMaxHeight(), onOpen = { vm.openFullScreen(vm.currentKey, PlayContext.GROUP) })
+            DetailsPanel(vm, vm.channel(vm.currentKey), null, null, Modifier.weight(1f).fillMaxHeight())
+        }
+        Label("Loading ${vm.groupName(raw)}…", size = 15.sp, color = C.Soft, weight = FontWeight.Bold, modifier = Modifier.testTag("guide-opening"))
+    }
+}
+
 @Composable
 fun GuideScreen(vm: AppViewModel) {
+    // Another playlist's category was chosen and its channels are being read (Dec 25, 2026).
+    val opening = vm.openingGroup
+    if (opening != null) { GuideOpening(vm, opening.raw); return }
     if (vm.channels.isEmpty()) {
         EmptyState(vm, "No channels yet", "Add your provider on the Playlists screen.")
         return

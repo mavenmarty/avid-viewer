@@ -35,8 +35,11 @@ class LiveDb(private val catalog: Catalog) {
         private fun channel(c: Cursor) = Channel(c.getString(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4), c.getString(5))
         private fun program(c: Cursor, from: Int) = Program(c.getLong(from), c.getLong(from + 1), c.getString(from + 2), c.getString(from + 3), c.getInt(from + 4) == 1, c.getInt(from + 4) == 2)
 
-        /** Rows per page for the one-at-a-time readers ([forEachChannel], [forEachProgram], [guide]): well inside one CursorWindow. */
+        /** Rows per page for the one-at-a-time readers ([forEachChannel], [forEachProgram]): well inside one CursorWindow. */
         const val PAGE = 500
+
+        /** Channels per read of the guide ([guide]). */
+        const val GUIDE_IDS = 40
 
         /** SQL LIKE pattern for "contains [s]", with LIKE's wildcards escaped. */
         fun contains(s: String) = "%" + s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
@@ -257,24 +260,48 @@ class LiveDb(private val catalog: Catalog) {
         }
     }
 
-    /** Programmes between [from] and [to] by guide id (null [ids] = every channel), each list by start time. */
+    /**
+     * Programmes between [from] and [to] by guide id (null [ids] = every channel), each list by start time.
+     *
+     * Dec 25, 2026: always read by channel, [GUIDE_IDS] at a time. A whole playlist's guide used to be read in order of
+     * end time, which jumps to another place in the database for every programme (they're saved channel by channel), and
+     * then also went through all the days after [to]: on a big playlist that took minutes on a Fire TV. The index is
+     * named because SQLite, without statistics, otherwise picks the end times for several channels too.
+     */
     fun guide(pid: String, ids: Collection<String>?, from: Long, to: Long): Map<String, List<Program>> {
         val out = HashMap<String, MutableList<Program>>()
-        fun collect(c: Cursor) { while (c.moveToNext()) out.getOrPut(c.getString(0)) { ArrayList() }.add(program(c, 1)) }
-        val sql = "SELECT e, s, x, t, st, nw FROM prog WHERE p = ? AND x > ? AND s < ?"
-        if (ids == null) {
-            // A whole playlist's guide can be tens of thousands of rows: read it in pages (see [pages]), then sort.
-            pages("e, s, x, t, st, nw", "prog", "p = ? AND x > ? AND s < ?", arrayOf(pid, from.toString(), to.toString()), "x") { c ->
-                out.getOrPut(c.getString(2)) { ArrayList() }.add(program(c, 3))
+        fun read(part: List<String>) {
+            // Few enough channels that the rows fit in one cursor window (see [pages], issue #9).
+            db.rawQuery(guideSql(part.size), arrayOf(pid, from.toString(), to.toString()) + part).use { c ->
+                while (c.moveToNext()) out.getOrPut(c.getString(0)) { ArrayList() }.add(program(c, 1))
             }
-            out.values.forEach { l -> l.sortBy { it.start } }
         }
-        else ids.distinct().filterNot { it.startsWith(EventNames.ID_PREFIX) }.chunked(400).forEach { part ->
-            if (part.isNotEmpty()) db.rawQuery("$sql AND e IN (${part.joinToString(",") { "?" }}) ORDER BY e, s", arrayOf(pid, from.toString(), to.toString()) + part).use(::collect)
-        }
+        if (ids == null) {
+            var after = ""
+            while (true) {
+                val part = guideIdsAfter(pid, after)
+                if (part.isEmpty()) break
+                part.chunked(GUIDE_IDS).forEach(::read)
+                after = part.last()
+            }
+        } else ids.distinct().filterNot { it.startsWith(EventNames.ID_PREFIX) }.chunked(GUIDE_IDS).forEach(::read)
         eventGuide(pid, ids, from, to).forEach { (e, l) -> out[e] = l.toMutableList() }
         return out
     }
+
+    private fun guideSql(n: Int) = "SELECT e, s, x, t, st, nw FROM prog INDEXED BY prog_channel WHERE p = ? AND x > ? AND s < ? " +
+        "AND e IN (${List(n) { "?" }.joinToString(",")}) ORDER BY e, s"
+
+    /** The next [PAGE] guide ids with programmes after [after], in order, stepping from one to the next in the index. */
+    private fun guideIdsAfter(pid: String, after: String): List<String> = strings(
+        "WITH RECURSIVE n(e) AS (SELECT MIN(e) FROM prog WHERE p = ?1 AND e > ?2 UNION ALL " +
+            "SELECT (SELECT MIN(e) FROM prog WHERE p = ?1 AND e > n.e) FROM n WHERE n.e IS NOT NULL) " +
+            "SELECT e FROM n WHERE e IS NOT NULL LIMIT $PAGE",
+        arrayOf(pid, after),
+    )
+
+    /** The query plan [guide] gets (tests check it goes by channel). */
+    fun guidePlan(pid: String, n: Int): List<String> = plan(guideSql(n), arrayOf(pid, "0", "1") + List(n) { "e$it" })
 
     /**
      * Listings for event channels without a guide id, made from their names ([EventNames]): for the
