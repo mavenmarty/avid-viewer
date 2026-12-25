@@ -2,7 +2,7 @@
 
 <!-- The version below and the Release notes section are updated automatically after each published build
      (.github/workflows/user-guide.yml). Feature descriptions are written by hand. -->
-This guide covers **Avid Viewer 1.34.0**, the current public release. Avid Viewer is an IPTV player for Android TV and Fire TV. You bring your own provider (an Xtream Codes login or an M3U link); the app doesn't include any channels.
+This guide covers **Avid Viewer 1.35.0**, the current public release. Avid Viewer is an IPTV player for Android TV and Fire TV. You bring your own provider (an Xtream Codes login or an M3U link); the app doesn't include any channels.
 
 **Contents:** [Getting started](#1-getting-started) · [Main menu](#2-main-menu) · [TV Guide](#3-tv-guide) · [Full-screen playback](#4-full-screen-playback) · [Search](#5-search) · [Discover](#6-discover) · [Sports](#7-sports) · [Movies and Series](#8-movies-and-series) · [Settings](#9-settings) ([Profiles](#profiles)) · [Privacy](#10-privacy) · [Troubleshooting](#11-troubleshooting) · [Control4](#12-control4) · [Supplemental services](#13-supplemental-services) · [Cable & satellite](#14-using-your-cable-or-satellite-subscription) · [Free services](#15-free-services) · [Release notes](#release-notes)
 
@@ -998,7 +998,26 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 
 <!-- new-releases: entries for new builds are added automatically below this line -->
 
-### 1.34.0 — December 24, 2026, 10:40 AM CT (current)
+### 1.35.0 — December 24, 2026, 8:19 PM CT (current)
+
+**Change log**
+
+- USB drive check for beta builds: can this device save to a drive and keep up
+- Plex connection test for beta builds: sign in with a code and play from the server
+- Pause and rewind live TV on a USB drive, a test in beta builds, off until switched on
+- Plex servers as playlists: libraries in Movies, Series and Search, conversion when the TV can't play a file, shared progress
+- A live channel whose time stamps stand still keeps its speed and sound; sound given up on is tried again when the stream is opened again
+- Transport buttons stay in the app while a channel plays, so another app doesn't take them (and the sound)
+- The pause and rewind copy can be kept on a network share (SMB), a test in beta builds
+- The playback log says which transport button was pressed, and on what
+- Network share tests close what they read, and count as a beta
+- Pause and rewind live TV for everyone, set up in Settings › Playback, off until switched on
+- Plex sign-in: links the privacy notice
+- Signing in to Plex keeps the highlight in the form, so the code stays on screen; a playlist just added is the one shown
+- Entering the Plex code adds the server at once, named "Plex (…)" and shown as connected; the sign-in goes on when the form is left
+- The Plex set-up test waits for "connected", which comes just after the titles
+
+### 1.34.0 — December 24, 2026, 10:40 AM CT
 
 **Release notes**
 
