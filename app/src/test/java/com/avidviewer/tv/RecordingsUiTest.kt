@@ -212,6 +212,7 @@ class RecordingsUiTest {
         rec("r1", "Harbor Lights", now - 3_600_000); rec("r2", "Metro Tonight", now - 7_200_000, Recording.CUT, "the channel isn't answering"); rec("r3", "Kitchen Table", now - 90_000_000)
         rule.runOnUiThread { vm.openRecordings() }
         waitFor("three, the first highlighted") { vm.recordings.list?.size == 3 && lit("rec-row") }; shot("list")
+        assertFalse("one TV has the USB drive", text("recorded on"))
         key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_CENTER)
         waitFor("both files' length") { vm.vodPlaying?.key == "rec:r2" && vm.player.duration > 74_000 && vm.player.playbackState == androidx.media3.common.Player.STATE_READY }
         assertNull(vm.playerError)
@@ -228,6 +229,17 @@ class RecordingsUiTest {
         // On Continue watching too.
         rule.runOnUiThread { vm.closeRecordings(); vm.navSelect(Screen.CONTINUE) }
         waitFor("the row, its first tile highlighted") { shown("cw-recordings") && lit("cw-tile") }; shot("continue")
+    }
+
+    @Test fun `on a share the list says which TV recorded each show`() {
+        val place = RecordingPlace.current(vm.getApplication()); val now = System.currentTimeMillis()
+        place.write("Harbor Lights/a.ts", ByteArray(5)); place.write(Recording.tvName("other"), "Bedroom".toByteArray())
+        fun put(id: String, by: String, at: Long) = place.write(Recording.infoName(id), Recording(id, "Harbor Lights", "The Last Ferry", "News 1", at, at, listOf(Recording.Part("Harbor Lights/a.ts", 1_900_000_000, 3_600_000)), Recording.DONE, by = by, at = at).toJson().toString().toByteArray())
+        put("a", "other", now - 3_600_000); put("b", "before names", now - 7_200_000)
+        rule.runOnUiThread { vm.recordings.saveTo(share = true); vm.openRecordings() }
+        waitFor("the name") { vm.recordings.list?.size == 2 && text("recorded on Bedroom") && lit("rec-row") }; shot("list-share")
+        assertEquals("none said for the one that's unknown", 1, rule.onAllNodesWithText("recorded on", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
+        key(KeyEvent.KEYCODE_MENU); waitFor("its menu") { shown("rec-made-by") && text("Recorded on Bedroom") }
     }
 
     @Test fun `one file has its own length and can be moved about in`() {
