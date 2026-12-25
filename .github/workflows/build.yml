@@ -72,7 +72,7 @@ jobs:
           fi
 
       - name: Usability tests (remote navigation + crash hunting)
-        run: gradle --no-daemon compileDebugKotlin
+        run: gradle --no-daemon testDebugUnitTest --tests *RecorderTest
 
       - name: Save test report
         if: always()
