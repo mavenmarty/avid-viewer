@@ -1951,6 +1951,31 @@ class UsabilityTest {
         } finally { relay.close() }
     }
 
+    /** Dec 25, 2026 (owner): pause and rewind is set up in Playback, in every build, and is off until switched on. */
+    @Test
+    fun pauseAndRewindIsInPlaybackSettingsAndReachableWithTheRemote() {
+        go(Screen.SETTINGS)
+        assertFalse(vm.liveRewind.on)
+        rule.runOnIdle { vm.settingsSection = "about" }
+        settle()
+        assertTrue("not in Updates & about", rule.onAllNodesWithTag("live-rewind-on").fetchSemanticsNodes().isEmpty())
+        rule.runOnIdle { vm.settingsSection = "playlists" }
+        settle()
+        var tries = 0
+        while (!focused().startsWith("Playback") && tries < 16) { press(listOf(Key.DirectionDown)); tries++ }
+        press(listOf(Key.DirectionCenter))
+        waitFor("OK opens Playback") { vm.settingsSection == "playback" && vm.settingsInContent }
+        fun tag(): String = rule.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes()
+            .joinToString { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag) ?: "" }
+        val seen = mutableListOf<String>()
+        tries = 0
+        while (!tag().startsWith("live-rewind-o") && tries < 8) { press(listOf(Key.DirectionDown)); seen += tag(); tries++ }
+        assertTrue("Down reaches On or Off ($seen)", tag().startsWith("live-rewind-o"))
+        tries = 0
+        while (tag() != "drive-look" && tries < 8) { press(listOf(Key.DirectionDown)); seen += tag(); tries++ }
+        assertTrue("Down goes on to the drive check ($seen)", tag().startsWith("drive-"))
+    }
+
     @Test
     fun aboutShowsQrCodesForTheUserGuideAndTheControl4Driver() {
         go(Screen.SETTINGS)

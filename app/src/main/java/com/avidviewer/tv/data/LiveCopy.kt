@@ -10,7 +10,7 @@ import java.io.InputStream
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Pause and rewind live TV (Dec 24, 2026, owner; a test in beta builds, USB first). The channel is downloaded once, by
+ * Pause and rewind live TV (Dec 24, 2026, owner; USB first, then a network share). The channel is downloaded once, by
  * this class instead of by the player, and is read twice: the player gets it from memory as it arrives, and a writer
  * saves it to the drive in small files. Pausing stops only the player. Rewinding opens the copy at an earlier place.
  *

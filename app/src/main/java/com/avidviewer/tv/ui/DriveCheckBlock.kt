@@ -90,14 +90,14 @@ class DriveCheckState(
 
 private fun named(d: UsbDrives.Drive) = d.name + if (d.detail.isBlank()) "" else " (${d.detail})"
 
-/** Settings › Updates & about, beta builds only. */
+/** Settings › Playback. [picker] offers a folder picked by hand (beta builds: only the check uses it, pausing doesn't). */
 @Composable
-internal fun DriveCheckBlock(s: DriveCheckState, checkShare: (() -> Unit)? = null) {
+internal fun DriveCheckBlock(s: DriveCheckState, checkShare: (() -> Unit)? = null, picker: Boolean = true) {
     LaunchedEffect(Unit) { if (s.drives == null) s.look() }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         s.picked(r.data?.data?.takeIf { _ -> r.resultCode == Activity.RESULT_OK })
     }
-    SettingBlock("USB drive check", "A test for pausing and rewinding live TV. It checks whether this device can save to a USB drive, and whether the drive keeps up for 10 minutes. It uses about 520 MB of free space with made-up data, then deletes only that. It never formats the drive or touches your files.") {
+    SettingBlock("Drive check", "Optional. Checks whether this device can save to your USB drive or network share, and whether it keeps up with pausing and rewinding for 10 minutes. It uses about 520 MB of free space with made-up data, then deletes only that. It never formats the drive or touches your files.") {
         val drives = s.drives
         val drive = drives?.firstOrNull { it.folder != null } ?: drives?.firstOrNull()
         Label(
@@ -105,15 +105,16 @@ internal fun DriveCheckBlock(s: DriveCheckState, checkShare: (() -> Unit)? = nul
                 drives == null -> "Looking for a USB drive…"
                 drive == null -> "No USB drive found. Plug one in, wait a few seconds, then choose Look again."
                 drive.folder != null -> "Found: ${named(drive)}. The app can save to it by itself."
-                else -> "Found: ${named(drive)}, ${drive.state}. The app can't save to it by itself on this device, so pick a folder on it."
+                picker -> "Found: ${named(drive)}, ${drive.state}. The app can't save to it by itself on this device, so pick a folder on it."
+                else -> "Found: ${named(drive)}, ${drive.state}. This device doesn't let the app save to it. A network share can be used instead."
             }, size = 13.sp, color = C.Soft, lines = 3, modifier = Modifier.testTag("drive-found"))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (s.running) TvButton("Stop", modifier = Modifier.testTag("drive-stop")) { s.stop() }
             else {
                 if (drive?.folder != null) TvButton("Start the check", primary = true, modifier = Modifier.testTag("drive-start")) { s.checkOwnFolder() }
-                if (s.hasPicked) TvButton("Check the picked folder", modifier = Modifier.testTag("drive-picked")) { s.checkPicked() }
+                if (picker && s.hasPicked) TvButton("Check the picked folder", modifier = Modifier.testTag("drive-picked")) { s.checkPicked() }
                 // Offered even when the app's own folder works, to learn whether the remote alone can do it.
-                if (drives != null) TvButton("Pick a folder", modifier = Modifier.testTag("drive-pick")) {
+                if (picker && drives != null) TvButton("Pick a folder", modifier = Modifier.testTag("drive-pick")) {
                     s.message = null
                     runCatching { pick.launch(UsbDrives.pickIntent(drive)) }.onFailure { s.message = "This TV has no screen for picking a folder." }
                 }
@@ -124,6 +125,6 @@ internal fun DriveCheckBlock(s: DriveCheckState, checkShare: (() -> Unit)? = nul
         s.progress?.let { Label(it, size = 13.sp, color = C.Accent, lines = 2, modifier = Modifier.testTag("drive-progress")) }
         s.message?.let { Label(it, size = 12.sp, color = C.Accent, lines = 3) }
         s.results.forEach { Label(it, size = 12.sp, color = C.Soft, lines = 5, modifier = Modifier.testTag("drive-result")) }
-        if (s.results.isNotEmpty()) Label("The result is in the playback log below. Send playback log shares it.", size = 11.sp, lines = 2)
+        if (s.results.isNotEmpty()) Label("The result is in the playback log. Send playback log in Updates & about shares it.", size = 11.sp, lines = 2)
     }
 }

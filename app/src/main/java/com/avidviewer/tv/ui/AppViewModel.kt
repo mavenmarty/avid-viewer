@@ -794,8 +794,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A place that's going away: only if it's still the current one (the next screen's may have come first). */
     fun dropVideoSlot(id: Int) { if (videoSlot?.id == id) videoSlot = null }
 
-    /** Pausing and rewinding live TV (Dec 24, 2026; a test in beta builds, off until switched on). Made before the player, which reads through it. */
-    val liveRewind: LiveRewind = LiveRewind(app, viewModelScope, { player }, { playbackLog }, { flashOsd(it) }, { betaInstalled },
+    /** Pausing and rewinding live TV (Dec 24, 2026; off until switched on in Settings › Playback). Made before the player, which reads through it. */
+    val liveRewind: LiveRewind = LiveRewind(app, viewModelScope, { player }, { playbackLog }, { flashOsd(it) },
         onScreen = { screen == Screen.PLAYER && vodPlaying == null })
 
     /**
@@ -871,7 +871,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------- playback log (1.5.0) ----------------
     val playbackLog = com.avidviewer.tv.data.PlaybackLog(java.io.File(app.filesDir, "playback-log.txt"))
     val playback = PlaybackMonitor(player, bandwidth, playbackLog)
-    /** USB drive check (Dec 24, 2026): beta builds only, Settings › Updates & about. */
+    /** USB drive check (Dec 24, 2026): Settings › Playback. */
     val driveCheck by lazy { DriveCheckState(getApplication(), viewModelScope, playbackLog) }
     var playbackLogBusy by mutableStateOf(false); private set
     var playbackLogStatus by mutableStateOf<String?>(null)

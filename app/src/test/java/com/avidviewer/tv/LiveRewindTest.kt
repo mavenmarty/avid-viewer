@@ -121,7 +121,7 @@ class LiveRewindTest {
 
     @Test fun `a network share can be chosen, and says why when it can't be used`() {
         val r = vm.liveRewind
-        rule.runOnUiThread { r.betaForTests = true; r.turn(true); r.saveTo(share = true); r.saveShare("just-a-name", "someone", "secret") }
+        rule.runOnUiThread { r.turn(true); r.saveTo(share = true); r.saveShare("just-a-name", "someone", "secret") }
         waitFor("an answer") { !r.shareBusy }
         assertTrue(r.shareStatus, r.shareStatus!!.startsWith("Not connected: the address needs a server and a share"))
         assertTrue(r.shareHasPassword)
@@ -140,7 +140,7 @@ class LiveRewindTest {
         watch()
         key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
         assertFalse(vm.paused); assertFalse(vm.liveRewind.behind)
-        assertTrue(vm.osd, vm.osd!!.contains("Settings"))
+        assertTrue(vm.osd, vm.osd!!.contains("Settings › Playback"))
         assertTrue(File(dir, LiveCopy.FOLDER).listFiles().orEmpty().isEmpty())
         // Nothing of a transport button is left for Android to give to another app, its release included.
         rule.runOnUiThread { for (k in listOf(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP)) for (a in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) assertTrue("$k $a", MainActivity.ownsTransport(KeyEvent(0, 0, a, k, 0), playing = true)) }

@@ -44,19 +44,18 @@ import kotlinx.coroutines.launch
 /**
  * Pause, rewind and Go live for a live channel (Dec 24, 2026, owner: the main feature of 1.35.0; the remote's own
  * play/pause, rewind and fast-forward buttons). The copy itself is [LiveCopy]; this decides what the player shows.
- * A test: beta builds only, and off until it's switched on in Settings › Updates & about.
+ * Off until it's switched on in Settings › Playback (in every build since Dec 25, 2026; a test in beta builds before).
  */
 class LiveRewind(
     private val context: Context, private val scope: CoroutineScope,
     private val player: () -> Player, private val log: () -> PlaybackLog, private val say: (String) -> Unit,
-    private val beta: () -> Boolean, private val onScreen: () -> Boolean,
+    private val onScreen: () -> Boolean,
 ) {
     private val saved = context.getSharedPreferences("live-rewind", Context.MODE_PRIVATE)
     var on by mutableStateOf(saved.getBoolean("on", false)); private set
     /** For tests: where to save, instead of a USB drive. */
     internal var placeForTests: DrivePlace? = null
-    internal var betaForTests = false
-    private val active get() = on && (beta() || placeForTests != null || betaForTests)
+    private val active get() = on
     private var copy: LiveCopy? = null
 
     // ---- where to save ----
@@ -284,7 +283,7 @@ class LiveRewind(
         val s = copy?.state()
         if (s?.ready == true) return true
         say(when {
-            !active -> "Pausing live TV is a test: switch it on in Settings › Updates & about."
+            !active -> "To pause live TV, switch on Pause and rewind in Settings › Playback."
             s == null -> "This channel can't be paused yet."
             s.problem != null -> "This channel can't be paused: ${s.problem}."
             else -> "Not ready yet: try again in a few seconds."
@@ -392,10 +391,10 @@ internal fun LiveRewindBar(r: LiveRewind, paused: Boolean, modifier: Modifier = 
     }
 }
 
-/** Settings › Updates & about, beta builds only. */
+/** Settings › Playback. */
 @Composable
 internal fun LiveRewindBlock(r: LiveRewind) {
-    SettingBlock("Pause and rewind live TV (test)", "Keeps up to 2 hours of the channel you're watching on a USB drive or a network share, so you can pause and rewind it with the remote's play/pause, rewind and fast-forward buttons. It starts with the next channel you open, needs at least 1 GB free, and removes its own files when you change channel. For MPEG-TS channels; HLS ones play as usual.") {
+    SettingBlock("Pause and rewind live TV", "Keeps up to 2 hours of the channel you're watching on a USB drive or a network share, so you can pause and rewind it with the remote's play/pause, rewind and fast-forward buttons. It starts with the next channel you open, needs at least 1 GB free, and removes its own files when you change channel. For MPEG-TS channels; HLS ones play as usual.") {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TvButton("On", selected = r.on, modifier = Modifier.testTag("live-rewind-on")) { r.turn(true) }
             TvButton("Off", selected = !r.on, modifier = Modifier.testTag("live-rewind-off")) { r.turn(false) }

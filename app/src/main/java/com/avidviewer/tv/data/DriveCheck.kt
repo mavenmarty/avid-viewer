@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * USB drive check (Dec 24, 2026; owner: pause and rewind live TV, starting with a USB drive on a Fire TV Stick).
  * Before that is built: can the app save to a USB drive with only the remote, and is the drive quick enough to save
- * and play at once for minutes on end? Beta builds only (Settings › Updates & about). It plays and records nothing:
+ * and play at once for minutes on end? Settings › Playback. It plays and records nothing:
  * it writes made-up data and deletes it afterwards.
  */
 
