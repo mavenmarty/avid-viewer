@@ -60,6 +60,7 @@ class RecorderTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private lateinit var dir: File
     @Volatile private var time = 1_798_000_000_000L
+    private val time0 = time
     private val made = ArrayList<Recorder>()
     private fun recorder() = Recorder(app, web) { time }.also { made += it }
 
@@ -71,6 +72,48 @@ class RecorderTest {
     private fun show(id: String = "a", start: Long = time - 60_000, minutes: Int = 30, title: String = "Harbor Lights", early: Int = 0, late: Int = 0) =
         Planned(id, "p:1", "News 1", URL, title, "The Last Ferry", start, start + minutes * 60_000, early * 60_000L, late * 60_000L, askedAt = time, playlistId = "p")
     private fun file(r: Recording, i: Int = 0) = File(File(dir, RecordingPlace.FOLDER), r.parts[i].file)
+
+    private fun rule(id: String = "s", title: String = "Harbor Lights") = com.avidviewer.tv.data.SeriesRule(id, title, "p:1", "News 1", URL, "p", "p", "epg1", 0L, 0L, time, time)
+
+    @Test fun `every new episode is set, goes on after a restart, is recorded once, and gives way to a show set by hand`() {
+        val h = 3_600_000L
+        fun ep(at: Long, sub: String, title: String = "Harbor Lights") = com.avidviewer.tv.data.Program(time0 + at, time0 + at + h / 2, title, sub, true)
+        val guide = mapOf("s" to listOf(ep(2 * h, "One"), ep(5 * h, "One"), ep(8 * h, "Two")))
+        val r = recorder(); r.addSeries(rule()); r.planSeries(r.series, guide)
+        assertEquals(listOf(2 * h, 8 * h), r.planned.map { it.airStart - time0 })
+        val alarms = shadowOf(app.getSystemService(android.content.Context.ALARM_SERVICE) as AlarmManager)
+        assertEquals("the alarm is for the first one", time0 + 2 * h, alarms.scheduledAlarms.maxOf { it.triggerAtTime })
+        val ids = r.planned.map { it.id }
+        r.planSeries(r.series, guide); assertEquals("looked through again: the same ones", ids, r.planned.map { it.id })
+        val again = recorder(); assertEquals(listOf("s"), again.series.map { it.id }); assertEquals(ids, again.planned.map { it.id })
+
+        assertTrue("by hand goes first", again.set(show("hand", start = time0 + 2 * h, title = "Metro Tonight")))
+        again.planSeries(again.series, guide)
+        assertEquals("episode One at its later airing", listOf("Metro Tonight" to 2 * h, "Harbor Lights" to 5 * h, "Harbor Lights" to 8 * h), again.planned.map { it.title to it.airStart - time0 })
+        again.remove("hand"); again.planSeries(again.series, guide)
+        assertEquals(listOf(2 * h, 8 * h), again.planned.map { it.airStart - time0 })
+
+        time = time0 + 2 * h; again.fire(); until("a line") { lines.isNotEmpty() }
+        val ts = TestTs(); lines.last().sent.add(ts.ms(60_000)); until("some of it") { (again.active?.ms ?: 0) > 30_000 }
+        again.remove(again.active!!.plan.id); until("the end") { !again.busy }
+        again.planSeries(again.series, guide)
+        assertEquals("recorded: not again at five", listOf(8 * h), again.planned.map { it.airStart - time0 })
+        again.remove(again.planned.single().id); again.planSeries(again.series, guide)
+        assertTrue("turned down: stays off", again.planned.isEmpty())
+        again.removeSeries("s"); assertTrue(recorder().series.isEmpty())
+    }
+
+    @Test fun `a show another TV is recording can't be deleted here, and can once it's done`() {
+        val place = RecordingPlace.current(app); val r = recorder()
+        val x = Recording("x", "Harbor Lights", null, "News 1", time, time, listOf(Recording.Part("Harbor Lights/a.ts", 5, 5)), Recording.RECORDING, by = "other", at = time)
+        place.write("Harbor Lights/a.ts", ByteArray(5)); place.write(Recording.infoName("x"), x.toJson().toString().toByteArray())
+        val seen = r.list().single(); assertTrue(r.byAnother(seen))
+        try { r.delete(seen); fail("deleted") } catch (e: IOException) { assertEquals("another TV is recording it right now", e.message) }
+        assertTrue(file(x).exists())
+        // Listed as finished, and started again by the other TV meanwhile, or the other way round: what's on the drive counts.
+        place.write(Recording.infoName("x"), x.copy(state = Recording.DONE).toJson().toString().toByteArray())
+        r.delete(seen); assertFalse(file(x).exists()); assertTrue(r.list().isEmpty())
+    }
 
     @Test fun `the channel being watched is recorded over the same connection, and the player misses nothing`() {
         val r = recorder(); r.shared.live = URL

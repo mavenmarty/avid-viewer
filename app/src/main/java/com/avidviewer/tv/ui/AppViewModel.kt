@@ -1261,6 +1261,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val before = playbackLog.entries().size
                 liveRewind.tick()
                 if (vodPlaying?.kind != Recordings.KIND) recordings.donePlaying()
+                if (recordings.on && recordings.series.isNotEmpty() && android.os.SystemClock.elapsedRealtime() >= recordings.planAt) planSeries()
                 playback.sample()
                 if (playbackLog.entries().size != before) playbackLogRev++
                 // Not while a stream is starting; checked every minute.
@@ -2681,6 +2682,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (resume.keys.any { it in m }) { resume = resume.mapKeys { (k, _) -> m[k] ?: k }; store.saveResume(resume) }
         if (history.any { it.key in m }) { history = history.map { h -> m[h.key]?.let { h.copy(key = it) } ?: h }; store.saveHistory(history) }
         currentKey?.let { k -> m[k]?.let { currentKey = it } }
+        recordings.recorder.rename(m)
         favDataTick++
     }
 
@@ -2779,6 +2781,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Remember what each source said, for asking "changed?" next time (only when every source was read).
         sources.forEach { src -> saveGuideValidators(p.id, src.url, got[src.url]?.takeIf { got.size == sources.size }, wantedSig, covered.size) }
         validatorPrefs.edit().putString("kept|${p.id}", wantedSig).apply()
+        recordings.planAt = 0L // new episodes, or other times
         withContext(Dispatchers.IO) { store.saveGuideChannels(p.id, directory.distinctBy { it.id }) }
         guideChannelCache.remove(p.id)
         return covered.size
@@ -7180,6 +7183,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun recordShow(c: Channel, p: Program, early: Int = recordings.earlyMin, late: Int = recordings.lateMin) {
         val v = versionToRecord(c.key) ?: c
         recordings.record(c, channelName(c), ServerAddresses.move(v.url), v.key.substringBefore(':'), p, early, late)
+    }
+    /** Asked about every new episode of the show in [recordAsk], and not about that show only. */
+    var recordEvery by mutableStateOf(false)
+    fun askRecord(key: String, p: Program, every: Boolean = false) { recordEvery = every; recordAsk = key to p }
+    /** Where [c]'s guide is: the playlist it's from, and its id there. Null without a guide that lists shows. */
+    private fun guideAt(c: Channel): Pair<String, String>? {
+        val g = if (epgIdOf(c) == null) guideFrom[c.key] ?: c else c
+        return epgIdOf(g)?.takeIf { !it.startsWith(EventNames.ID_PREFIX) }?.let { g.key.substringBefore(':') to it }
+    }
+    fun canRecordEvery(c: Channel): Boolean = guideAt(c) != null
+    private fun guideWeek(at: Pair<String, String>): List<Program> = live.guide(at.first, listOf(at.second), System.currentTimeMillis(), guideKeepTo())[at.second].orEmpty()
+    private fun ruleFor(c: Channel, p: Program, early: Int, late: Int): com.avidviewer.tv.data.SeriesRule? {
+        val at = guideAt(c) ?: return null
+        val v = versionToRecord(c.key) ?: c
+        return com.avidviewer.tv.data.SeriesRule(java.util.UUID.randomUUID().toString().take(12), p.title, c.key, channelName(c), ServerAddresses.move(v.url), v.key.substringBefore(':'),
+            at.first, at.second, early * 60_000L, late * 60_000L, System.currentTimeMillis(), p.start)
+    }
+    /** What the guide gives to tell [p]'s new episodes by, and how many airings of them it has; null without a guide. */
+    suspend fun seriesLook(c: Channel, p: Program): Pair<com.avidviewer.tv.data.SeriesPlan.How, Int>? {
+        val rule = ruleFor(c, p, 0, 0) ?: return null
+        return withContext(Dispatchers.IO) {
+            val week = guideWeek(rule.guidePid to rule.guideId)
+            com.avidviewer.tv.data.SeriesPlan.how(p.title, week) to com.avidviewer.tv.data.SeriesPlan.airings(rule, week).size
+        }
+    }
+    fun recordEveryNew(c: Channel, p: Program, early: Int, late: Int) {
+        val rule = ruleFor(c, p, early, late) ?: return
+        recordings.recordEvery(rule)
+        viewModelScope.launch {
+            val week = withContext(Dispatchers.IO) { guideWeek(rule.guidePid to rule.guideId) }
+            val shows = week.filter { com.avidviewer.tv.data.SeriesPlan.norm(it.title) == com.avidviewer.tv.data.SeriesPlan.norm(p.title) }
+            // For the log, never a name: whether the guide's marks are worth going by.
+            recordings.noteSeries("the channel's guide has ${week.size} shows, ${week.count { it.isNew }} marked new, ${week.count { it.repeat }} marked repeats; this show ${shows.size} times, ${shows.count { it.isNew }} new, ${shows.count { !it.subtitle.isNullOrBlank() }} with an episode name")
+            planSeries()
+        }
+    }
+    private var planningSeries = false
+    /** Finds the episodes to record in the saved guide: after it's downloaded, after a change, and twice an hour. */
+    private fun planSeries() {
+        if (planningSeries) return
+        planningSeries = true
+        recordings.planAt = android.os.SystemClock.elapsedRealtime() + 30 * 60_000L
+        // The channel as it is now, when it's loaded: its address and guide can change.
+        val rules = recordings.recorder.series.map { r ->
+            val c = anyChannel(r.channelKey)
+            val at = c?.let { guideAt(it) }
+            if (c == null || at == null) r else (versionToRecord(c.key) ?: c).let { v -> r.copy(channel = channelName(c), url = ServerAddresses.move(v.url), playlistId = v.key.substringBefore(':'), guidePid = at.first, guideId = at.second) }
+        }
+        viewModelScope.launch {
+            try { withContext(Dispatchers.IO) { recordings.recorder.planSeries(rules, rules.associate { it.id to guideWeek(it.guidePid to it.guideId) }) } }
+            finally { planningSeries = false }
+        }
     }
     /** The channel being watched, until it's stopped. */
     fun recordOpen() {
