@@ -78,15 +78,63 @@ class LiveRewind(
         e.commit()
         shareReady = address.isNotBlank()
         if (!shareReady) { shareStatus = "Network share removed."; return }
+        scope.launch { tryShare() }
+    }
+
+    /** Tries the share there is. Returns the free bytes, or why it can't be used. */
+    private suspend fun tryShare(): Result<Long> {
         shareBusy = true; shareStatus = "Connecting…"
-        scope.launch {
-            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val r = try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { val p = sharePlace(LiveCopy.FOLDER); try { p.tryOut() } finally { p.release() } }
             }
-            shareBusy = false
-            shareStatus = r.fold({ "Connected, and the app can save there (${it shr 30} GB free)." }, { "Not connected: ${DriveTest.why(it)}." })
-            note("network share " + r.fold({ "works, ${it shr 30} GB free" }, { "doesn't work: ${DriveTest.why(it)}" }))
-        }
+        } finally { shareBusy = false }
+        shareStatus = r.fold({ "Connected, and the app can save there (${it shr 30} GB free)." }, { "Not connected: ${DriveTest.why(it)}." })
+        note("network share " + r.fold({ "works, ${it shr 30} GB free" }, { "doesn't work: ${DriveTest.why(it)}" }))
+        return r
+    }
+
+    // ---- the share from avidviewer.app ----
+    // Entered once on the website's Devices page for every TV, and locked for each. It takes the place of one typed here,
+    // which stays until then. Changed on the website only, so all TVs keep the same one.
+    /** The version of the account's share this TV has, 0 when its share (if any) was typed here. */
+    var shareVersion by mutableStateOf(saved.getLong("share-version", 0L)); private set
+    val shareFromAccount: Boolean get() = shareVersion != 0L
+    /** Tells the account how a test started on this TV went. */
+    var onShareTested: ((version: Long, result: Result<Long>) -> Unit)? = null
+
+    /** Takes the account's share and tries it. */
+    suspend fun takeAccountShare(version: Long, address: String, user: String, password: String): Result<Long> {
+        saved.edit().putString("share", address.trim()).putString("share-user", user.trim()).putString("share-pass", Crypto.encrypt(password))
+            .putLong("share-version", version).commit()
+        shareVersion = version; shareReady = true
+        // Nobody chose a place on this TV yet: the share is the one that's been set up.
+        if (!saved.contains("where")) saveTo(share = true)
+        return tryShare()
+    }
+
+    /** The website asked for another test. */
+    suspend fun testAccountShare(version: Long): Result<Long> {
+        saved.edit().putLong("share-version", version).commit(); shareVersion = version
+        return tryShare()
+    }
+
+    /** Settings › Playback › Test the share. */
+    fun testShare() {
+        if (shareBusy) return
+        val v = shareVersion
+        scope.launch { val r = tryShare(); if (v != 0L && v == shareVersion) onShareTested?.invoke(v, r) }
+    }
+
+    /** Forgets the account's share and its login, and removes this TV's own files there if it can be reached. A typed one stays. */
+    suspend fun forgetAccountShare() {
+        if (!shareFromAccount) return
+        val place = runCatching { sharePlace(LiveCopy.FOLDER) }.getOrNull()
+        saved.edit().remove("share").remove("share-user").remove("share-pass").remove("share-version").commit()
+        shareVersion = 0L; shareReady = false; shareStatus = null
+        note("the account's network share was removed")
+        // A copy still being played from there removes its own files when the channel changes.
+        if (place != null && copy?.state() == null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { place.sweep() }; place.release() }
     }
 
     /** This TV's own folder on the share: another TV may use the same share. */
@@ -404,7 +452,13 @@ internal fun LiveRewindBlock(r: LiveRewind) {
             TvButton("USB drive", selected = !r.onShare, modifier = Modifier.testTag("live-rewind-usb")) { r.saveTo(share = false) }
             TvButton("Network share (SMB)", selected = r.onShare, modifier = Modifier.testTag("live-rewind-share")) { r.saveTo(share = true) }
         }
-        if (r.onShare) {
+        if (r.onShare && r.shareFromAccount) {
+            Label(r.shareAddress, modifier = Modifier.testTag("share-account"))
+            Label("From your avidviewer.app account, for all your TVs. Change it at avidviewer.app/devices.", size = 12.sp, lines = 2)
+            TvButton(if (r.shareBusy) "Connecting…" else "Test the share", busy = r.shareBusy, modifier = Modifier.testTag("share-test")) { r.testShare() }
+            r.shareStatus?.let { Label(it, size = 12.sp, color = C.Accent, lines = 3, modifier = Modifier.testTag("share-status")) }
+        } else if (r.onShare) {
+            Label("Entering it once at avidviewer.app/devices sends it to all your TVs.", size = 12.sp)
             var address by remember { mutableStateOf(r.shareAddress) }
             var user by remember { mutableStateOf(r.shareUser) }
             var password by remember { mutableStateOf("") }

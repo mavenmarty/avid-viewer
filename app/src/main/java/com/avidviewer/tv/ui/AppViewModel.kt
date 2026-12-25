@@ -699,6 +699,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun signOutOfAccount() {
         val token = account.token
         account.clear(); accountEmail = null; accountTvName = ""; linkCode = null; noteBeta(null)
+        accountShareJob?.cancel(); viewModelScope.launch { liveRewind.forgetAccountShare() }
         accountStatus = "This device is no longer linked to an account. Its playlists and settings stay."
         if (token != null) viewModelScope.launch(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.signOut(token, accountApi) }
     }
@@ -712,6 +713,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             me.onSuccess { m ->
                 if (m == null) {
                     account.clear(); accountEmail = null; accountTvName = ""; noteBeta(null)
+                    accountShareJob?.cancel(); viewModelScope.launch { liveRewind.forgetAccountShare() }
                     accountStatus = "This device was removed from your account on avidviewer.app. Link it again any time."
                 } else {
                     account.update(m); accountEmail = m.email; accountTvName = m.name; noteBeta(m)
@@ -1209,6 +1211,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Dec 24, 2026: a stream whose sound did play gets it back when it's opened again (a moment of it was bad, not its format).
         playback.onClockStuck = { val played = player.currentPosition > 10_000 || liveRewind.behind; if (!playingWithoutSound) soundPlayedBefore = played; soundStuck() }
         liveRewind.onFresh = { soundAfterTrouble() }
+        liveRewind.onShareTested = { v, r -> account.token?.let { t -> viewModelScope.launch { tellShare(t, v, r) } } }
         playback.onNeverStarted = { neverStarted() }
         playback.onPlayerStuck = { why, started -> playerStuck(why, started) }
         playback.softwareTooSlow = { w, h -> decoders.softwareTooSlow(w, h) }
@@ -4168,6 +4171,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     applyAccountProfiles(list)
                     account.profilesHash = box.profilesHash
                 }
+                box.share?.let { applyAccountShare(token, it, key) }
                 var changed = false
                 for (item in box.items) {
                     val problem = runCatching { applyAccountPlaylist(item, key) }.getOrElse { it.message ?: "Something went wrong on the device." }
@@ -4204,6 +4208,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (accountSyncAgain) { accountSyncAgain = false; syncAccountPlaylists() }
             }
         }
+    }
+
+    private var accountShareJob: Job? = null
+
+    /**
+     * The network share entered on avidviewer.app/devices: takes, tries or forgets it, and tells the account how it went.
+     * On its own, since a share that doesn't answer takes a while and the playlists shouldn't wait for it.
+     */
+    private fun applyAccountShare(token: String, item: com.avidviewer.tv.data.AccountApi.ShareItem, key: com.avidviewer.tv.data.DeviceKey.Pair) {
+        if (accountShareJob?.isActive == true) return // it's asked for again at the next check
+        accountShareJob = viewModelScope.launch {
+            val r: Result<Long?> = when (item.action) {
+                "set" -> {
+                    val o = item.payload?.let { p -> runCatching { withContext(Dispatchers.Default) { com.avidviewer.tv.data.DeviceKey.open(key, p) } }.getOrNull() }
+                    if (o?.optString("kind") != "share" || o.optString("address").isBlank()) Result.failure(com.avidviewer.tv.data.Smb.Problem("this TV couldn't open what it was sent; send it again"))
+                    else liveRewind.takeAccountShare(item.version, o.optString("address"), o.optString("user"), o.optString("password"))
+                }
+                "test" -> if (liveRewind.shareFromAccount) liveRewind.testAccountShare(item.version)
+                    else Result.failure(com.avidviewer.tv.data.Smb.Problem("this TV doesn't have the share any more; send it again"))
+                "remove" -> { liveRewind.forgetAccountShare(); Result.success(null) }
+                else -> return@launch // something a newer website asks for
+            }
+            trail("account share ${item.action}: " + if (r.isSuccess) "done" else "failed")
+            tellShare(token, item.version, r)
+        }
+    }
+    private suspend fun tellShare(token: String, version: Long, r: Result<Long?>) {
+        val problem = r.exceptionOrNull()?.let { com.avidviewer.tv.data.DriveTest.why(it) }
+        runCatching { withContext(Dispatchers.IO) { com.avidviewer.tv.data.AccountApi.shareAck(token, version, problem, r.getOrNull()?.let { it shr 30 }, accountApi) } }
     }
 
     // ---------------- what each profile hides, to the account (Dec 7, 2026) ----------------

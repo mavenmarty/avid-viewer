@@ -229,10 +229,22 @@ object AccountApi {
     /** What the account wants on this device: playlist changes, and its profiles when they changed since [profilesHash]. */
     data class Inbox(val items: List<InboxItem>, val managed: Boolean, val profilesHash: String, val profiles: JSONArray?,
                      /** 1.15.1: the account's public key (raw P-256, base64), to lock this device's logins for the owner's browser. */
-                     val accountKey: String? = null)
+                     val accountKey: String? = null,
+                     /** The account's network share: what to do about it here, or null when there's nothing to do. */
+                     val share: ShareItem? = null)
+
+    /** [action]: set, test or remove. [payload] (set) is sealed for this device: {kind:"share", address, user, password}. */
+    data class ShareItem(val version: Long, val action: String, val payload: JSONObject?)
+
+    /** How the account's network share did on this device. [problem] is in plain words, without the address. */
+    fun shareAck(token: String, version: Long, problem: String?, freeGb: Long?, base: String = BASE) {
+        val (code, o) = call(base, "/api/tv/share/ack", JSONObject().put("version", version).put("ok", problem == null)
+            .put("problem", problem ?: JSONObject.NULL).put("freeGb", freeGb ?: JSONObject.NULL), token)
+        if (code != 200) failed(code, o)
+    }
 
     fun inbox2(token: String, profilesHash: String?, base: String = BASE): Inbox {
-        val q = profilesHash?.let { "?ph=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""
+        val q = "?share=1" + (profilesHash?.let { "&ph=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
         val (code, o) = call(base, "/api/tv/inbox$q", null, token)
         if (code != 200) failed(code, o)
         val a = o.optJSONArray("items") ?: JSONArray()
@@ -243,7 +255,8 @@ object AccountApi {
                 x.optString("localId").ifEmpty { null })
         }
         return Inbox(items, o.optBoolean("managed"), o.optString("profilesHash"), o.optJSONArray("profiles"),
-            o.optString("accountKey").ifEmpty { null })
+            o.optString("accountKey").ifEmpty { null },
+            o.optJSONObject("share")?.let { ShareItem(it.optLong("version"), it.optString("action"), it.optJSONObject("payload")) })
     }
 
     /**
