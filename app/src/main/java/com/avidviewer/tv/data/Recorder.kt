@@ -185,6 +185,7 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
         private lateinit var rec: Recording
         private var infoAt = 0L
         private var url: String? = null
+        private var writer: SharedStream.Pump.Writer? = null
 
         private fun until() = synchronized(this@Recorder) { untilOf(plan) }
         private fun over() = stopAsked || full || clock() >= until()
@@ -205,7 +206,7 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
                 this.url = url; active = active?.copy(url = url); changed()
                 // The channel first, so its beginning waits in memory while the drive or share answers.
                 val p = shared.record(url).also { pump = it }
-                val w = p.writer()
+                val w = p.writer().also { writer = it }
                 var base = ""
                 while (!over()) {
                     if (p.hopeless) { trouble = "this channel's format can't be recorded yet"; break }
@@ -248,7 +249,7 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
             return name()
         }
 
-        /** One file: from a picture until the connection is lost, the file is as big as it may be, or the show is over. */
+        /** One file: from a picture until the connection is lost for good (a new one that carries on from it goes in the same file), the file is as big as it may be, or the show is over. */
         private fun part(d: RecordingPlace, w: SharedStream.Pump.Writer, base: String, tables: ByteArray) {
             checkRoom(d); if (full) return
             val before = rec
@@ -292,7 +293,7 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
             val state = when { !rec.playable -> Recording.FAILED; full || missing > MISSING_OK_MS -> Recording.CUT; else -> Recording.DONE }
             rec = rec.copy(state = state, why = if (state == Recording.DONE) null else trouble ?: if (state == Recording.FAILED) "nothing arrived from the channel" else "it started late")
             if (d != null) { runCatching { info(d, rec) }.onFailure { note("the recording's description couldn't be saved: ${DriveTest.why(it)}") }; d.release() }
-            note("ended: ${rec.ms / 60_000} min, ${rec.bytes shr 20} MB, ${rec.parts.size} file${if (rec.parts.size == 1) "" else "s"}, " + when (state) { Recording.DONE -> "complete"; Recording.CUT -> "${missing / 1000} s missing"; else -> "nothing saved" } + (trouble?.let { " ($it)" } ?: ""))
+            note("ended: ${rec.ms / 60_000} min, ${rec.bytes shr 20} MB, ${rec.parts.size} file${if (rec.parts.size == 1) "" else "s"}, " + (writer?.joins?.takeIf { it > 0 }?.let { "went on without a repeat after $it lost connection${if (it == 1) "" else "s"}, " } ?: "") + when (state) { Recording.DONE -> "complete"; Recording.CUT -> "${missing / 1000} s missing"; else -> "nothing saved" } + (trouble?.let { " ($it)" } ?: ""))
             synchronized(this@Recorder) {
                 planned = planned.filter { it.id != plan.id }
                 if (rec.playable || stopAsked) hadEpisode(plan)
