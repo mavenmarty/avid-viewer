@@ -265,6 +265,7 @@ class Recordings(private val context: Context, private val scope: CoroutineScope
     }
 }
 
+private fun menuPress() = if (MenuKey.hasMenu) "press Menu or hold OK" else "hold OK"
 private fun size(bytes: Long) = if (bytes >= 1L shl 30) "%.1f GB".format(bytes / (1L shl 30).toDouble()) else "${bytes shr 20} MB"
 private fun length(ms: Long): String { val m = (ms + 30_000) / 60_000; return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min" }
 
@@ -328,7 +329,7 @@ fun RecordingsScreen(vm: AppViewModel) {
             item(key = "t2") { SectionTitle("Recorded", Modifier.padding(top = 10.dp)) }
             if (r.list == null && r.problem == null) item(key = "wait") { Label("Reading the list…", size = 14.sp, color = C.Soft) }
             else if (list.isEmpty() && r.problem == null) item(key = "none") {
-                Label("Nothing recorded yet. In the TV guide, press ${MenuKey.short} on a show and choose Record this show, or press ${MenuKey.short} while watching a channel.", size = 14.sp, color = C.Soft, lines = 3)
+                Label("Nothing recorded yet. In the TV guide, ${menuPress()} on a show and choose Record, or do the same while watching a channel.", size = 14.sp, color = C.Soft, lines = 3)
             }
             items(list.size, key = { "rec:" + list[it].id }) { i ->
                 val x = list[i]
@@ -451,7 +452,7 @@ fun StreamTakenDialog(vm: AppViewModel) {
 @Composable
 internal fun RecordingsBlock(vm: AppViewModel) {
     val r = vm.recordings
-    SettingBlock("Record shows", if (r.possible) "Saves shows to your USB drive or network share, to watch whenever you like. In the TV guide or while watching a channel, press ${MenuKey.short} and choose Record this show. Recordings are in Live TV, under My List. One show at a time; for MPEG-TS channels." else "This TV device doesn't have enough memory to record while it does other things.") {
+    SettingBlock("Record shows", if (r.possible) "Saves shows to your USB drive or network share, to watch whenever you like. In the TV guide or while watching a channel, ${menuPress()} and choose Record. Recordings are in Live TV, under My List. One show at a time; for MPEG-TS channels." else "This TV device doesn't have enough memory to record while it does other things.") {
         if (!r.possible) return@SettingBlock
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TvButton("On", selected = r.on, modifier = Modifier.testTag("recordings-on")) { r.turn(true) }
