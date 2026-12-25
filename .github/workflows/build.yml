@@ -72,19 +72,7 @@ jobs:
           fi
 
       - name: Usability tests (remote navigation + crash hunting)
-        run: |
-          L=app/src/main/java/com/avidviewer/tv/data/LiveCopy.kt
-          cp $L /tmp/fixed.kt; grep -v 'getQueryParameter("c")' /tmp/fixed.kt > $L
-          if gradle testDebugUnitTest --tests "com.avidviewer.tv.LiveCopyTest" > out.txt 2>&1; then echo "WITHOUT THE FIX: passed (bad)"; else echo "WITHOUT THE FIX:"; grep -A2 " FAILED\|^e: " out.txt | head; fi
-          cp /tmp/fixed.kt $L
-          fails=0
-          gradle testDebugUnitTest --tests "com.avidviewer.tv.LiveCopyTest" > out.txt 2>&1 && echo "WITH THE FIX: LiveCopyTest passed" || { fails=1; grep -A6 " FAILED\|^e: " out.txt | head -40; }
-          for i in $(seq 1 24); do
-            if gradle testDebugUnitTest --rerun --tests "com.avidviewer.tv.LiveRewindTest.pause*" > out.txt 2>&1; then echo "ROUND $i passed"; else
-              fails=$((fails+1)); echo "ROUND $i FAILED"; grep -A3 " FAILED" out.txt | head -8
-            fi
-          done
-          echo "FAILS $fails"; [ $fails = 0 ]
+        run: gradle --no-daemon testDebugUnitTest
 
       - name: Save test report
         if: always()
