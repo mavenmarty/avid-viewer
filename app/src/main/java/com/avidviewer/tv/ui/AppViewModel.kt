@@ -910,6 +910,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun sendPlaybackLog(auto: Boolean = false) {
         if (playbackLogBusy) return
+        if (!auto) playback.logSent()
         val newest = playbackLog.entries().lastOrNull()?.time ?: return
         playbackLogBusy = true
         if (!auto) playbackLogStatus = "Sending…"
@@ -1260,6 +1261,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val load = com.avidviewer.tv.data.DeviceLoad(app)
         playback.deviceLoad = { load.text() }
         playback.screenName = { screenNow }
+        playback.panelOpen = { avPanel }
         watchVideoOnScreen()
         // Nov 15: the stream is reopened when the picture sticks or the data stops (PlaybackMonitor.checkReconnect).
         playback.behindLive = { liveRewind.behind }
@@ -2826,7 +2828,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         validatorPrefs.edit().putString("kept|${p.id}", idsSig).putString("auto|${p.id}", "${counts.channels},${counts.own},${counts.matched}").apply()
         autoGuide = autoGuide.filterKeys { !it.startsWith(p.id + ":") } + byName
         withContext(Dispatchers.IO) { runCatching { store.saveAutoGuide(p.id, byName) } }
-        trail("guide: ${counts.matched} of ${counts.channels} channels matched by name, ${counts.own} have their own")
+        // No names: only how many, so the beta's logs show what matching fills in.
+        val nth = livePlaylists.indexOfFirst { it.id == p.id } + 1
+        playbackLog.add(com.avidviewer.tv.data.PlaybackLog.DEVICE, "", "Guide downloaded, playlist $nth of ${livePlaylists.size}: " +
+            "${counts.channels} channels · ${counts.own} with their own listings · ${counts.matched} matched by name")
         recordings.planAt = 0L // new episodes, or other times
         withContext(Dispatchers.IO) { store.saveGuideChannels(p.id, directory.distinctBy { it.id }) }
         guideChannelCache.remove(p.id)

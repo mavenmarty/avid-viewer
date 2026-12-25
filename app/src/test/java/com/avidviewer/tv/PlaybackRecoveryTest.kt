@@ -447,6 +447,48 @@ class PlaybackRecoveryTest {
     }
 
     @Test
+    fun aDecoderErrorIsLoggedWithWhatHappenedBeforeIt() {
+        val log = PlaybackLog(java.io.File(app.filesDir, "decoder-detail.txt").apply { delete() })
+        var t = 1_000_000L
+        val player = androidx.media3.exoplayer.ExoPlayer.Builder(app).build()
+        val m = PlaybackMonitor(player, androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(app).build(), log) { t }
+        val ev = androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime(0, androidx.media3.common.Timeline.EMPTY, 0, null, 0, androidx.media3.common.Timeline.EMPTY, 0, null, 0, 0)
+        fun fail(code: Int) = m.onPlayerError(ev, androidx.media3.common.PlaybackException("stopped", IllegalStateException("the decoder let go"), code))
+        fun detail() = log.entries().filter { it.kind == PlaybackLog.DEVICE }.map { it.text }
+        var panel = false
+        m.screenName = { "player" }
+        m.panelOpen = { panel }
+        m.started("p:ch1", live = true)
+        m.sample()
+        // A window that grows step by step is one change.
+        m.onSurfaceSizeChanged(ev, 640, 360); t += 100; m.onSurfaceSizeChanged(ev, 1920, 1080)
+        m.onVideoDecoderInitialized(ev, "OMX.MTK.VIDEO.DECODER.AVC", 0, 20)
+        t += 8_000; panel = true
+        fail(androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
+        assertEquals("only for decoder errors", emptyList<String>(), detail())
+        fail(androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_FAILED)
+        val (what, before) = detail()
+        assertTrue(what, what.startsWith("Decoder detail (the decoder failed): OMX.MTK.VIDEO.DECODER.AVC · wrong state: the decoder let go"))
+        assertEquals("Before that: screen: player with Picture & sound 0.0 s ago, decoder started 8.0 s ago, window 1920×1080 8.0 s ago", before)
+        // A broken picture is no error to the player: said again when the viewer sends the log.
+        m.logSent()
+        assertTrue(detail()[2], detail()[2].startsWith("Decoder detail (the log was sent)"))
+        // Another channel starts from nothing.
+        m.started("p:ch2", live = true); m.logSent()
+        assertEquals("Before that: nothing", detail().last())
+        player.release()
+    }
+
+    @Test
+    fun theLogSaysWhetherAPictureIsInterlaced() {
+        fun h264(sps: String) = androidx.media3.common.Format.Builder().setSampleMimeType("video/avc").setWidth(1920).setHeight(1080)
+            .setInitializationData(listOf(sps.chunked(2).map { it.toInt(16).toByte() }.toByteArray())).build()
+        assertEquals("1920×1080 progressive", PlaybackMonitor.pictureText(h264("000001674d0028f280f0044c80")))
+        assertEquals("1920×1080 interlaced", PlaybackMonitor.pictureText(h264("000001674d0028f280f00889")))
+        assertEquals("unreadable: left out", "1920×1080", PlaybackMonitor.pictureText(h264("000001")))
+    }
+
+    @Test
     fun aSkipInAMovieIsNotAFreezeUnlessItTakesLong() {
         // #49 (AVR-fe79b63a, Dec 24, 2026): each skip in a movie was logged as a freeze, and reconnected in the middle.
         val log = PlaybackLog(java.io.File(app.filesDir, "skips.txt").apply { delete() })
