@@ -58,6 +58,17 @@ fun BoxScope.AvPanel(vm: AppViewModel) {
         val name = vm.vodPlaying?.name ?: vm.channel(vm.currentKey)?.let { vm.channelName(it) } ?: ""
         Label(name + "  ·  " + (if (vm.prefs.avForAll) "changes apply to all channels" else "changes are saved for $what"), size = 12.sp)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Dec 25, 2026: record what's on; first, and the row that opens highlighted stays Screen format.
+            if (live && vm.recordingShown) {
+                val c = vm.channel(vm.currentKey)
+                val going = vm.recordings.active?.plan?.takeIf { it.channelKey == vm.currentKey }
+                val on = c?.let { vm.nowNext(it).first }
+                if (going != null) PanelButton("record-stop", "■  Stop recording") { vm.avPanel = false; vm.recordings.remove(going) }
+                else if (c != null) {
+                    if (on != null) PanelButton("record", "●  Record “${on.title}”") { vm.avPanel = false; vm.recordShow(c, on) }
+                    PanelButton("record-open", "●  Record until I stop it") { vm.avPanel = false; vm.recordOpen() }
+                }
+            }
             val format = ScreenFormat.of(choice.format) ?: ScreenFormat.AUTO
             ChoiceRow("format", "Screen format", ScreenFormat.entries, format, { it.label }, Modifier.focusRequester(first)) { vm.setScreenFormat(it) }
 

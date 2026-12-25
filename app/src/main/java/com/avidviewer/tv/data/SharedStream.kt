@@ -116,7 +116,7 @@ class SharedStream(
 
     private class Block(val offset: Long) { val bytes = ByteArray(BLOCK); var len = 0; val end get() = offset + len }
     /** One connection: where its data begins, and where it ended ([to], -1 while it's open). */
-    private class Line(val from: Long) { var to = -1L; var error: IOException? = null }
+    internal class Line(val from: Long) { var to = -1L; var error: IOException? = null }
 
     /** Reads one channel from the provider for as long as it's recorded, and connects again when it's lost. */
     inner class Pump internal constructor(val url: String) {

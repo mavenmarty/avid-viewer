@@ -420,7 +420,7 @@ fun GuideScreen(vm: AppViewModel) {
                                 },
                             color = if (isMoving) C.Surface2 else C.Surface,
                             onFocus = { focusProg = c.key to vm.nowNext(c).first },
-                            onMenu = { if (!isMoving) vm.channelMenu = c.key },
+                            onMenu = { if (!isMoving) { vm.menuProgram = null; vm.channelMenu = c.key } },
                             onClick = { if (isMoving) vm.movingChannel = null else vm.selectChannel(c.key, PlayContext.GROUP) },
                         ) {
                             // Dec 2, 2026 (owner): no channel numbers (they mean nothing once playlists are mixed); the arrow shows while moving.
@@ -502,11 +502,15 @@ fun GuideScreen(vm: AppViewModel) {
                                         // Keep the remembered time if it falls in this program; otherwise it moves here.
                                         if (anchor < a || anchor >= b) anchor = a
                                     },
-                                    onMenu = { vm.channelMenu = c.key },
+                                    onMenu = { vm.menuProgram = p; vm.channelMenu = c.key },
                                     onClick = { vm.selectChannel(c.key, PlayContext.GROUP) },
                                 ) {
                                     Column(Modifier.padding(horizontal = 8.dp)) {
-                                        Label((if (p.isNew && !aired) "NEW · " else "") + p.title, size = 12.sp, color = if (aired) C.Muted else C.Text, weight = FontWeight.SemiBold)
+                                        // Red dot: set to record, or being recorded.
+                                        Row {
+                                            if (!aired && vm.recordingShown && vm.recordings.isSet(c.key, p) != null) Label("● ", size = 12.sp, color = C.Live, weight = FontWeight.Bold, modifier = Modifier.testTag("rec-dot"))
+                                            Label((if (p.isNew && !aired) "NEW · " else "") + p.title, size = 12.sp, color = if (aired) C.Muted else C.Text, weight = FontWeight.SemiBold)
+                                        }
                                         Label("${vm.fmtTime(p.start)} – ${vm.fmtTime(p.end)}", size = 12.sp, color = if (aired) C.Muted.copy(alpha = 0.7f) else C.Muted)
                                     }
                                 }
@@ -568,6 +572,15 @@ fun ChannelOptionsDialog(vm: AppViewModel) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Label(listOf(vm.groupName(vm.selectedGroup ?: c.group), if (pos >= 0) "${pos + 1} of ${list.size}" else "", vm.playlistName(c)).filter { it.isNotBlank() }.joinToString(" · "), size = 13.sp, color = C.Soft, lines = 2)
                 val versions = vm.versionsOfChannel(key)
+                // Dec 25, 2026: the show Menu was pressed on, or on a channel's name what's on now.
+                val show = (vm.menuProgram ?: vm.nowNext(c).first)?.takeIf { it.end > vm.now }
+                if (vm.recordingShown && show != null) {
+                    val set = vm.recordings.isSet(key, show)
+                    val going = vm.recordings.active?.plan?.takeIf { it.channelKey == key && (it.id == set?.id || it.open && show.start <= vm.now) }
+                    if (going != null) OptionRow("■  Stop recording", Modifier.testTag("record-stop")) { vm.channelMenu = null; vm.recordings.remove(going) }
+                    else if (set != null) OptionRow("✕  Don't record “${show.title}”", Modifier.testTag("record-remove")) { vm.channelMenu = null; vm.recordings.remove(set) }
+                    else OptionRow("●  Record “${show.title}”", Modifier.testTag("record-show")) { vm.channelMenu = null; vm.recordAsk = key to show }
+                }
                 // Nov 29, 2026 (owner): choose which version plays, like Movies and Series.
                 if (versions.size > 1) OptionRow("⇄  Versions (${versions.size})   now: " + vm.versionText(versions[vm.versionNowPlaying(key) ?: vm.preferredVersion(key)]),
                     Modifier.testTag("channel-versions")) { vm.channelMenu = null; vm.channelVersionPicker = key }
@@ -823,7 +836,7 @@ private fun GuideSearchResults(vm: AppViewModel, modifier: Modifier) {
         if (chHits.isEmpty()) item { Label("No channels match.", size = 13.sp, modifier = Modifier.padding(start = 4.dp)) }
         itemsIndexed(chHits, key = { i, c -> "c$i-${c.key}" }) { _, c ->
             val now = vm.nowNext(c).first
-            Focusable(Modifier.fillMaxWidth().height(50.dp), onMenu = { vm.channelMenu = c.key }, onClick = { vm.tuneAnywhere(c.key) }) {
+            Focusable(Modifier.fillMaxWidth().height(50.dp), onMenu = { vm.menuProgram = null; vm.channelMenu = c.key }, onClick = { vm.tuneAnywhere(c.key) }) {
                 Spacer(Modifier.width(8.dp))
                 ChannelBadge(vm.channelName(c), c.logo, 32.dp)
                 Column(Modifier.padding(horizontal = 10.dp).weight(1f)) {

@@ -185,7 +185,7 @@ fun PlaylistTree(vm: AppViewModel) {
     val treePlaylists = if (vm.oneLive) listOfNotNull(vm.activePlaylist()) else vm.livePlaylists
     /** The keys of the list's items, in order: the same keys the items below are given. */
     fun treeKeys(): List<String> = buildList {
-        add("tfav"); vm.shownLists.forEach { add("tl-" + it.id) }; add("ttitle")
+        add("tfav"); if (vm.recordingShown) add("trec"); vm.shownLists.forEach { add("tl-" + it.id) }; add("ttitle")
         if (vm.livePlaylists.isEmpty()) add("tempty")
         treePlaylists.forEach { p ->
             add("pl-" + p.id)
@@ -198,7 +198,7 @@ fun PlaylistTree(vm: AppViewModel) {
     // R-4: opens scrolled to the category being come back from, instead of drawing from the top and jumping.
     val treeState = remember {
         val k = vm.navFocusKey
-        val item = if (k == null) -1 else treeKeys().indexOf(when { k == FAV_GROUP -> "tfav"; isListGroup(k) -> "tl-" + k.removePrefix(LIST_PREFIX); else -> "g-$active-$k" })
+        val item = if (k == null) -1 else treeKeys().indexOf(when { k == FAV_GROUP -> "tfav"; k == REC_KEY -> "trec"; isListGroup(k) -> "tl-" + k.removePrefix(LIST_PREFIX); else -> "g-$active-$k" })
         androidx.compose.foundation.lazy.LazyListState(if (item > 3) item - 3 else 0)
     }
     // Leaving the screen while it had the highlight must not leave "in the playlist list" set (NAV-03):
@@ -210,7 +210,7 @@ fun PlaylistTree(vm: AppViewModel) {
         if (k != null) {
             // Found by key in the list's own item keys (no counting of header rows, NAV-13). Nov 28, 2026: the
             // playlist's categories may still be loading: wait for them (up to ~2 s) instead of going to the top.
-            val want = when { k == FAV_GROUP -> "tfav"; isListGroup(k) -> "tl-" + k.removePrefix(LIST_PREFIX); else -> "g-$active-$k" }
+            val want = when { k == FAV_GROUP -> "tfav"; k == REC_KEY -> "trec"; isListGroup(k) -> "tl-" + k.removePrefix(LIST_PREFIX); else -> "g-$active-$k" }
             vm.trail("tree want=$want keys=${treeKeys().size}")
             for (f in 0 until 120) {
                 val item = treeKeys().indexOf(want)
@@ -240,6 +240,15 @@ fun PlaylistTree(vm: AppViewModel) {
                 Column(Modifier.weight(1f)) {
                     Label("My List", size = 14.sp, color = C.Text, weight = FontWeight.SemiBold)
                     Label("${vm.prefs.favorites.size} channels · all playlists", size = 12.sp)
+                }
+            }
+        }
+        if (vm.recordingShown) item(key = "trec") {
+            Focusable(Modifier.fillMaxWidth().height(44.dp).navFocusTarget(vm, REC_KEY).testTag("tree-recordings"), color = C.Surface, onClick = { vm.openRecordings() }) {
+                Text("●", color = C.Live, fontSize = 14.sp, modifier = Modifier.padding(start = 10.dp, end = 8.dp))
+                Column(Modifier.weight(1f)) {
+                    Label("Recordings", size = 14.sp, color = C.Text, weight = FontWeight.SemiBold)
+                    Label(recordingsLine(vm), size = 12.sp)
                 }
             }
         }
@@ -294,6 +303,11 @@ fun PlaylistTree(vm: AppViewModel) {
     }
 }
 
+private fun recordingsLine(vm: AppViewModel): String {
+    val r = vm.recordings
+    return if (r.active != null) "Recording now" else if (r.planned.isNotEmpty()) "${r.planned.size} set to record" else r.list?.let { if (it.isEmpty()) "Nothing yet" else "${it.size} recorded" } ?: "Shows you recorded"
+}
+
 /** Third level: the menu is hidden and the active playlist's categories are the left navigation. */
 @Composable
 fun GroupNav(vm: AppViewModel) {
@@ -303,14 +317,14 @@ fun GroupNav(vm: AppViewModel) {
     /** The keys of the list's items, in order: the same keys the items below are given. */
     fun navKeys(): List<String> = buildList {
         // Nov 29, 2026 (owner): like Movies and Series: Search, My List, your lists, then the categories.
-        add("search"); add("fav"); vm.shownLists.forEach { add("list-" + it.id) }
+        add("search"); add("fav"); if (vm.recordingShown) add("rec"); vm.shownLists.forEach { add("list-" + it.id) }
         add("newlist"); add("title"); groups.forEach { add("g:" + it.raw) }
     }
     // R-4: a current category further down than a screenful opens already scrolled to it (it used to draw from the
     // top and then jump there). Nearer the top nothing changes: it's on screen either way.
     val navState = remember {
         val k = vm.navFocusKey ?: vm.selectedGroup
-        val item = k?.let { navKeys().indexOf(when { it == FAV_GROUP -> "fav"; isListGroup(it) -> "list-" + it.removePrefix(LIST_PREFIX); else -> "g:$it" }) } ?: -1
+        val item = k?.let { navKeys().indexOf(when { it == FAV_GROUP -> "fav"; it == REC_KEY -> "rec"; isListGroup(it) -> "list-" + it.removePrefix(LIST_PREFIX); else -> "g:$it" }) } ?: -1
         androidx.compose.foundation.lazy.LazyListState(if (item >= 12) item - 3 else 0)
     }
     // Re-order mode: keep the moving category on screen as it moves.
@@ -328,7 +342,7 @@ fun GroupNav(vm: AppViewModel) {
     LaunchedEffect(vm.navFocusKey) {
         val k = vm.navFocusKey ?: return@LaunchedEffect
         // Found by key in the list's own item keys (no counting of header rows, NAV-13).
-        val item = navKeys().indexOf(when { k == FAV_GROUP -> "fav"; isListGroup(k) -> "list-" + k.removePrefix(LIST_PREFIX); else -> "g:$k" })
+        val item = navKeys().indexOf(when { k == FAV_GROUP -> "fav"; k == REC_KEY -> "rec"; isListGroup(k) -> "list-" + k.removePrefix(LIST_PREFIX); else -> "g:$k" })
             .coerceAtLeast(0)
         val vis = navState.layoutInfo.visibleItemsInfo.map { it.index }
         if (vis.isEmpty() || item < vis.first() || item > vis.last()) scope.launch { navState.scrollToItem((item - 3).coerceAtLeast(0)) }
@@ -360,6 +374,18 @@ fun GroupNav(vm: AppViewModel) {
                 Glyph("★", C.Accent, 14.sp, Modifier.padding(start = 10.dp, end = 6.dp))
                 Label("My List", size = 14.sp, color = if (on) C.Text else C.Accent, weight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Label("${vm.prefs.favorites.size}", size = 12.sp, modifier = Modifier.padding(end = 10.dp))
+            }
+        }
+        if (vm.recordingShown) item(key = "rec") {
+            Focusable(
+                modifier = Modifier.fillMaxWidth().height(38.dp).navFocusTarget(vm, REC_KEY).testTag("nav-recordings")
+                    // ▶ opens it, as it does a category.
+                    .onPreviewKeyEvent { e -> (e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight && e.nativeKeyEvent.repeatCount == 0).also { if (it) vm.openRecordings() } },
+                color = Color.Transparent, onClick = { vm.openRecordings() },
+            ) {
+                Glyph("●", C.Live, 14.sp, Modifier.padding(start = 10.dp, end = 6.dp))
+                Label("Recordings", size = 14.sp, color = C.Accent, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                vm.recordings.list?.size?.let { Label("$it", size = 12.sp, modifier = Modifier.padding(end = 10.dp)) }
             }
         }
         items(vm.shownLists, key = { "list-" + it.id }) { l ->
