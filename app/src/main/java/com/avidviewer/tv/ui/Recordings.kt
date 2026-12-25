@@ -54,6 +54,8 @@ import com.avidviewer.tv.data.Program
 import com.avidviewer.tv.data.Recorder
 import com.avidviewer.tv.data.Recording
 import com.avidviewer.tv.data.RecordingPlace
+import com.avidviewer.tv.data.SeriesPlan
+import com.avidviewer.tv.data.SeriesRule
 import com.avidviewer.tv.data.VodItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -81,6 +83,11 @@ class Recordings(private val context: Context, private val scope: CoroutineScope
     var active by mutableStateOf(recorder.active); private set
     var planned by mutableStateOf(recorder.planned); private set
     var missed by mutableStateOf(recorder.missed); private set
+    /** Shows whose new episodes are all recorded, and the episodes of them that can't be. */
+    var series by mutableStateOf(recorder.series); private set
+    var skipped by mutableStateOf(recorder.skipped); private set
+    /** When the guide is looked through for new episodes next (the device's running time); 0: now. At first, once the start is over. */
+    @Volatile var planAt = android.os.SystemClock.elapsedRealtime() + 20_000L
     /** What's on the drive or share; null until it was read. */
     var list by mutableStateOf<List<Recording>?>(null); private set
     /** Why the list can't be read, the end of a sentence. */
@@ -108,7 +115,7 @@ class Recordings(private val context: Context, private val scope: CoroutineScope
 
     private fun changed() {
         val was = active
-        active = recorder.active; planned = recorder.planned; missed = recorder.missed
+        active = recorder.active; planned = recorder.planned; missed = recorder.missed; series = recorder.series; skipped = recorder.skipped
         val a = active
         if (a == null) { needsStream = null; takesStream = null }
         else {
@@ -116,7 +123,8 @@ class Recordings(private val context: Context, private val scope: CoroutineScope
             if (a.inUse && asked != a.plan.id && usesSameStream(a.plan)) { asked = a.plan.id; needsStream = a.plan }
             if (!a.inUse) needsStream = null
         }
-        if (was != null && was.plan.id != a?.plan?.id) load()
+        // An episode that failed may be on again later.
+        if (was != null && was.plan.id != a?.plan?.id) { load(); planAt = 0L }
     }
     /** Whether the viewer is watching something else from the playlist [Planned] needs. */
     var usesSameStream: (Planned) -> Boolean = { false }
@@ -162,9 +170,10 @@ class Recordings(private val context: Context, private val scope: CoroutineScope
     private fun begin(p: Planned, done: String) {
         val other = recorder.clash(p)
         if (other != null) { say("“${other.title}” is set to record at that time. One show can be recorded at a time."); return }
+        val gives = recorder.displaced(p)
         if (!recorder.set(p)) return
-        planned = recorder.planned; active = recorder.active
-        say(done)
+        planned = recorder.planned; active = recorder.active; planAt = 0L
+        say(done + (gives?.let { " “${it.title}” is at the same time: a later airing is recorded if there is one." } ?: ""))
         // Told now rather than at the show's time that there's nowhere to save it.
         if (p.from > System.currentTimeMillis()) scope.launch {
             withContext(Dispatchers.IO) { runCatching { RecordingPlace.current(context).let { try { it.freeBytes() } finally { it.release() } } } }
@@ -172,8 +181,21 @@ class Recordings(private val context: Context, private val scope: CoroutineScope
         }
     }
 
+    fun recordEvery(rule: SeriesRule) {
+        recorder.addSeries(rule); series = recorder.series
+        say("Every new episode of “${rule.title}” will be recorded.")
+        scope.launch {
+            withContext(Dispatchers.IO) { runCatching { RecordingPlace.current(context).let { try { it.freeBytes() } finally { it.release() } } } }
+                .onFailure { say("Set to record, but the app can't save it yet: ${DriveTest.why(it)}.") }
+        }
+    }
+    fun stopEvery(rule: SeriesRule) { recorder.removeSeries(rule.id); series = recorder.series; planned = recorder.planned; skipped = recorder.skipped; planAt = 0L; note("every new episode of a show was turned off"); say("New episodes of “${rule.title}” won't be recorded any more. Recorded ones are kept.") }
+    /** The episode that gave way, by hand after all: the other one gives way when it's planned the same way. */
+    fun recordSkipped(s: SeriesPlan.Skipped) = begin(s.plan.copy(id = java.util.UUID.randomUUID().toString().take(12), series = "", askedAt = System.currentTimeMillis()), "“${s.plan.title}” is set to record.")
+    internal fun noteSeries(text: String) = note("every new episode of a show was set: $text")
+
     /** Stops [p], or takes it off the list. */
-    fun remove(p: Planned) { val going = active?.plan?.id == p.id; recorder.remove(p.id); if (!going) { planned = recorder.planned; missed = recorder.missed }; say(if (going) "Recording stopped. What was saved is kept." else "“${p.title}” won't be recorded.") }
+    fun remove(p: Planned) { val going = active?.plan?.id == p.id; recorder.remove(p.id); if (!going) { planned = recorder.planned; missed = recorder.missed; planAt = 0L }; say(if (going) "Recording stopped. What was saved is kept." else "“${p.title}” won't be recorded.") }
 
     // ---- the list ----
     fun load() {
@@ -288,12 +310,14 @@ fun RecordingsScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { r.load(); r.tryPlace() }
     var menuFor by remember { mutableStateOf<Recording?>(null) }
     var planFor by remember { mutableStateOf<Planned?>(null) }
+    var skipFor by remember { mutableStateOf<SeriesPlan.Skipped?>(null) }
+    var seriesFor by remember { mutableStateOf<SeriesRule?>(null) }
     val list = r.list.orEmpty().filter { x -> r.active?.plan?.id != x.id || x.playable }
     val state = rememberLazyListState()
     val requesters = remember { HashMap<String, FocusRequester>() }
     fun fr(id: String) = requesters.getOrPut(id) { FocusRequester() }
     var focused by remember { mutableStateOf<String?>(null) }
-    val keys = r.planned.map { it.id } + r.missed.map { "missed:" + it.id } + list.map { "rec:" + it.id }
+    val keys = r.planned.map { it.id } + r.skipped.map { "skip:" + it.plan.id } + r.missed.map { "missed:" + it.id } + r.series.map { "series:" + it.id } + list.map { "rec:" + it.id }
     val now = remember { arrayOf(keys) }.also { it[0] = keys }
     // The row come back to, else the first one; the button when there's nothing yet. The list is read in the background,
     // so a row that comes later still gets it, unless the viewer has moved.
@@ -301,7 +325,7 @@ fun RecordingsScreen(vm: AppViewModel) {
     LaunchedEffect(r.focusTick, r.list == null, keys.firstOrNull()) {
         val want = r.focusId?.let { "rec:$it" }?.takeIf { it in keys } ?: keys.firstOrNull()?.takeIf { focused == null || focused == BACK && vm.lastKeyAt < opened } ?: BACK.takeIf { focused == null } ?: return@LaunchedEffect
         val i = keys.indexOf(want)
-        if (i > 3) state.scrollToItem(i)
+        if (i > 3) state.scrollToItem(i + if (want.startsWith("rec:") && r.series.isNotEmpty()) 1 else 0)
         focusWhenReady(vm, isFocused = { focused == want }) { runCatching { fr(want).requestFocus() }.isSuccess }
         if (r.focusId != null && want != BACK) r.focusId = null
     }
@@ -315,16 +339,26 @@ fun RecordingsScreen(vm: AppViewModel) {
         }
         r.problem?.let { Label("The recordings can't be reached: $it.", size = 14.sp, color = C.Accent, lines = 2, modifier = Modifier.testTag("recordings-problem")) }
         LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 24.dp), modifier = Modifier.testTag("recordings-list")) {
-            if (r.planned.isNotEmpty() || r.missed.isNotEmpty()) item(key = "t1") { SectionTitle("Set to record", Modifier.padding(top = 4.dp)) }
+            if (r.planned.isNotEmpty() || r.skipped.isNotEmpty() || r.missed.isNotEmpty()) item(key = "t1") { SectionTitle("Set to record", Modifier.padding(top = 4.dp)) }
             items(r.planned.size, key = { r.planned[it].id }) { i ->
                 val p = r.planned[i]
                 val going = r.active?.takeIf { it.plan.id == p.id }
-                RecRow(row(p.id), p.title, listOfNotNull(p.channel, if (going != null) (if (p.open) "until you stop it" else "until ${vm.fmtTime(going.until)}") else "${vm.dayLabel(p.airStart)} ${vm.fmtTime(p.airStart)} – ${vm.fmtTime(p.airEnd)}").joinToString(" · "),
-                    if (going == null) "Set" else if (going.trouble != null) "Not recording right now: ${going.trouble}" else "● Recording · ${length(going.ms)} · ${size(going.bytes)}", going != null, onMenu = { planFor = p }) { planFor = p }
+                RecRow(row(p.id), p.title + episodeName(p.subtitle), listOfNotNull(p.channel, if (going != null) (if (p.open) "until you stop it" else "until ${vm.fmtTime(going.until)}") else "${vm.dayLabel(p.airStart)} ${vm.fmtTime(p.airStart)} – ${vm.fmtTime(p.airEnd)}").joinToString(" · "),
+                    if (going == null) (if (p.series.isEmpty()) "Set" else "Set · every new episode") else if (going.trouble != null) "Not recording right now: ${going.trouble}" else "● Recording · ${length(going.ms)} · ${size(going.bytes)}", going != null, onMenu = { planFor = p }) { planFor = p }
+            }
+            items(r.skipped.size, key = { "skip:" + r.skipped[it].plan.id }) { i ->
+                val s = r.skipped[i]
+                RecRow(row("skip:" + s.plan.id), s.plan.title + episodeName(s.plan.subtitle), "${s.plan.channel} · ${vm.dayLabel(s.plan.airStart)} ${vm.fmtTime(s.plan.airStart)}", "Won't be recorded: “${s.by}” is at the same time", false, onMenu = { skipFor = s }) { skipFor = s }
             }
             items(r.missed.size, key = { "missed:" + r.missed[it].id }) { i ->
                 val p = r.missed[i]
                 RecRow(row("missed:" + p.id), p.title, "${p.channel} · ${vm.dayLabel(p.airStart)} ${vm.fmtTime(p.airStart)}", "Not recorded", false, onMenu = { r.remove(p) }) { r.remove(p) }
+            }
+            if (r.series.isNotEmpty()) item(key = "t3") { SectionTitle("Every new episode", Modifier.padding(top = 10.dp)) }
+            items(r.series.size, key = { "series:" + r.series[it].id }) { i ->
+                val s = r.series[i]
+                val next = r.planned.firstOrNull { it.series == s.id }
+                RecRow(row("series:" + s.id), s.title, s.channel, if (next != null) "Next: ${vm.dayLabel(next.airStart)} ${vm.fmtTime(next.airStart)}" else "No new episode in the guide yet", false, onMenu = { seriesFor = s }) { seriesFor = s }
             }
             item(key = "t2") { SectionTitle("Recorded", Modifier.padding(top = 10.dp)) }
             if (r.list == null && r.problem == null) item(key = "wait") { Label("Reading the list…", size = 14.sp, color = C.Soft) }
@@ -340,6 +374,23 @@ fun RecordingsScreen(vm: AppViewModel) {
         }
     }
     menuFor?.let { x -> RecordingMenu(vm, x) { menuFor = null } }
+    skipFor?.let { s ->
+        AlertDialog(onDismissRequest = { skipFor = null }, containerColor = C.Surface, title = { Text(s.plan.title, color = C.Text, fontWeight = FontWeight.Bold) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Label("“${s.by}” is recorded at the same time, and one show can be recorded at a time. The guide has no later airing of this episode yet.", size = 13.sp, color = C.Soft, lines = 3)
+                OptionRow("●  Record this one instead", Modifier.testTag("skip-instead")) { skipFor = null; r.recordSkipped(s) }
+            } },
+            confirmButton = { TvButton("Close", primary = true) { skipFor = null } })
+    }
+    seriesFor?.let { s ->
+        AlertDialog(onDismissRequest = { seriesFor = null }, containerColor = C.Surface, title = { Text(s.title, color = C.Text, fontWeight = FontWeight.Bold) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val set = r.planned.filter { it.series == s.id }
+                Label(s.channel + " · " + (if (set.isEmpty()) "no new episode in the guide yet" else "${set.size} episode${if (set.size == 1) "" else "s"} set in the coming days"), size = 13.sp, color = C.Soft, lines = 2)
+                OptionRow("✕  Stop recording every new episode", Modifier.testTag("series-stop")) { seriesFor = null; r.stopEvery(s) }
+            } },
+            confirmButton = { TvButton("Close", primary = true) { seriesFor = null } })
+    }
     planFor?.let { p ->
         val going = r.active?.plan?.id == p.id
         AlertDialog(onDismissRequest = { planFor = null }, containerColor = C.Surface, title = { Text(p.title, color = C.Text, fontWeight = FontWeight.Bold) },
@@ -347,12 +398,14 @@ fun RecordingsScreen(vm: AppViewModel) {
                 Label(p.channel, size = 13.sp, color = C.Soft)
                 if (going) OptionRow("▶  Watch the channel") { planFor = null; vm.watchRecording(p) }
                 OptionRow(if (going) "■  Stop recording" else "✕  Don't record this show", Modifier.testTag("plan-remove")) { planFor = null; r.remove(p) }
+                r.series.firstOrNull { it.id == p.series }?.let { s -> OptionRow("✕  Stop recording every new episode", Modifier.testTag("plan-series-stop")) { planFor = null; r.stopEvery(s) } }
             } },
             confirmButton = { TvButton("Close", primary = true) { planFor = null } })
     }
 }
 
 private const val BACK = "back"
+private fun episodeName(s: String?) = s?.lineSequence()?.first()?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
 
 @Composable
 private fun RecRow(modifier: Modifier, title: String, about: String, note: String, going: Boolean, onMenu: () -> Unit, onClick: () -> Unit) {
@@ -382,6 +435,7 @@ fun RecordingMenu(vm: AppViewModel, x: Recording, close: () -> Unit) {
                 if (x.playable) OptionRow(if (at > 0) "▶  Resume" else "▶  Play") { close(); vm.playRecording(x) }
                 if (x.playable && at > 0) OptionRow("↺  From the beginning", Modifier.testTag("rec-restart")) { close(); vm.playRecording(x, fromStart = true) }
                 if (going != null) OptionRow("■  Stop recording") { close(); r.remove(going) }
+                else if (r.recorder.byAnother(x)) Label("Another TV is recording it. It can be deleted here once that's done.", size = 13.sp, color = C.Soft, lines = 2, modifier = Modifier.testTag("rec-other-tv"))
                 else OptionRow("🗑  Delete…", Modifier.testTag("rec-delete")) { sure = true }
             }
         } },
@@ -400,16 +454,25 @@ fun RecordDialog(vm: AppViewModel) {
     var late by remember { mutableIntStateOf(r.lateMin) }
     val go = remember { FocusRequester() }
     val on = p.start <= vm.now
+    val every = vm.recordEvery
+    var look by remember { mutableStateOf<Pair<SeriesPlan.How, Int>?>(null) }
+    LaunchedEffect(key, p) { if (every) look = vm.seriesLook(c, p) }
     AlertDialog(onDismissRequest = { vm.recordAsk = null }, containerColor = C.Surface, modifier = Modifier.testTag("record-dialog"),
-        title = { Text("Record “${p.title}”", color = C.Text, fontWeight = FontWeight.Bold) },
+        title = { Text(if (every) "Record every new episode of “${p.title}”" else "Record “${p.title}”", color = C.Text, fontWeight = FontWeight.Bold) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Label("${vm.channelName(c)} · ${vm.dayLabel(p.start)} ${vm.fmtTime(p.start)} – ${vm.fmtTime(p.end)}", size = 14.sp, color = C.Soft, lines = 2)
-            if (on) Label("It's on now, so the recording starts from this moment.", size = 13.sp, color = C.Soft, lines = 2)
+            if (every) Label(when (look?.first) {
+                null -> "Looking in the guide…"
+                SeriesPlan.How.MARKED -> look!!.second.let { n -> "This channel's guide marks what's new. " + if (n == 0) "It has no new episode in the coming days yet." else "It has $n new in the coming days." }
+                SeriesPlan.How.ONCE -> "This channel's guide doesn't mark what's new, so each episode is recorded once, older ones included."
+                SeriesPlan.How.TIME -> "This channel's guide doesn't tell episodes apart, so the show is recorded whenever it's on around ${vm.fmtTime(p.start)}."
+            }, size = 13.sp, color = C.Text, lines = 3, modifier = Modifier.testTag("series-how"))
+            if (on && !every) Label("It's on now, so the recording starts from this moment.", size = 13.sp, color = C.Soft, lines = 2)
             else MinutesRow("Start early", EARLY, early) { early = it }
             MinutesRow("End late", LATE, late) { late = it }
-            if (!on) Label("Leave the TV device plugged in and connected. Starting a recording while it sleeps is still being tested.", size = 12.sp, lines = 2)
+            if (!on || every) Label("Leave the TV device plugged in and connected. Starting a recording while it sleeps is still being tested.", size = 12.sp, lines = 2)
         } },
-        confirmButton = { TvButton("Record", primary = true, modifier = Modifier.focusRequester(go).testTag("record-go")) { vm.recordAsk = null; vm.recordShow(c, p, early, late) } },
+        confirmButton = { TvButton("Record", primary = true, modifier = Modifier.focusRequester(go).testTag("record-go")) { vm.recordAsk = null; if (every) vm.recordEveryNew(c, p, early, late) else vm.recordShow(c, p, early, late) } },
         dismissButton = { TvButton("Cancel") { vm.recordAsk = null } })
     LaunchedEffect(key) { focusWhenReady(vm) { runCatching { go.requestFocus() }.isSuccess } }
 }
@@ -452,7 +515,7 @@ fun StreamTakenDialog(vm: AppViewModel) {
 @Composable
 internal fun RecordingsBlock(vm: AppViewModel) {
     val r = vm.recordings
-    SettingBlock("Record shows", if (r.possible) "Saves shows to your USB drive or network share, to watch whenever you like. In the TV guide or while watching a channel, ${menuPress()} and choose Record. Recordings are in Live TV, under My List. One show at a time; for MPEG-TS channels." else "This TV device doesn't have enough memory to record while it does other things.") {
+    SettingBlock("Record shows", if (r.possible) "Saves shows to your USB drive or network share, to watch whenever you like. In the TV guide or while watching a channel, ${menuPress()} and choose Record. Recordings are in Live TV, under My List. One show at a time; for MPEG-TS channels. For new episodes, open the app at least once a week, so it has the guide." else "This TV device doesn't have enough memory to record while it does other things.") {
         if (!r.possible) return@SettingBlock
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TvButton("On", selected = r.on, modifier = Modifier.testTag("recordings-on")) { r.turn(true) }

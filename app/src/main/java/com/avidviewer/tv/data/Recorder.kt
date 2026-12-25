@@ -31,6 +31,12 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
     @Volatile var planned: List<Planned> = load("planned"); private set
     /** Set, and never started: the TV was off. */
     @Volatile var missed: List<Planned> = load("missed"); private set
+    /** Shows whose new episodes are all recorded, in the order they were chosen. */
+    @Volatile var series: List<SeriesRule> = loadList("series") { SeriesRule.of(it) }; private set
+    /** Episodes of [series] that can't be recorded: another show is at the same time. */
+    @Volatile var skipped: List<SeriesPlan.Skipped> = emptyList(); private set
+    /** Episodes recorded or turned down before ([SeriesPlan.episode]), oldest first. */
+    private var episodes: List<String> = runCatching { JSONArray(Crypto.decrypt(saved.getString("episodes", "").orEmpty())).let { a -> List(a.length()) { a.getString(it) } } }.getOrDefault(emptyList())
     /** Something above changed, or a recording was finished; any thread. */
     var onChange: (() -> Unit)? = null
     /** Told about things worth a line in the playback log (never a name). Kept while nobody listens. */
@@ -43,11 +49,13 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
     private var job: Job? = null
     val busy: Boolean get() = synchronized(this) { job != null }
 
-    private fun load(key: String): List<Planned> = runCatching { JSONArray(Crypto.decrypt(saved.getString(key, "").orEmpty())).let { a -> List(a.length()) { Planned.of(a.getJSONObject(it)) } } }.getOrDefault(emptyList())
+    private fun load(key: String): List<Planned> = loadList(key) { Planned.of(it) }
+    private fun <T> loadList(key: String, of: (JSONObject) -> T): List<T> = runCatching { JSONArray(Crypto.decrypt(saved.getString(key, "").orEmpty())).let { a -> List(a.length()) { of(a.getJSONObject(it)) } } }.getOrDefault(emptyList())
     // Encrypted: a channel's address has the provider's login in it.
     private fun save() {
         fun j(l: List<Planned>) = Crypto.encrypt(JSONArray(l.map { it.toJson() }).toString())
-        saved.edit().putString("planned", j(planned)).putString("missed", j(missed)).commit()
+        saved.edit().putString("planned", j(planned)).putString("missed", j(missed))
+            .putString("series", Crypto.encrypt(JSONArray(series.map { it.toJson() }).toString())).putString("episodes", Crypto.encrypt(JSONArray(episodes).toString())).commit()
     }
     private fun changed() { onChange?.invoke() }
     internal fun note(text: String) {
@@ -57,14 +65,19 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
     }
 
     // ---- what's set ----
+    private fun overlaps(a: Planned, b: Planned) = a.id != b.id && a.airStart < b.airEnd && b.airStart < a.airEnd
+    /** Planned by [series] and not begun: gives way to a show set by hand. */
+    private fun givesWay(p: Planned) = p.series.isNotEmpty() && p.id != active?.plan?.id
     /** The show already set for part of the same time (its own times, not the extra minutes). */
-    fun clash(p: Planned): Planned? = planned.firstOrNull { it.id != p.id && it.airStart < p.airEnd && p.airStart < it.airEnd }
+    fun clash(p: Planned): Planned? = planned.firstOrNull { overlaps(it, p) && !givesWay(it) }
+    /** The planned episode that [p], set by hand, takes the time of. */
+    fun displaced(p: Planned): Planned? = planned.firstOrNull { overlaps(it, p) && givesWay(it) }
 
     /** Sets [p] to record, or starts it when it's time. False: another one is set for that time ([clash]). */
     fun set(p: Planned): Boolean {
         synchronized(this) {
             if (clash(p) != null) return false
-            planned = (planned.filter { it.id != p.id } + p).sortedBy { it.from }; save()
+            planned = (planned.filter { it.id != p.id && !(overlaps(it, p) && givesWay(it)) } + p).sortedBy { it.from }; save()
         }
         note(if (p.from > clock()) "a show was set, ${(p.from - clock()) / 60_000} min ahead" else "started by hand" + if (p.open) ", without an end" else "")
         fire(); changed()
@@ -74,8 +87,47 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
     /** Takes [id] off the list; stops it when it's being recorded (what was saved is kept). */
     fun remove(id: String) {
         synchronized(this) { val j = job; if (j?.plan?.id == id) { j.stopAsked = true; j.interrupt(); return } }
-        synchronized(this) { planned = planned.filter { it.id != id }; missed = missed.filter { it.id != id }; save() }
+        synchronized(this) { planned.firstOrNull { it.id == id }?.takeIf { it.series.isNotEmpty() }?.let(::hadEpisode); planned = planned.filter { it.id != id }; missed = missed.filter { it.id != id }; save() }
         arm(); changed()
+    }
+
+    private fun hadEpisode(p: Planned) { val key = SeriesPlan.episode(p.title, p.subtitle, p.airStart); episodes = (episodes - key + key).takeLast(600) }
+
+    /** Channels have other keys now (old to new). */
+    fun rename(m: Map<String, String>) {
+        synchronized(this) {
+            if (series.none { it.channelKey in m } && planned.none { it.channelKey in m }) return
+            series = series.map { r -> m[r.channelKey]?.let { r.copy(channelKey = it) } ?: r }; planned = planned.map { p -> m[p.channelKey]?.let { p.copy(channelKey = it) } ?: p }
+            save()
+        }
+        changed()
+    }
+
+    // ---- every new episode ----
+    fun addSeries(r: SeriesRule) { synchronized(this) { series = series.filter { it.id != r.id } + r; save() }; changed() }
+    /** No more episodes; one being recorded goes on. */
+    fun removeSeries(id: String) {
+        synchronized(this) { series = series.filter { it.id != id }; planned = planned.filter { it.series != id || it.id == job?.plan?.id }; skipped = skipped.filter { it.plan.series != id }; save() }
+        arm(); changed()
+    }
+    /** Plans the episodes from the guide as it is now ([guide]: [SeriesPlan.plan]); [rules]: the same ones with their channels as they are now. */
+    fun planSeries(rules: List<SeriesRule>, guide: Map<String, List<Program>>) {
+        val new: Boolean
+        synchronized(this) {
+            val now = clock()
+            val fresh = rules.associateBy { it.id }
+            val list = series.map { fresh[it.id] ?: it }
+            val going = job?.plan?.id
+            val (was, fixed) = planned.partition { it.series.isNotEmpty() && it.id != going }
+            // Over and never begun: [fire] says so.
+            val over = was.filter { it.until <= now }
+            val r = SeriesPlan.plan(list, guide, fixed, was - over.toSet(), episodes.toSet(), now)
+            val next = (fixed + over + r.planned).sortedBy { it.from }
+            new = next != planned || r.skipped.map { it.plan.airStart to it.by } != skipped.map { it.plan.airStart to it.by }
+            if (new) note("every new episode: ${r.planned.size} set, ${r.skipped.size} at the same time as another show")
+            if (new || list != series) { planned = next; skipped = r.skipped; series = list; save() }
+        }
+        if (new) { fire(); changed() }
     }
 
     /** When [p] has to stop: at its end, or earlier when the next one begins in its extra minutes. */
@@ -241,6 +293,7 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
             note("ended: ${rec.ms / 60_000} min, ${rec.bytes shr 20} MB, ${rec.parts.size} file${if (rec.parts.size == 1) "" else "s"}, " + when (state) { Recording.DONE -> "complete"; Recording.CUT -> "${missing / 1000} s missing"; else -> "nothing saved" } + (trouble?.let { " ($it)" } ?: ""))
             synchronized(this@Recorder) {
                 planned = planned.filter { it.id != plan.id }
+                if (rec.playable || stopAsked) hadEpisode(plan)
                 // With no drive to say so, the list on this TV does.
                 if (d == null && !stopAsked) missed = (missed + plan).takeLast(10)
                 save(); active = null; job = null
@@ -277,11 +330,17 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
         } finally { d.release() }
     }
 
+    /** Being recorded by another TV that uses the same place: it writes to the description twice a minute. */
+    fun byAnother(r: Recording): Boolean = r.state == Recording.RECORDING && r.by != me && clock() - r.at < 5 * 60_000L
+
     /** Deletes [r] and its files. Blocking; throws when it can't. */
     fun delete(r: Recording) {
         val d = RecordingPlace.current(context)
         try {
-            r.parts.forEach { d.delete(it.file) }
+            // As it is now, not when the list was read: another TV may be saving to it.
+            val now = runCatching { Recording.of(JSONObject(String(d.read(Recording.infoName(r.id))))) }.getOrNull()
+            if (now != null && byAnother(now)) throw Smb.Problem("another TV is recording it right now")
+            (now ?: r).parts.forEach { d.delete(it.file) }
             r.parts.map { it.file.substringBeforeLast('/', "") }.filter { it.isNotEmpty() }.distinct().forEach { d.deleteFolder(it) }
             d.delete(Recording.infoName(r.id)); finished.remove(r.id)
         } finally { d.release() }

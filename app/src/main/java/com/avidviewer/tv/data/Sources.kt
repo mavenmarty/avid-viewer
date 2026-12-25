@@ -325,7 +325,7 @@ object Xmltv {
         xp.setInput(input, null)
         var event = xp.eventType
         var chId: String? = null; var start = 0L; var end = 0L
-        var title: String? = null; var sub: String? = null; var isNew = false
+        var title: String? = null; var sub: String? = null; var isNew = false; var repeat = false
         var tag: String? = null
         var dirId: String? = null; var dirName: String? = null
         while (event != XmlPullParser.END_DOCUMENT) {
@@ -339,12 +339,13 @@ object Xmltv {
                         val s = xp.getAttributeValue(null, "start")?.let { parseTime(it) }?.plus(offsetMs)
                         val e = xp.getAttributeValue(null, "stop")?.let { parseTime(it) }?.plus(offsetMs)
                         if (key != null && s != null && e != null && e > from && s < to) {
-                            chId = key; start = s; end = e; title = null; sub = null; isNew = false
+                            chId = key; start = s; end = e; title = null; sub = null; isNew = false; repeat = false
                         } else chId = null
                     }
                     "title", "sub-title" -> tag = if (chId != null) xp.name else null
                     "new" -> if (chId != null) isNew = true
                     "premiere" -> if (chId != null) isNew = true
+                    "previously-shown" -> if (chId != null) repeat = true
                 }
                 XmlPullParser.TEXT -> when (tag) {
                     "title" -> if (title == null) title = xp.text
@@ -361,7 +362,10 @@ object Xmltv {
                     "programme" -> {
                         val id = chId
                         if (id != null) {
-                            emit(id, Program(start, end, clean(title ?: "Untitled"), sub?.let { clean(it) }, isNew)); n++
+                            val named = title ?: "Untitled"
+                            // Dec 25, 2026: some guides say it in the title only, as "[New]" or in small raised letters.
+                            val marked = newRx.containsMatchIn(named)
+                            emit(id, Program(start, end, clean(if (marked) named.replace(newRx, " ") else named).ifEmpty { clean(named) }, sub?.let { clean(it) }, isNew || marked, repeat && !isNew && !marked)); n++
                         }
                         chId = null
                     }
@@ -373,6 +377,7 @@ object Xmltv {
     }
 
     // Some community guides put emoji and [TAGS] in titles; keep titles tidy on a TV.
+    private val newRx = Regex("""ᴺᴱᵂ|ᴺᵉʷ|\[(?i:new)]|\((?i:new)\)$|^NEW[:!] """)
     private val tagRx = Regex("""\[[^\]]{1,20}]""")
     private fun clean(s: String): String =
         s.replace(tagRx, " ").filter { !it.isSurrogate() && it.code !in 0x2190..0x2BFF && it != '\uFE0F' }.replace(Regex("\\s+"), " ").trim()

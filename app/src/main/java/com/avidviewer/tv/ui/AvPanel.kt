@@ -66,6 +66,7 @@ fun BoxScope.AvPanel(vm: AppViewModel) {
                 if (going != null) PanelButton("record-stop", "■  Stop recording") { vm.avPanel = false; vm.recordings.remove(going) }
                 else if (c != null) {
                     if (on != null) PanelButton("record", "●  Record “${on.title}”") { vm.avPanel = false; vm.recordShow(c, on) }
+                    if (on != null && vm.canRecordEvery(c) && vm.recordings.series.none { it.isFor(c.key, on.title) }) PanelButton("record-every", "●  Record every new episode") { vm.avPanel = false; vm.askRecord(c.key, on, every = true) }
                     PanelButton("record-open", "●  Record until I stop it") { vm.avPanel = false; vm.recordOpen() }
                 }
             }

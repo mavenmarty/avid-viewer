@@ -39,10 +39,6 @@ class LiveRewindTest {
     private lateinit var dir: File
     private val asked = AtomicInteger()
     private val open = AtomicInteger()
-    /** Each connection the channel's server saw: when, for what, and when it ended (said when a test fails). */
-    private val seen = java.util.Collections.synchronizedList(ArrayList<String>())
-    private val from = System.currentTimeMillis()
-    private fun at() = "${System.currentTimeMillis() - from} ms"
     private val server = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
 
     /** 100 s of a channel at once, then nothing to see, with the connection left open. */
@@ -53,16 +49,14 @@ class LiveRewindTest {
                 runCatching {
                     c.use {
                         val r = it.getInputStream().bufferedReader()
-                        val first = r.readLine()
                         while (true) { val l = r.readLine() ?: break; if (l.isEmpty()) break }
-                        seen += "$first at ${at()}"
                         asked.incrementAndGet(); open.incrementAndGet()
                         try {
                             it.getOutputStream().apply { write("HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n".toByteArray()); write(TestTs().ms(100_000)); flush()
                                 // Empty packets from then on, as a quiet channel sends; ends when the app closes the connection.
                                 val empty = ByteArray(188) { 0xff.toByte() }.also { p -> p[0] = 0x47; p[1] = 0x1f; p[3] = 0x10 }
                                 while (true) { write(empty); flush(); Thread.sleep(50) } }
-                        } finally { open.decrementAndGet(); seen += "$first ended at ${at()}" }
+                        } finally { open.decrementAndGet() }
                     }
                 }
             }
@@ -89,8 +83,7 @@ class LiveRewindTest {
     private fun waitFor(what: String, ms: Long = 15_000, cond: () -> Boolean) {
         val end = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < end) { settle(); if (cond()) return }
-        throw AssertionError("waited for $what; asked=${asked.get()} open=${open.get()} ready=${vm.liveRewind.ready} behindMs=${vm.liveRewind.behindMs} osd=${vm.osd} error=${vm.playerError} now=${at()}\nconnections: ${synchronized(seen) { seen.toList() }}\nplayback log:\n" +
-            vm.playbackLog.entries().joinToString("\n") { "${it.time - from} ms ${it.kind} ${it.text}" })
+        throw AssertionError("waited for $what; asked=${asked.get()} open=${open.get()} ready=${vm.liveRewind.ready} behindMs=${vm.liveRewind.behindMs} osd=${vm.osd} error=${vm.playerError}")
     }
     private fun key(code: Int) {
         rule.runOnUiThread {
@@ -124,7 +117,6 @@ class LiveRewindTest {
         assertEquals("one connection all along", before, asked.get()); assertEquals(1, open.get())
         // Another channel: its own connection and copy, and the first one's go.
         key(KeyEvent.KEYCODE_CHANNEL_UP)
-        seen += "channel up done at ${at()}"
         waitFor("the next channel only") { asked.get() == before + 1 && open.get() == 1 && vm.liveRewind.ready }
         // Leaving the app stops everything.
         rule.runOnUiThread { vm.stop() }

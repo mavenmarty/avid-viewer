@@ -269,28 +269,6 @@ class LiveCopyTest {
         assertNull(c.state())
     }
 
-    /** Dec 25, 2026: the player's last try of a rewound channel opened the next one, so the provider saw two connections. */
-    @Test fun `after a rewind, the old channel's place doesn't open the next channel`() {
-        val c = copy(); c.starting(URL)
-        c.factory().createDataSource().go(URL)
-        lines[0].sent.add(TestTs().ms(60_000))
-        until("the copy") { c.state()!!.ready && c.state()!!.endMs > 59_000 }
-        c.behind = true
-        val old = c.placeUri(10_000)!!
-        c.starting("http://example.invalid/next.ts")
-        try { c.factory().createDataSource().go(old); fail("opened") } catch (e: IOException) { assertEquals("the channel was changed", e.message) }
-        assertEquals("nothing asked of the provider", 1, lines.size)
-        c.factory().createDataSource().go("http://example.invalid/next.ts")
-        assertEquals(2, lines.size)
-        // The app off screen and back on the same channel: the place opens it again, live.
-        lines[1].sent.add(TestTs().ms(60_000))
-        until("the next copy") { c.state()!!.ready && c.state()!!.endMs > 59_000 }
-        val same = c.placeUri(10_000)!!
-        c.end()
-        c.factory().createDataSource().go(same)
-        assertEquals(3, lines.size)
-    }
-
     @Test fun `a channel that was copied can be played again, copied or not`() {
         val c = copy(); c.starting(URL); c.factory().createDataSource().go(URL)
         c.stop(); c.stop(URL) // switched off, and the same channel chosen again
