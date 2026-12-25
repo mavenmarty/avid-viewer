@@ -44,7 +44,9 @@ import java.util.concurrent.atomic.AtomicInteger
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w960dp-h540dp-land-xhdpi", application = Application::class)
 class RecordingsUiTest {
-    @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
+    /** A TV has no touch screen: before the window opens, so it shows a highlight. */
+    @get:Rule(order = 0) val remote = object : org.junit.rules.ExternalResource() { override fun before() = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false) }
+    @get:Rule(order = 1) val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
     private lateinit var vm: AppViewModel
     private lateinit var dir: File
     private val asked = AtomicInteger()
@@ -88,7 +90,6 @@ class RecordingsUiTest {
         store.saveChannels(TestData.P1, (1..6).map { com.avidviewer.tv.data.Channel("${TestData.P1}:n$it", "News $it", "NEWS", null, "http://127.0.0.1:${server.localPort}/$it.ts", "epg$it") })
         val half = 30 * 60_000L; val at = System.currentTimeMillis() / half * half
         store.saveGuide(TestData.P1, (1..6).associate { c -> "epg$c" to (0 until 20).map { k -> Program(at + k * half, at + (k + 1) * half, listOf("Harbor Lights", "Metro Tonight", "Kitchen Table", "The Long Way Home")[(k + c) % 4], "Episode $k", k == 0) } })
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         vm = AppViewModel(app)
         rule.setContent { AppRoot(vm) }
         rule.runOnUiThread { rule.activity.window.decorView.requestFocus() }
