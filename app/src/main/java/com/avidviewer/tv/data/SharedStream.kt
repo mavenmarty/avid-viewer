@@ -61,6 +61,8 @@ class SharedStream(
         private var reader: Pump.Reader? = null
         private var headers: Map<String, List<String>> = emptyMap()
         @Volatile private var handing = false
+        /** The listeners were told that data began: only then are they told that it ended. */
+        private var began = false
 
         override fun addTransferListener(l: TransferListener) { listeners += l; passed?.addTransferListener(l) }
         private inline fun tell(f: (TransferListener) -> Unit) { watcher?.let(f); listeners.forEach(f) }
@@ -81,6 +83,7 @@ class SharedStream(
                 try { length = d.open(s) } catch (e: Exception) { runCatching { d.close() }; forget(); throw e }
                 source = d; headers = d.responseHeaders
             }
+            began = true
             tell { it.onTransferStart(this, s, true) }
             return length
         }
@@ -110,7 +113,7 @@ class SharedStream(
             forget()
             val was = spec ?: return
             spec = null
-            try { synchronized(io) { reader?.close(); reader = null; source?.let { source = null; it.close() } } } finally { tell { it.onTransferEnd(this, was, true) } }
+            try { synchronized(io) { reader?.close(); reader = null; source?.let { source = null; it.close() } } } finally { if (began) { began = false; tell { it.onTransferEnd(this, was, true) } } }
         }
     }
 
