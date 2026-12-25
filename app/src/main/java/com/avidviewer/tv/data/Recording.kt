@@ -18,6 +18,8 @@ data class Planned(
     val open: Boolean = false,
     /** When it was asked for: a show that had begun by then isn't missing its start. */
     val askedAt: Long = 0L,
+    /** The playlist its stream is from: many providers count streams. */
+    val playlistId: String = "",
 ) {
     val from: Long get() = airStart - earlyMs
     val until: Long get() = airEnd + lateMs
@@ -25,11 +27,11 @@ data class Planned(
     fun isFor(key: String, start: Long) = !open && channelKey == key && airStart == start
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("key", channelKey).put("channel", channel).put("url", url).put("title", title).put("sub", subtitle ?: "")
-        .put("start", airStart).put("end", airEnd).put("early", earlyMs).put("late", lateMs).put("open", open).put("asked", askedAt)
+        .put("start", airStart).put("end", airEnd).put("early", earlyMs).put("late", lateMs).put("open", open).put("asked", askedAt).put("pid", playlistId)
 
     companion object {
         fun of(o: JSONObject) = Planned(o.getString("id"), o.getString("key"), o.optString("channel"), o.getString("url"), o.getString("title"), o.optString("sub").ifBlank { null },
-            o.getLong("start"), o.getLong("end"), o.optLong("early"), o.optLong("late"), o.optBoolean("open"), o.optLong("asked"))
+            o.getLong("start"), o.getLong("end"), o.optLong("early"), o.optLong("late"), o.optBoolean("open"), o.optLong("asked"), o.optString("pid"))
     }
 }
 

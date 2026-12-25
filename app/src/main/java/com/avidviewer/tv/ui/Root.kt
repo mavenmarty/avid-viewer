@@ -163,6 +163,7 @@ fun AppRoot(vm: AppViewModel) {
                         Screen.PLAYLISTS -> SettingsScreen(vm) // Playlists now live in Settings
                         Screen.SETTINGS -> SettingsScreen(vm)
                         Screen.PLAYER -> Unit
+                        Screen.RECORDINGS -> RecordingsScreen(vm)
                     }
                 }
             }
@@ -171,6 +172,8 @@ fun AppRoot(vm: AppViewModel) {
         PinDialog(vm)
         StreamStoppedDialog(vm)
         InUseDialog(vm)
+        StreamTakenDialog(vm)
+        RecordDialog(vm)
         StillWatchingDialog(vm)
         StoppedUnwatchedDialog(vm)
         if (vm.linkReminder && !vm.showWelcome && !vm.choosingProfile && vm.screen != Screen.PLAYER) LinkReminderDialog(vm)

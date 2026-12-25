@@ -73,7 +73,7 @@ import java.util.UUID
 
 /** The kind of a title played by the Plex connection test: nothing about it is remembered. */
 
-enum class Screen { SEARCH, CONTINUE, DISCOVER, FAVORITES, LIVE, GUIDE, SPORTS, MOVIES, SERIES, MANAGE, PLAYLISTS, SETTINGS, PLAYER }
+enum class Screen { SEARCH, CONTINUE, DISCOVER, FAVORITES, LIVE, GUIDE, SPORTS, MOVIES, SERIES, MANAGE, PLAYLISTS, SETTINGS, PLAYER, RECORDINGS }
 
 /** Where full-screen Up/Down and Channel Up/Down move: the group the user came from, or Favorites. */
 enum class PlayContext { GROUP, FAVORITES, SPORTS }
@@ -797,6 +797,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun dropVideoSlot(id: Int) { if (videoSlot?.id == id) videoSlot = null }
 
     /** Pausing and rewinding live TV (Dec 24, 2026; off until switched on in Settings › Playback). Made before the player, which reads through it. */
+    /** Recording shows (Dec 25, 2026, owner): Settings › Playback, the guide, and Live TV › Recordings. */
+    val recordings: Recordings = Recordings(app, viewModelScope, { playbackLog }) { showNotice(it, 5000) }
+    /** Offered on this profile: switched on, and not a Kids profile. */
+    val recordingShown: Boolean get() = recordings.on && !kidsMode
+
     val liveRewind: LiveRewind = LiveRewind(app, viewModelScope, { player }, { playbackLog }, { flashOsd(it) },
         onScreen = { screen == Screen.PLAYER && vodPlaying == null })
 
@@ -854,13 +859,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Dec 17, 2026: sound stamped minutes away from the picture is lined up with it (SoundAlign).
         val extractors = com.avidviewer.tv.data.SoundAlign.factory(androidx.media3.extractor.DefaultExtractorsFactory(),
             androidx.media3.extractor.DefaultExtractorsFactory().setTsExtractorFlags(tsFlags))
+        // A recording's length is read from its last time stamps, which can be further from the end than usual.
+        val recordedExtractors = com.avidviewer.tv.data.SoundAlign.factory(androidx.media3.extractor.DefaultExtractorsFactory()
+            .setTsExtractorFlags(tsFlags).setTsExtractorTimestampSearchBytes(1500 * 188))
         // Dec 24, 2026: a live channel being kept for pausing and rewinding is read through its copy; all else as before.
-        val plain = DefaultMediaSourceFactory(liveRewind.sources(http), extractors)
+        val plain = DefaultMediaSourceFactory(liveRewind.sources(recordings.recorder.shared.factory(http, PlaybackMonitor.transfer)), extractors)
         val hls = androidx.media3.exoplayer.hls.HlsMediaSource.Factory(http)
             .setExtractorFactory(androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory(tsFlags, true))
         return object : androidx.media3.exoplayer.source.MediaSource.Factory by plain {
             override fun createMediaSource(mediaItem: androidx.media3.common.MediaItem): androidx.media3.exoplayer.source.MediaSource {
                 val c = mediaItem.localConfiguration
+                if (c?.uri?.scheme == Recordings.SCHEME) return recordings.source(mediaItem, recordedExtractors)
                 val isHls = c?.mimeType == androidx.media3.common.MimeTypes.APPLICATION_M3U8 ||
                     androidx.media3.common.util.Util.inferContentType(c?.uri ?: return plain.createMediaSource(mediaItem)) == androidx.media3.common.C.CONTENT_TYPE_HLS
                 liveRewind.opening(c.uri, isHls)
@@ -1215,6 +1224,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Dec 24, 2026: a stream whose sound did play gets it back when it's opened again (a moment of it was bad, not its format).
         playback.onClockStuck = { val played = player.currentPosition > 10_000 || liveRewind.behind; if (!playingWithoutSound) soundPlayedBefore = played; soundStuck() }
         liveRewind.onFresh = { soundAfterTrouble() }
+        recordings.recorder.watchedAddress = { p -> recordings.recorder.shared.live?.takeIf { currentKey == p.channelKey && vodPlaying == null && !streamParked && streamingNow } }
+        recordings.usesSameStream = { p -> onScreen && streamingNow && !streamParked && (if (vodPlaying == null) currentKey != p.channelKey else vodPlaying?.kind != Recordings.KIND) && playingPlaylist() == p.playlistId }
         liveRewind.onShareTested = { v, r -> account.token?.let { t -> viewModelScope.launch { tellShare(t, v, r) } } }
         playback.onNeverStarted = { neverStarted() }
         playback.onPlayerStuck = { why, started -> playerStuck(why, started) }
@@ -1249,6 +1260,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 delay(1_000)
                 val before = playbackLog.entries().size
                 liveRewind.tick()
+                if (vodPlaying?.kind != Recordings.KIND) recordings.donePlaying()
                 playback.sample()
                 if (playbackLog.entries().size != before) playbackLogRev++
                 // Not while a stream is starting; checked every minute.
@@ -4981,11 +4993,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The tiles after and before [key] in its row of Continue watching (the next first). */
     fun cwNeighbours(key: String): List<String> {
-        val rows = listOf(recent.map { "live:" + it.key }, continueTitles("series").map { it.key }, continueTitles("movie").map { it.key })
+        val rows = listOf(continueRecordings().map { "rec:" + it.id }, recent.map { "live:" + it.key }, continueTitles("series").map { it.key }, continueTitles("movie").map { it.key })
         val row = rows.firstOrNull { key in it } ?: return emptyList()
         val i = row.indexOf(key)
         return listOfNotNull(row.getOrNull(i + 1), row.getOrNull(i - 1))
     }
+
+    /** Continue watching › Recordings: the ones not watched yet, those left part-way first. */
+    fun continueRecordings(): List<com.avidviewer.tv.data.Recording> = if (!recordingShown) emptyList() else recordings.list.orEmpty()
+        .filter { it.playable && it.state != com.avidviewer.tv.data.Recording.RECORDING && recordings.placeOf(profile.id, it.id) >= 0 }
+        .sortedBy { if (recordings.placeOf(profile.id, it.id) > 0) 0 else 1 }.take(20)
 
     /** OK on a Live TV tile: the channel, full screen; Back comes back to Continue watching. */
     fun watchRecent(key: String) {
@@ -6020,10 +6037,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         avPanel = false
         if (vodPlaying != null) {
             saveResumePoint()
+            val recorded = vodPlaying?.takeIf { it.kind == Recordings.KIND }?.key
             player.stop()
             player.clearMediaItems()
             vodPlaying = null
             screen = lastScreen
+            if (recorded != null) {
+                if (screen == Screen.CONTINUE) { cwFocusKey = recorded; cwFocusTick++ } else { recordings.focusId = recorded.removePrefix("rec:"); recordings.focusTick++ }
+            }
             if (jumpedFrom != null) { jumpedFrom = null; navFocusKey = lastHit }
             return
         }
@@ -7008,7 +7029,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         get() = (screen == Screen.LIVE || screen == Screen.GUIDE) && navMode == NavMode.GROUPS && selectedGroup != null &&
             guideHasFocus && navFocusKey == null
     /** The guide lost the highlight only for a moment: full screen, or a dialog about a channel (R-1). */
-    fun guideAwayBriefly(): Boolean = screen == Screen.PLAYER || channelMenu != null || channelVersionPicker != null || matchingChannel != null || listPickerKey != null
+    fun guideAwayBriefly(): Boolean = screen == Screen.PLAYER || channelMenu != null || channelVersionPicker != null || matchingChannel != null || listPickerKey != null || recordAsk != null
     /** The width of the guide's programme area last measured, full width and not (R-3: the first frame uses it). */
     var guideGridWidthFull = 0f
     var guideGridWidthNarrow = 0f
@@ -7024,7 +7045,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var jumpedFrom: Screen? = null
 
     /** Nov 28, 2026: the main menu beside the screen; inside Live TV, Movies and Series only as its own step (board 67). */
-    val railShown: Boolean get() = navMode == NavMode.FULL || screen !in setOf(Screen.GUIDE, Screen.LIVE, Screen.MOVIES, Screen.SERIES)
+    val railShown: Boolean get() = navMode == NavMode.FULL || screen !in setOf(Screen.GUIDE, Screen.LIVE, Screen.MOVIES, Screen.SERIES, Screen.RECORDINGS)
 
     /** Where the remote is in the layers (to tell whether a key already stepped back). */
     fun navSignature(): List<Any?> = listOf(screen, navMode, vodDetail?.key, discoverDetail, vodOnPoster, navFocusKey, vodCatFocus, settingsInContent)
@@ -7051,6 +7072,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun navBack(): Boolean = if (movingGroup != null || movingChannel != null || vodMovingCat != null) { movingGroup = null; movingChannel = null; vodMovingCat = null; true }
     // A movie or series page: back to its poster (◀ at its left edge has nothing to go to now the menu is hidden).
     else if ((screen == Screen.MOVIES || screen == Screen.SERIES) && vodDetail != null) { closeVodDetail(); true }
+    else if (screen == Screen.RECORDINGS) { closeRecordings(); true }
     else if (screen == Screen.SETTINGS && settingsInContent) { settingsBackTick++; true }
     // Movies / Series: Back from the posters goes to the category list first (on the current category),
     // then the main menu. (It used to skip the category list.)
@@ -7145,6 +7167,53 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         player.playWhenReady = true
         screen = Screen.PLAYER
     }
+
+    // ---------------- recording shows (Dec 25, 2026) ----------------
+    /** A show chosen to be recorded, being asked how: its channel's key, and the show. */
+    var recordAsk by mutableStateOf<Pair<String, Program>?>(null)
+    /** The show Menu was pressed on in the guide; null on a channel's name. */
+    var menuProgram by mutableStateOf<Program?>(null)
+
+    private fun versionToRecord(key: String): Channel? = versionsOfChannel(key).let { it.getOrNull(versionNowPlaying(key) ?: preferredVersion(key)) ?: it.firstOrNull() }
+    private fun playingPlaylist(): String? = vodPlaying?.playlistId ?: currentKey?.let { (channelVersions[it]?.getOrNull(versionPlaying)?.key ?: it).substringBefore(':') }
+
+    fun recordShow(c: Channel, p: Program, early: Int = recordings.earlyMin, late: Int = recordings.lateMin) {
+        val v = versionToRecord(c.key) ?: c
+        recordings.record(c, channelName(c), ServerAddresses.move(v.url), v.key.substringBefore(':'), p, early, late)
+    }
+    /** The channel being watched, until it's stopped. */
+    fun recordOpen() {
+        val c = channel(currentKey) ?: return
+        val v = versionToRecord(c.key) ?: c
+        recordings.recordOpen(c, channelName(c), ServerAddresses.move(v.url), v.key.substringBefore(':'), nowNext(c).first?.title ?: channelName(c))
+    }
+    fun playRecording(r: com.avidviewer.tv.data.Recording, fromStart: Boolean = false) { trail("recording played"); playVod(recordings.item(r), fromStart) }
+    /** The channel a show is being recorded from. */
+    fun watchRecording(p: com.avidviewer.tv.data.Planned) {
+        dismissInUse(); playerError = null
+        viewModelScope.launch { switchPlaylist(p.channelKey.substringBefore(':')); openFullScreen(shownKey(p.channelKey) ?: p.channelKey, PlayContext.GROUP) }
+    }
+    fun stopRecordingAndWatch(p: com.avidviewer.tv.data.Planned) {
+        recordings.remove(p)
+        inUseQuiet = 0
+        inUseJob?.cancel()
+        // The provider takes a moment to free the stream; a refusal after that is tried again as usual.
+        inUseJob = viewModelScope.launch { delay(1_500); playerError = null; player.prepare(); player.playWhenReady = true }
+    }
+
+    private var recordingsFrom = NavMode.GROUPS
+    /** Live TV › Recordings. */
+    fun openRecordings() {
+        if (!recordingShown) return
+        if (screen == Screen.PLAYER) { player.stop(); player.clearMediaItems(); recordWatch(); vodPlaying = null; streamParked = true; playerError = null }
+        dismissInUse()
+        recordingsFrom = if (navMode == NavMode.COLLAPSED && screen != Screen.CONTINUE) NavMode.COLLAPSED else NavMode.GROUPS
+        navMode = recordingsFrom; navFocusKey = null
+        recordings.focusTick++
+        screen = Screen.RECORDINGS
+    }
+    /** Back to the list of Live TV it was opened from, on its entry. */
+    fun closeRecordings() { screen = Screen.GUIDE; navMode = recordingsFrom; guideHasFocus = false; navFocusKey = REC_KEY }
 
     // ---------------- Plex (1.35.0) ----------------
     private val plexHub get() = com.avidviewer.tv.data.Plex.hub!!
@@ -7311,7 +7380,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------------- movies & series browsing ----------------
-    fun resumeOf(key: String): Long = resume[key] ?: 0L
+    fun resumeOf(key: String): Long = if (key.startsWith("rec:")) recordings.placeOf(profile.id, key.removePrefix("rec:")).coerceAtLeast(0L) else resume[key] ?: 0L
 
     /** Remembers where a movie or episode was stopped (cleared when nearly finished). */
     private fun saveResumePoint() {
@@ -7319,6 +7388,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // A Plex title that never got to the player: the place it had stays.
         if (plex.has(item) && player.mediaItemCount == 0) return
         val pos = player.currentPosition; val dur = player.duration
+        // A recording's place stays on this TV.
+        if (item.kind == Recordings.KIND) { recordings.keepPlace(profile.id, item.key.removePrefix("rec:"), pos, dur); return }
         val m = resume.toMutableMap()
         if (pos > 60_000 && (dur <= 0 || pos < dur * 0.95)) m[item.key] = pos else m.remove(item.key)
         resume = m
@@ -7342,6 +7413,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The movie or episode playing reached its end: watched, and no place kept. */
     private fun markEndedWatched() {
         val v = vodPlaying ?: return
+        if (v.kind == Recordings.KIND) { recordings.keepPlace(profile.id, v.key.removePrefix("rec:"), 1L, 1L); return }
         watched.remove(v.key); watched.add(v.key); store.saveWatched(watched)
         if (v.key in resume) { resume = resume - v.key; store.saveResume(resume) }
         notePlace(v.key, player.duration.coerceAtLeast(0L))
@@ -7910,7 +7982,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Nov 28, 2026: a combined channel plays its best version first (the shown channel is that version), or the
         // version chosen for it in the guide (Nov 29).
         val vs = channelVersions[c.key]
-        versionPlaying = vs?.indexOfFirst { it.key == prefs.liveVersions[c.key] }?.takeIf { it >= 0 } ?: savedCopyIndex(c.key).takeIf { it > 0 } ?: 0
+        // A channel being recorded plays the version that's recorded, over the same connection.
+        val recorded = recordings.recorder.active?.takeIf { it.plan.channelKey == c.key }?.url?.let { u -> vs?.indexOfFirst { ServerAddresses.move(it.url) == u } }?.takeIf { it >= 0 }
+        versionPlaying = recorded ?: vs?.indexOfFirst { it.key == prefs.liveVersions[c.key] }?.takeIf { it >= 0 } ?: savedCopyIndex(c.key).takeIf { it > 0 } ?: 0
         versionsTried = mutableSetOf(versionPlaying)
         watchVersionStart(c.key)
         val item = liveItem(vs?.getOrNull(versionPlaying)?.url ?: c.url)
@@ -8101,6 +8175,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun liveItem(url0: String) = ServerAddresses.move(url0).let { url -> MediaItem.Builder().setUri(url).apply {
         if (url.contains(".m3u8", ignoreCase = true)) setMimeType(MimeTypes.APPLICATION_M3U8)
+        recordings.recorder.shared.live = url
         liveRewind.starting(url)
     }.build() }
 
@@ -8253,6 +8328,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val http = generateSequence<Throwable>(error) { it.cause }.firstNotNullOfOrNull { it as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException }?.responseCode
         if (http != 458) return false
         playerError = playErrorText(error).first
+        // The recording has the stream: said after one more try, in case it was this TV's own from a moment ago.
+        val rec = recordings.recorder.active?.plan
+        if (rec != null && inUse == null && inUseQuiet >= 1 && rec.playlistId == playingPlaylist() && currentKey.let { vodPlaying != null || it != rec.channelKey }) {
+            inUseJob?.cancel(); inUseLookupJob?.cancel()
+            trail("in use by the recording (HTTP 458)")
+            recordings.takesStream = rec
+            return true
+        }
         // While it waits for the other device to stop, a 458 is expected: keep waiting.
         if (inUse?.stopping == true && inUse?.gaveUp == false) return true
         // Trying again by itself (Dec 17, 2026): still in use, keep going.

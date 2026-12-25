@@ -904,6 +904,7 @@ fun SettingsScreen(vm: AppViewModel) {
                         }
                           // Dec 25, 2026 (owner): here rather than in Updates & about.
                           item(key = "live-rewind") { LiveRewindBlock(vm.liveRewind) }
+                          item(key = "recordings") { RecordingsBlock(vm) }
                           item(key = "drive-check") { DriveCheckBlock(vm.driveCheck, if (vm.liveRewind.shareReady) ({ vm.driveCheck.checkShare(vm.liveRewind) }) else null, picker = vm.betaInstalled) }
                         }
                         "privacy" -> privacySettings(vm) { settingsConfirm = it }

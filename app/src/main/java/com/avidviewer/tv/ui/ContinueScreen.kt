@@ -49,12 +49,13 @@ fun ContinueScreen(vm: AppViewModel) {
     val live = if (vm.kidsMode) emptyList() else vm.recent
     val series = vm.continueTitles("series")
     val movies = vm.continueTitles("movie")
-    LaunchedEffect(Unit) { vm.refreshRecent(); vm.refreshPlexPlaces() }
+    val recorded = vm.continueRecordings()
+    LaunchedEffect(Unit) { vm.refreshRecent(); vm.refreshPlexPlaces(); if (vm.recordingShown) vm.recordings.load() }
     // The tile to highlight: the one came back from, else the first one.
     val requesters = remember { HashMap<String, FocusRequester>() }
     fun fr(key: String) = requesters.getOrPut(key) { FocusRequester() }
-    val firstKey = live.firstOrNull()?.let { "live:" + it.key } ?: series.firstOrNull()?.key ?: movies.firstOrNull()?.key
-    val rows = listOf(live.map { "live:" + it.key }, series.map { it.key }, movies.map { it.key })
+    val firstKey = recorded.firstOrNull()?.let { "rec:" + it.id } ?: live.firstOrNull()?.let { "live:" + it.key } ?: series.firstOrNull()?.key ?: movies.firstOrNull()?.key
+    val rows = listOf(recorded.map { "rec:" + it.id }, live.map { "live:" + it.key }, series.map { it.key }, movies.map { it.key })
     val keys = rows.flatten()
     val emptyFr = remember { FocusRequester() }
     // The tile with the highlight, and the rows as they were drawn last, to find its neighbour if it goes.
@@ -114,9 +115,9 @@ fun ContinueScreen(vm: AppViewModel) {
     Column(Modifier.fillMaxSize().padding(start = 28.dp, top = 24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Label("Continue watching", size = 26.sp, color = C.Text, weight = FontWeight.Bold)
-            Label("from every TV this profile uses" + if (live.isNotEmpty() || series.isNotEmpty() || movies.isNotEmpty()) " · ${MenuKey.short} for options" else "", size = 13.sp, color = C.Soft, modifier = Modifier.padding(bottom = 4.dp))
+            Label("from every TV this profile uses" + if (keys.isNotEmpty()) " · ${MenuKey.short} for options" else "", size = 13.sp, color = C.Soft, modifier = Modifier.padding(bottom = 4.dp))
         }
-        if (live.isEmpty() && series.isEmpty() && movies.isEmpty()) {
+        if (keys.isEmpty()) {
             Label(
                 "Nothing to continue yet. Live channels you watch for 2 minutes or more, and movies and episodes you stop part-way, appear here" +
                     (if (vm.kidsMode) "." else ", from every TV this profile uses."),
@@ -124,6 +125,10 @@ fun ContinueScreen(vm: AppViewModel) {
             )
             TvButton("Open Live TV", primary = true, modifier = Modifier.entryFocus(vm, Screen.CONTINUE).focusRequester(emptyFr).onFocusChanged { emptyFocused = it.isFocused }.testTag("cw-empty-live")) { vm.navSelect(Screen.GUIDE) }
             return@Column
+        }
+        // Dec 25, 2026: recorded shows not watched yet, on this TV's drive or share.
+        if (recorded.isNotEmpty()) CwRow("Recordings", "not watched yet", "cw-recordings") {
+            items(recorded, key = { "rec:" + it.id }) { r -> RecordingTile(vm, r, tileMod("rec:" + r.id), onMenu = { menuFor = "rec" to r }) { vm.playRecording(r) } }
         }
         if (live.isNotEmpty()) CwRow("Live TV", "last ${live.size} channel" + (if (live.size == 1) "" else "s") + ", newest first", "cw-live") {
             items(live, key = { "live:" + it.key }) { r ->
@@ -139,7 +144,8 @@ fun ContinueScreen(vm: AppViewModel) {
         Spacer(Modifier.height(24.dp))
     }
 
-    menuFor?.let { (kind, what) ->
+    menuFor?.takeIf { it.first == "rec" }?.let { RecordingMenu(vm, it.second as com.avidviewer.tv.data.Recording) { menuFor = null } }
+    menuFor?.takeIf { it.first != "rec" }?.let { (kind, what) ->
         val close = { menuFor = null }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = close,
