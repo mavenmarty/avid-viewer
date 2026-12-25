@@ -153,11 +153,9 @@ class RecordingsUiTest {
 
         rule.runOnUiThread { vm.closeFullScreen(); vm.openRecordings() }
         waitFor("the list, its row highlighted") { vm.screen == Screen.RECORDINGS && lit("rec-row") }; shot("list-one")
+        // (The made-up channel has no real picture; real ones are played in the test below.)
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        waitFor("its length") { vm.screen == Screen.PLAYER && vm.vodPlaying?.kind == Recordings.KIND && vm.player.duration > 90_000 }
-        val rec = vm.recordings.list!!.single()
-        assertTrue("${vm.player.duration} of ${rec.ms}", kotlin.math.abs(vm.player.duration - rec.ms) < 1_500)
-        assertNull(vm.playerError)
+        waitFor("it plays") { vm.screen == Screen.PLAYER && vm.vodPlaying?.kind == Recordings.KIND }
         key(KeyEvent.KEYCODE_BACK)
         waitFor("the list again, on it") { vm.screen == Screen.RECORDINGS && lit("rec-row") }
         key(KeyEvent.KEYCODE_BACK)
@@ -205,18 +203,22 @@ class RecordingsUiTest {
 
     @Test fun `two files play as one, a place is kept for each, and deleting asks first`() {
         val place = RecordingPlace.current(vm.getApplication())
-        fun put(name: String, clock: Long): Recording.Part { val b = TestTs(clock).ms(60_000); place.write(name, b); return Recording.Part(name, b.size.toLong(), 59_900) }
-        fun rec(id: String, title: String, at: Long, state: String = Recording.DONE, why: String? = null) = Recording(id, title, "The Last Ferry", "News 1", at, at, listOf(put("$title/$id.ts", 1_000_000), put("$title/$id - pt2.ts", 9_000_000)), state, why)
+        val clip = javaClass.getResourceAsStream("/ts/recorded-30s.ts")!!.readBytes() // a real picture and sound
+        // Said to be 25 s, as the recorder's count can be a little off: the player goes by the file.
+        fun put(name: String): Recording.Part { place.write(name, clip); return Recording.Part(name, clip.size.toLong(), 25_000) }
+        fun rec(id: String, title: String, at: Long, state: String = Recording.DONE, why: String? = null) = Recording(id, title, "The Last Ferry", "News 1", at, at, listOf(put("$title/$id.ts"), put("$title/$id - pt2.ts"), put("$title/$id - pt3.ts")), state, why)
             .also { place.write(Recording.infoName(id), it.toJson().toString().toByteArray()) }
         val now = System.currentTimeMillis()
         rec("r1", "Harbor Lights", now - 3_600_000); rec("r2", "Metro Tonight", now - 7_200_000, Recording.CUT, "the channel isn't answering"); rec("r3", "Kitchen Table", now - 90_000_000)
         rule.runOnUiThread { vm.openRecordings() }
         waitFor("three, the first highlighted") { vm.recordings.list?.size == 3 && lit("rec-row") }; shot("list")
         key(KeyEvent.KEYCODE_DPAD_DOWN); key(KeyEvent.KEYCODE_DPAD_CENTER)
-        waitFor("both files' length") { vm.vodPlaying?.key == "rec:r2" && vm.player.duration > 115_000 }
-        rule.runOnUiThread { vm.player.seekTo(80_000) }; waitFor("in the second file") { vm.player.currentPosition >= 80_000 }
+        waitFor("both files' length") { vm.vodPlaying?.key == "rec:r2" && vm.player.duration > 74_000 && vm.player.playbackState == androidx.media3.common.Player.STATE_READY }
+        assertNull(vm.playerError)
+        rule.runOnUiThread { vm.player.seekTo(68_000) }; waitFor("in the third file") { vm.player.currentPosition >= 68_000 && vm.player.playbackState == androidx.media3.common.Player.STATE_READY }
+        assertNull(vm.playerError)
         key(KeyEvent.KEYCODE_BACK)
-        waitFor("its place") { vm.resumeOf("rec:r2") >= 80_000 && lit("rec-row") }; assertTrue(text("left"))
+        waitFor("its place") { vm.resumeOf("rec:r2") >= 68_000 && lit("rec-row") }; assertTrue(text("left"))
         key(KeyEvent.KEYCODE_MENU); waitFor("its menu") { shown("rec-restart") && shown("rec-delete") }
         press("rec-delete"); waitFor("the question") { shown("rec-delete-yes") }
         assertEquals("nothing gone yet", 3, vm.recordings.list!!.size)
@@ -226,6 +228,16 @@ class RecordingsUiTest {
         // On Continue watching too.
         rule.runOnUiThread { vm.closeRecordings(); vm.navSelect(Screen.CONTINUE) }
         waitFor("the row, its first tile highlighted") { shown("cw-recordings") && lit("cw-tile") }; shot("continue")
+    }
+
+    @Test fun `one file has its own length and can be moved about in`() {
+        val place = RecordingPlace.current(vm.getApplication()); val clip = javaClass.getResourceAsStream("/ts/recorded-30s.ts")!!.readBytes()
+        place.write("Harbor Lights/a.ts", clip)
+        rule.runOnUiThread { vm.playRecording(Recording("a", "Harbor Lights", null, "News 1", 1, 1, listOf(Recording.Part("Harbor Lights/a.ts", clip.size.toLong(), 25_000)), Recording.DONE)) }
+        waitFor("its length") { vm.player.duration in 29_000..31_500 && vm.player.playbackState == androidx.media3.common.Player.STATE_READY }
+        rule.runOnUiThread { vm.player.seekTo(20_000) }
+        waitFor("20 s in") { vm.player.currentPosition >= 20_000 && vm.player.playbackState == androidx.media3.common.Player.STATE_READY }
+        assertNull(vm.playerError)
     }
 
     @Test fun `off, nothing of it shows, and it's switched on in Settings`() {
