@@ -283,6 +283,25 @@ class RecorderTest {
         assertEquals(2, again.list().single().parts.size)
     }
 
+    @Test fun `two TVs that start the same show at the same moment each get a file of their own`() {
+        val ok = DiskPlace(dir); var other: String? = null
+        RecordingPlace.forTests = object : RecordingPlace by ok {
+            // The other TV makes the file after this one looked and before it made its own.
+            override fun claim(name: String): Boolean { if (other == null) { other = name; ok.write(name, "the other TV's".toByteArray()) }; return ok.claim(name) }
+        }
+        val r = recorder(); r.set(show()); until("a connection") { lines.size == 1 && lines[0].open }
+        lines[0].sent.add(TestTs().ms(30_000)); until("some of it") { (r.active?.ms ?: 0) > 25_000 }
+        r.remove("a"); until("the end") { !r.busy }
+        val rec = r.list().single()
+        assertEquals(other!!.removeSuffix(".ts") + " (2).ts", rec.parts.single().file); assertTrue(file(rec).length() > 100_000)
+        assertEquals("the other TV's", String(ok.read(other!!)))
+        // Nothing arrives: the empty file goes, and the other TV's stays.
+        r.set(show("b")); until("a connection") { lines.size == 2 && lines[1].open }
+        until("its file") { ok.files("Harbor Lights").size == 3 }
+        r.remove("b"); until("the end") { !r.busy }
+        assertEquals(2, ok.files("Harbor Lights").size)
+    }
+
     @Test fun `the provider allowing no more streams is told apart, and it goes on once one is free`() {
         refuse = androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException(458, null, null, emptyMap(), DataSpec(Uri.parse(URL)), ByteArray(0))
         val r = recorder(); r.set(show())
@@ -340,6 +359,11 @@ class RecorderTest {
         // From the middle, as the player reads it.
         assertArrayEquals(all.copyOfRange(700_000, all.size), p.open(part.file, 700_000).use { it.readBytes() })
         assertTrue(p.freeBytes() > 0)
+        // Of two TVs that want the same file, one gets it, and what's in it stays.
+        val q = place(); val got = java.util.Collections.synchronizedList(ArrayList<Boolean>())
+        listOf(p, q).map { x -> kotlin.concurrent.thread { got += x.claim("Metro Tonight/a.ts") } }.forEach { it.join() }
+        assertEquals(setOf(true, false), got.toSet()); assertFalse(q.claim(part.file)); assertEquals(all.size, p.read(part.file).size)
+        p.delete("Metro Tonight/a.ts"); p.deleteFolder("Metro Tonight"); q.release()
         r.delete(rec); assertTrue(r.list().isEmpty()); assertTrue(p.files("Harbor Lights").isEmpty())
         p.release()
     }

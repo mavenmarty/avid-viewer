@@ -3,8 +3,10 @@ package com.avidviewer.tv.data
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import com.hierynomus.mserref.NtStatus
 import com.hierynomus.msfscc.FileAttributes
 import com.hierynomus.mssmb2.SMB2CreateDisposition
+import com.hierynomus.mssmb2.SMBApiException
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -26,6 +28,8 @@ interface RecordingPlace {
     fun freeBytes(): Long
     /** A new file, and its folder when it's the first one there. */
     fun create(name: String): DriveOut
+    /** Makes [name] as an empty file for this TV alone; false when there is one already, also when another TV made it a moment ago. */
+    fun claim(name: String): Boolean = if (name.substringAfterLast('/') in files(name.substringBeforeLast('/', ""))) false else { create(name).close(); true }
     /** A file from [at] on. */
     fun open(name: String, at: Long = 0L): InputStream
     /** The names of the files in [folder]; empty when there's no such folder. */
@@ -82,6 +86,11 @@ class DiskPlace(root: File, override val fileMax: Long? = RecordingPlace.USB_FIL
             override fun close() = out.close()
         }
     }
+    override fun claim(name: String): Boolean {
+        val f = File(dir, name)
+        f.parentFile!!.let { if (!it.isDirectory && !it.mkdirs() && !it.isDirectory) throw IOException("the folder can't be made") }
+        return f.createNewFile()
+    }
     override fun open(name: String, at: Long): InputStream = FileInputStream(File(dir, name)).also { i -> if (at > 0) i.channel.position(at) }
     override fun files(folder: String): List<String> {
         if (!dir.parentFile!!.isDirectory) throw IOException("ENOENT")
@@ -97,9 +106,25 @@ class SharePlace(t: Smb.Target) : SmbPlace(t, RecordingPlace.FOLDER), RecordingP
     private fun path(name: String) = folder + "\\" + name.replace('/', '\\')
 
     override fun freeBytes(): Long = doing { s, e -> makeFolder(s, e); s.shareInformation.callerFreeSpace }
-    override fun create(name: String): DriveOut {
+    private fun showFolder(name: String) {
         val sub = name.substringBeforeLast('/', "")
-        if (sub.isNotEmpty()) doing { s, e -> makeFolder(s, e); val p = path(sub); if (!s.folderExists(p)) s.mkdir(p) }
+        if (sub.isNotEmpty()) doing { s, e ->
+            makeFolder(s, e)
+            val p = path(sub)
+            if (!s.folderExists(p)) try { s.mkdir(p) } catch (x: SMBApiException) { if (x.status != NtStatus.STATUS_OBJECT_NAME_COLLISION) throw x } // another TV just did
+        }
+    }
+    /** The server makes the file only when there's none, so of two TVs that ask at once just one gets it. */
+    override fun claim(name: String): Boolean {
+        showFolder(name)
+        return doing { s, e ->
+            makeFolder(s, e)
+            try { open(s, path(name), write = true, SMB2CreateDisposition.FILE_CREATE).close(); true }
+            catch (x: SMBApiException) { if (x.status == NtStatus.STATUS_OBJECT_NAME_COLLISION) false else throw x }
+        }
+    }
+    override fun create(name: String): DriveOut {
+        showFolder(name)
         return super<SmbPlace>.create(name.replace('/', '\\'))
     }
     override fun open(name: String, at: Long): InputStream = super<SmbPlace>.open(name.replace('/', '\\')).also { if (at > 0) it.skip(at) }

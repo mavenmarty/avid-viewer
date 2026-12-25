@@ -187,6 +187,61 @@ class GuideSourcesTest {
         }
     }
 
+    /** Dec 25, 2026: a channel without listings gets the guide channel of the same name; its own, or a hand match, always wins. */
+    @Test
+    fun channelsWithoutListingsAreMatchedByName() {
+        TestData.seed(app)
+        val dead = "http://127.0.0.1:1"
+        val key = { n: String -> "${TestData.P1}:$n" }
+        fun ch(n: String, name: String, epg: String?) = com.avidviewer.tv.data.Channel(key(n), name, "US| ENTERTAINMENT", null, "$dead/$n.ts", epg)
+        Store(app).saveChannels(TestData.P1, listOf(
+            ch("own", "US: Alpha HD", "alpha.us"), ch("noid", "US: Bravo FHD", null), ch("deadid", "US: Charlie Network", "old-charlie"),
+            ch("west", "US: Bravo West", null), ch("hand", "US: Delta HD", null), ch("none", "US: Echo HD", null),
+        ))
+        val guide = """<?xml version="1.0"?><tv>
+            <channel id="alpha.us"><display-name>Alpha</display-name></channel><channel id="alpha2.us"><display-name>Alpha HD</display-name></channel>
+            <channel id="bravo.us"><display-name>Bravo</display-name></channel><channel id="charlie.us"><display-name>Charlie</display-name></channel>
+            <channel id="delta.us"><display-name>Delta</display-name></channel><channel id="echo.us"><display-name>Echo</display-name></channel>
+            ${prog("alpha.us", "Alpha Show", 0)}${prog("alpha2.us", "Wrong Show", 0)}${prog("bravo.us", "Bravo Show", 0)}
+            ${prog("charlie.us", "Charlie Show", 0)}${prog("delta.us", "Delta Show", 0)}</tv>""".toByteArray()
+        val vm = track(AppViewModel(app))
+        idleUntil("channels") { vm.channel(key("own")) != null }
+        fun title(n: String) = vm.programs(vm.channel(key(n))).firstOrNull()?.title
+        ServerSocket(0).use { s ->
+            thread(isDaemon = true) {
+                while (!s.isClosed) {
+                    val c = runCatching { s.accept() }.getOrNull() ?: break
+                    c.use { conn ->
+                        val r = conn.getInputStream().bufferedReader()
+                        while (true) { val l = r.readLine() ?: break; if (l.isEmpty()) break }
+                        conn.getOutputStream().apply { write("HTTP/1.1 200 OK\r\nContent-Length: ${guide.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(guide); flush() }
+                    }
+                }
+            }
+            val old = vm.playlists.first { it.id == TestData.P1 }.epgSources.first().id
+            vm.removeEpgSource(TestData.P1, old)
+            vm.addEpgSource(TestData.P1, "Guide", "http://127.0.0.1:${s.localPort}/g.xml", 0)
+            idleUntil("matched by name", info = { "${vm.guideSourceStatus} ${vm.guideMatchCounts(TestData.P1)}" }) { vm.guideBusy == null && title("noid") == "Bravo Show" }
+            assertEquals("its own listings stay", "Alpha Show", title("own"))
+            assertFalse(vm.guideMatchedByName(key("own")))
+            assertEquals("an id without listings", "Charlie Show", title("deadid"))
+            assertTrue(vm.guideMatchedByName(key("deadid")))
+            assertEquals("the West feed isn't the main one", null, title("west"))
+            assertEquals("a guide channel without programmes isn't used", null, vm.epgIdOf(vm.channel(key("none"))!!))
+            assertEquals(com.avidviewer.tv.data.GuideMatch.Counts(channels = 6, own = 1, matched = 3), vm.guideMatchCounts(TestData.P1))
+            // Read just in case, and not needed: not kept.
+            assertTrue(vm.live.guide(TestData.P1, listOf("alpha2.us"), 0L, Long.MAX_VALUE).isEmpty())
+            // A hand match wins, "No guide" too.
+            vm.setEpgMatch(key("hand"), "alpha.us")
+            assertEquals("Alpha Show", title("hand"))
+            assertFalse(vm.guideMatchedByName(key("hand")))
+            vm.setEpgMatch(key("hand"), "")
+            assertEquals(null, title("hand"))
+        }
+        // Kept for the next start.
+        assertEquals("bravo.us", Store(app).loadAutoGuides()[key("noid")])
+    }
+
     @Test
     fun refreshEveryIsSavedAndUsed() {
         TestData.seed(app)

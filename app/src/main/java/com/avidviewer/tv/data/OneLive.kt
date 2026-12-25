@@ -140,6 +140,13 @@ object OneLive {
     /** A network station named by its city: "NBC [Chicago]", "CBS (Denver)". */
     private val LOCAL_NAME = Regex("^\\s*(?:US\\s*[:|\\-]?\\s*)?(?:ABC|NBC|CBS|FOX|CW|PBS)\\s*(?:\\d{1,2}\\b|\\d*\\s*[\\[(]\\s*[A-Za-z])", RegexOption.IGNORE_CASE)
 
+    /** Words that only look like a call sign ("WEST", "KIDS"). */
+    internal fun notACall(letters: String) = letters in NOT_CALLS
+    /** A category for local stations. */
+    internal fun isLocalGroup(group: String) = LOCAL_GROUP.containsMatchIn(group)
+    /** A two-letter country code as this app names it ("gb" → uk), null when it isn't one it knows. */
+    internal fun countryOfCode(code: String): String? = CODES[code.lowercase()]
+
     /** A local station's call sign ("WDAY"), when the name has one with a network or the category is for locals. */
     fun callSign(name: String, group: String): String? {
         val m = CALL.findAll(name).map { it.groupValues[1] }.firstOrNull { it !in NOT_CALLS } ?: return null

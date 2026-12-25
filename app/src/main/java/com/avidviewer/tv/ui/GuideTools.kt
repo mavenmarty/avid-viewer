@@ -78,6 +78,10 @@ fun LazyListScope.guideSettings(vm: AppViewModel, confirm: (title: String, messa
                 Label("${pl.name}: " + (if (at > 0) "${vm.dayLabel(at)} ${vm.fmtTime(at)}" else "not yet") +
                     " · $sources source" + (if (sources == 1) "" else "s") + (if (vm.guideBusy == pl.id) " · downloading…" else ""),
                     size = 12.sp, color = C.Text, lines = Int.MAX_VALUE)
+                if (at > 0) vm.guideMatchCounts(pl.id)?.let { n ->
+                    Label("${n.own + n.matched} of ${n.channels} channels have listings" + (if (n.matched > 0) ", ${n.matched} of them matched by name" else "") + ".",
+                        size = 11.sp, color = C.Muted, lines = Int.MAX_VALUE, modifier = Modifier.testTag("guide-match-counts"))
+                }
             }
             TvButton(if (vm.guideBusy != null) "Downloading…" else "↻  Download the guide now", busy = vm.guideBusy != null, modifier = Modifier.testTag("guide-refresh-now")) { if (vm.guideBusy == null) vm.refreshGuideNow() }
         }
@@ -284,6 +288,7 @@ fun MatchGuideDialog(vm: AppViewModel) {
                 } + when {
                     kind == "all" -> " · matched for all TVs"
                     kind == "here" -> " · matched on this TV"
+                    vm.guideMatchedByName(mk) -> " · matched by name"
                     current?.startsWith(EventNames.ID_PREFIX) == true -> ""
                     else -> " · from your provider"
                 }, size = 13.sp, color = C.Soft, lines = 2)

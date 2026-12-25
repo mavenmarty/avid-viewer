@@ -186,6 +186,8 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
         private var infoAt = 0L
         private var url: String? = null
         private var writer: SharedStream.Pump.Writer? = null
+        /** The first file, made before there's anything to put in it. */
+        private var claimed: String? = null
 
         private fun until() = synchronized(this@Recorder) { untilOf(plan) }
         private fun over() = stopAsked || full || clock() >= until()
@@ -245,8 +247,9 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
             val there = d.files(base.substringBefore('/'))
             var n = 1
             fun name() = if (n == 1) base else "$base ($n)"
-            while (there.contains(name().substringAfter('/') + ".ts")) n++
-            return name()
+            // Claimed, as another TV may start the same show on the same share at the same moment.
+            while (there.contains(name().substringAfter('/') + ".ts") || !d.claim(name() + ".ts")) { n++; if (n > 500) throw java.io.IOException("a file can't be made") }
+            return name().also { claimed = "$it.ts" }
         }
 
         /** One file: from a picture until the connection is lost for good (a new one that carries on from it goes in the same file), the file is as big as it may be, or the show is over. */
@@ -292,6 +295,7 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
             val missing = maxOf(rec.startedAt - from, minOf(end, plan.airEnd) - from - rec.ms)
             val state = when { !rec.playable -> Recording.FAILED; full || missing > MISSING_OK_MS -> Recording.CUT; else -> Recording.DONE }
             rec = rec.copy(state = state, why = if (state == Recording.DONE) null else trouble ?: if (state == Recording.FAILED) "nothing arrived from the channel" else "it started late")
+            if (d != null && rec.parts.isEmpty()) claimed?.let { f -> runCatching { d.delete(f); d.deleteFolder(f.substringBeforeLast('/')) } }
             if (d != null) { runCatching { info(d, rec) }.onFailure { note("the recording's description couldn't be saved: ${DriveTest.why(it)}") }; d.release() }
             note("ended: ${rec.ms / 60_000} min, ${rec.bytes shr 20} MB, ${rec.parts.size} file${if (rec.parts.size == 1) "" else "s"}, " + (writer?.joins?.takeIf { it > 0 }?.let { "went on without a repeat after $it lost connection${if (it == 1) "" else "s"}, " } ?: "") + when (state) { Recording.DONE -> "complete"; Recording.CUT -> "${missing / 1000} s missing"; else -> "nothing saved" } + (trouble?.let { " ($it)" } ?: ""))
             synchronized(this@Recorder) {
