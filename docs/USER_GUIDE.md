@@ -134,6 +134,7 @@ Easiest: add playlists at avidviewer.app/playlists (see [Set up with your phone]
 1. Open **Settings › Playlists** and choose **Add playlist**.
 2. Pick the type:
    - **Xtream Codes**: enter a playlist name, the **Server (DNS)** (for example `http://example.com:8080`), your **Username** and **Password**. Live TV and the TV guide load from your login.
+   - **Plex**: your own Plex server's movies and shows. See [Plex](#plex).
    - **M3U link**: enter a playlist name, the **M3U playlist link** and, optionally, a **TV guide (XMLTV) link**.
 3. Choose which content to load (Live TV, Movies & series), then press **Add playlist**.
 
@@ -276,6 +277,7 @@ While you're moving it, the item has a blue outline. A category shows its positi
 
 - **Down** or **Channel Up**: next channel. **Up** or **Channel Down**: previous channel. **Right**: last channel: swaps between this channel and the one you watched before it (for 10 seconds or more), and back again; a remote's Last or Recall button does the same. The info bar shows which channel ▶ goes to. Switching stays inside the current category, list or Favorites and wraps around at the ends.
 - **OK, Left, Right or Info**: show the info bar (channel name, ★ if it's in My List, playlist, what's on now with times, and **Up next**). It hides after 5 seconds.
+- **Pause and rewind** (once turned on in Settings › [Playback](#playback)): **Play/Pause** pauses and plays on, **Rewind** goes back 10 seconds and **Fast-forward** goes ahead 30 seconds. While you're watching behind live, **OK** goes back to live. What was kept is deleted when you change channel or leave the app.
 - **Menu**: open **Picture & sound** (below), which also has **＋ Add to List…** for the channel you're watching.
 - **Back**: return to the screen you came from.
 - **Full screen by itself:** when a channel is playing in a preview (TV Guide, Favorites, Sports…) and no button is pressed for 5 minutes, the app goes to full screen on that channel, so still menus don't burn into the screen. **Back** returns to where you were. Nothing playing: the menus stay.
@@ -474,6 +476,26 @@ Settings has sections on the left and the open section's options on the right. *
 
 **Background downloads.** About 10 seconds after the app opens, it updates each switched-on playlist in turn, fetching only what's out of date: channels older than a day, the guide when it's older than your guide setting (8 hours by default), and movies & series older than a day. Content that's switched off is never loaded. Live categories that every profile on the device hides (and that hold none of your favorites, list channels or recent channels) aren't downloaded at all when they make up a large part of a big Xtream Codes playlist: the rest download one category at a time, which is much lighter on a Fire TV Stick. The first download of a large movie catalog can make a Fire TV Stick feel slower for a minute or two.
 
+### Plex
+
+Watch the movies and shows on a Plex server that is yours or shared with you.
+
+1. Open **Settings › Playlists › Add playlist** and choose **Plex**, then **Sign in with Plex**.
+2. On your phone or computer, go to plex.tv/link, sign in, and enter the code shown on the TV. Your server is then added by itself, with all its movie and TV libraries, as **Plex (your server's name)**. If you have more than one server, choose one first.
+3. To leave out a library, choose the playlist, then **✎ Sign-in & libraries**.
+
+The playlist shows **✓ Connected to your server** when the server answers, or what's wrong when it doesn't. You can leave the screen while the code is waiting; the app adds the server once it's entered.
+
+- **Playing:** the original file plays first. If your TV can't play it, your Plex server is asked to convert it, which needs a server that's fast enough.
+- **Away from home:** watching on the server's own network is free. Watching from anywhere else needs a paid Plex plan (Plex Pass or Remote Watch Pass). Guest Wi-Fi or a VPN can make Plex treat a TV at home as away.
+- **Who sees it:** choose the profiles in the playlist's options. For a Kids profile, also allow its categories.
+- **Shares progress:** a Plex account keeps one record of places and watched marks, so one profile shares it, at first the one that added the server. Choose another profile or **Off** in the playlist's options. Other profiles keep theirs in Avid Viewer.
+- **New titles** appear within about 15 minutes, or choose **↻ Refresh**.
+- **On each TV:** sign in on every TV where you want Plex. It can't be added at avidviewer.app, and isn't sent to your account.
+- **Limits:** a converted title has one audio track, and only subtitles kept as separate files. A title you mark unwatched in Plex stays watched in Avid Viewer. A Plex playlist can't be renamed. Plex's music, photos and live TV aren't included.
+
+Works with Plex. Plex is a trademark of Plex and used under a license. Avid Viewer is not made or endorsed by Plex.
+
 ### Profiles
 
 ![Settings › Profiles](images/settings-profiles.jpg)
@@ -606,6 +628,10 @@ Rename, re-order and Add to List are done with Menu on the item itself in the TV
 
 - **Ask if you're still watching** (on by default): after 4 hours with no button pressed while something plays, **Still watching?** appears. Press any button to keep watching (that press does nothing else). If nobody answers within a minute, playback stops and the app goes to Continue watching, so the stream doesn't run all night with the TV off. Playback also stops when the TV's HDMI connection goes away (the TV is turned off or switched to another input), on TVs that report it.
 - **Stream format (Xtream)**: **MPEG-TS (.ts)** or **HLS (.m3u8)**. If channels won't play, try the other format. The change applies after a Refresh in Playlists.
+- **Pause and rewind live TV** (off by default): choose **On**, then where to save. It starts with the next channel you open and keeps up to the last 2 hours. The app only adds and removes its own files. Channels in the HLS format can't be paused yet.
+  - **USB drive**: a drive plugged into the TV device, with at least 1 GB free.
+  - **Network share (SMB)**: a shared folder on a NAS or computer. Enter its address (for example `\\192.168.1.20\Media`), user name and password, then press **Save and test**. On a Synology NAS, leave out "volume1".
+- **Drive check** (optional): checks for 10 minutes whether your drive or network share keeps up. It needs about 520 MB of free space and deletes its test data afterwards.
 
 ### Privacy & analytics
 
@@ -665,14 +691,16 @@ There are no backups to make or restore: your account keeps your playlists, prof
 
 ![Settings › Privacy & analytics](images/settings-privacy.jpg)
 
-- All your data stays on the device. Android cloud backup and device-to-device transfer are turned off.
+- Your data stays on the device, apart from what's listed below. Android cloud backup and device-to-device transfer are turned off.
 - Provider passwords and the TMDB key are encrypted with the Android Keystore.
 - Profile PINs are stored only as salted one-way hashes, never as the digits.
 - The **playback log** (freezes and errors) never records what you watch: each channel or title is a short code made from a random number kept on your TV, which can't be turned back into a name. It is sent to avidviewer.app at most once a day when there were problems, or when you choose Send playback log. Turn off **Send it automatically** in Settings › Updates & about to send it only by hand. Addresses, logins and IP addresses are removed first.
 - Crash details leave the TV only when you choose **Report issue**. They go to avidviewer.app, with web addresses, server and host names, IP addresses, user names, passwords and tokens removed first. Nothing is emailed. Reports from a linked device show on its account's Reports page; only you and the Avid Viewer team can see them.
 - **Security checks** use freeRASP by Talsec. It checks the TV and the app for tampering (root, hooking tools, a modified copy, debuggers, emulators) and sends Talsec anonymous findings about the device and app for its security reports; nothing about what you watch, your playlists or logins. Alerts the app finds are also sent to avidviewer.app, each kind once and at most once a day.
 - **Accounts:** linking a TV to an avidviewer.app account sends only the TV's name, model and app version; the TV keeps its own key, encrypted with the Android Keystore. Playlists sent from avidviewer.app/playlists are locked in your browser for each device with that device's own key; the website can't read the logins, and keeps each locked copy only until the device has it. What an account stores is on the website's [privacy page](https://avidviewer.app/privacy/).
-- Outside services get only what they need: your postal code (Open-Meteo, for weather), title lookups (TMDB/JustWatch, if you add a key), scoreboards (ESPN), update checks (GitHub) and, when you choose Report issue, the crash report (avidviewer.app).
+- **Plex** (only if you add it): the sign-in is stored encrypted on that TV and sent only to Plex and your Plex server. It isn't sent to avidviewer.app, and isn't in playback logs or reports. Plex gets a random ID for this TV, the app's name and version, and, like any site, your internet address. Your server gets what you play. If a profile shares progress, it also gets that profile's places and watched marks. Plex handles this under its own privacy policy. Remove the playlist to delete the sign-in from the TV.
+- **Pause and rewind** (only if you turn it on): the channel you're watching is kept on your own USB drive or network share, and deleted when you change channel or leave the app. If the app is cut off, for example by a power loss, the files stay until the app next cleans up. The share's password is stored encrypted on that TV.
+- Outside services get only what they need: your postal code (Open-Meteo, for weather), title lookups (TMDB/JustWatch, if you add a key), scoreboards (ESPN), update checks (GitHub), Plex and your Plex server (if you add one) and, when you choose Report issue, the crash report (avidviewer.app).
 
 ## 11. Troubleshooting
 
@@ -1000,22 +1028,23 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 
 ### 1.35.0 — December 24, 2026, 8:19 PM CT (current)
 
+**Release notes**
+
+- **Pause and rewind live TV.** Keep up to the last 2 hours of the channel you're watching on a USB drive or a network share, then pause, rewind and fast-forward it with your remote's own buttons. It's off until you turn it on in **Settings › Playback**. See [Playback](#playback).
+- **Works with Plex.** Add your own Plex server in Settings › Playlists, and its movies and shows appear in Movies, Series and Search. You sign in with a short code on your phone, so no password is typed on the TV. The original file plays first; if your TV can't play it, your server is asked to convert it. One profile can share its places and watched marks with Plex.
+- **Channels that stall keep their sound.** When a live channel's timing stops for a moment, it no longer speeds up or goes silent until you change channel.
+
 **Change log**
 
-- USB drive check for beta builds: can this device save to a drive and keep up
-- Plex connection test for beta builds: sign in with a code and play from the server
-- Pause and rewind live TV on a USB drive, a test in beta builds, off until switched on
-- Plex servers as playlists: libraries in Movies, Series and Search, conversion when the TV can't play a file, shared progress
+- Pause, rewind, fast-forward and go live on live channels, kept on a USB drive or a network share (SMB); off until switched on in Settings › Playback
+- Drive check in Settings › Playback: whether a drive or share keeps up
+- Plex as a playlist type: sign in with a code, and the server is added with its movie and TV libraries
+- Plex titles in Movies, Series and Search, with posters and descriptions
+- The original file first, then conversion by the Plex server when the TV can't play it; audio and subtitle choice
+- Places and watched marks shared with Plex for one profile, or none
 - A live channel whose time stamps stand still keeps its speed and sound; sound given up on is tried again when the stream is opened again
-- Transport buttons stay in the app while a channel plays, so another app doesn't take them (and the sound)
-- The pause and rewind copy can be kept on a network share (SMB), a test in beta builds
-- The playback log says which transport button was pressed, and on what
-- Network share tests close what they read, and count as a beta
-- Pause and rewind live TV for everyone, set up in Settings › Playback, off until switched on
-- Plex sign-in: links the privacy notice
-- Signing in to Plex keeps the highlight in the form, so the code stays on screen; a playlist just added is the one shown
-- Entering the Plex code adds the server at once, named "Plex (…)" and shown as connected; the sign-in goes on when the form is left
-- The Plex set-up test waits for "connected", which comes just after the titles
+- The remote's playback buttons stay in the app while something plays
+- A playlist you just added is the one shown in Settings › Playlists
 
 ### 1.34.0 — December 24, 2026, 10:40 AM CT
 
