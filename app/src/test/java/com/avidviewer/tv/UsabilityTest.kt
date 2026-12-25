@@ -665,7 +665,8 @@ class UsabilityTest {
             }
             assertTrue(vm.liveRewind.shareFromAccount)
             assertEquals("//127.0.0.1:9/media", vm.liveRewind.shareAddress); assertEquals("tv", vm.liveRewind.shareUser)
-            assertFalse("the password isn't kept readable", prefs.all.values.any { "S3cret" in it.toString() })
+            // Tests have no Android Keystore: Crypto marks what it would have encrypted with "test:".
+            assertEquals("the password is only kept encrypted", listOf("test:S3cret"), prefs.all.values.map { it.toString() }.filter { "S3cret" in it })
             assertFalse("pausing isn't switched on by it", vm.liveRewind.on)
 
             send(1_790_000_000_003, "test", null)
