@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -65,18 +64,6 @@ fun ContinueScreen(vm: AppViewModel) {
     // losing it because it went keeps it, for the effect below.
     val drawn = remember { arrayOf<List<String>>(emptyList()) }
     drawn[0] = keys
-    // Dec 25, 2026 (owner: Back from a series page left nothing highlighted): a row draws only the tiles in view and
-    // starts at its first one, so a tile further along isn't there to take the highlight: its row scrolls to it first.
-    val rowStates = remember { List(rows.size) { LazyListState() } }
-    val drawnRows = remember { arrayOf(rows) }
-    drawnRows[0] = rows
-    fun bringIn(key: String) {
-        val r = drawnRows[0].indexOfFirst { key in it }
-        val state = rowStates.getOrNull(r) ?: return
-        val inView = state.layoutInfo.visibleItemsInfo
-        // Second in view where it can be, so it shows that there are tiles before it.
-        if (inView.isNotEmpty() && inView.none { it.key == key }) state.requestScrollToItem((drawnRows[0][r].indexOf(key) - 1).coerceAtLeast(0))
-    }
     // Each title tile's title, to find the title again under another copy's key.
     val titles = remember { arrayOf<Map<String, String>>(emptyMap()) }
     titles[0] = (series + movies).associate { it.key to com.avidviewer.tv.data.Tmdb.normalize(it.name) }
@@ -95,7 +82,6 @@ fun ContinueScreen(vm: AppViewModel) {
         // there and leave nothing highlighted (the next press opened the main menu).
         focusWhenReady(vm, frames = 180, isFocused = { val w = want(); if (w == null) emptyFocused else hasTile == w }) {
             val w = want()
-            if (w != null) bringIn(w)
             runCatching { if (w == null) emptyFr.requestFocus() else fr(w).requestFocus() }.isSuccess
         }
         if (vm.entryFocusFor == Screen.CONTINUE) vm.entryFocusFor = null
@@ -115,11 +101,9 @@ fun ContinueScreen(vm: AppViewModel) {
             val near = now.getOrNull(i) ?: now.lastOrNull()
                 ?: (rows.drop(row + 1) + rows.take(maxOf(row, 0)).reversed()).firstOrNull { it.isNotEmpty() }?.first()
             hasTile = null
-            if (near != null) focusWhenReady(vm, isFocused = { hasTile != null }) { bringIn(near); runCatching { fr(near).requestFocus() }.isSuccess }
+            if (near != null) focusWhenReady(vm, isFocused = { hasTile != null }) { runCatching { fr(near).requestFocus() }.isSuccess }
             else focusWhenReady(vm, isFocused = { emptyFocused }) { runCatching { emptyFr.requestFocus() }.isSuccess }
         }
-        // Its page can change a series' place in the row (a new episode's date): the highlighted tile stays in view.
-        else hasTile?.let { bringIn(it) }
         lastRows = rows
     }
     fun tileMod(key: String) = Modifier.focusRequester(fr(key)).onFocusChanged {
@@ -141,15 +125,15 @@ fun ContinueScreen(vm: AppViewModel) {
             TvButton("Open Live TV", primary = true, modifier = Modifier.entryFocus(vm, Screen.CONTINUE).focusRequester(emptyFr).onFocusChanged { emptyFocused = it.isFocused }.testTag("cw-empty-live")) { vm.navSelect(Screen.GUIDE) }
             return@Column
         }
-        if (live.isNotEmpty()) CwRow("Live TV", "last ${live.size} channel" + (if (live.size == 1) "" else "s") + ", newest first", "cw-live", rowStates[0]) {
+        if (live.isNotEmpty()) CwRow("Live TV", "last ${live.size} channel" + (if (live.size == 1) "" else "s") + ", newest first", "cw-live") {
             items(live, key = { "live:" + it.key }) { r ->
                 LiveTile(vm, r, tileMod("live:" + r.key), onMenu = { menuFor = "live" to r.key }) { vm.watchRecent(r.key) }
             }
         }
-        if (series.isNotEmpty()) CwRow("Series", "new episodes first, then the last watched", "cw-series", rowStates[1]) {
+        if (series.isNotEmpty()) CwRow("Series", "new episodes first, then the last watched", "cw-series") {
             items(series, key = { it.key }) { v -> TitleTile(vm, v, tileMod(v.key), onMenu = { menuFor = "title" to v }) { vm.openFromContinue(v) } }
         }
-        if (movies.isNotEmpty()) CwRow("Movies", "part-way, the last watched first", "cw-movies", rowStates[2]) {
+        if (movies.isNotEmpty()) CwRow("Movies", "part-way, the last watched first", "cw-movies") {
             items(movies, key = { it.key }) { v -> TitleTile(vm, v, tileMod(v.key), onMenu = { menuFor = "title" to v }) { vm.openFromContinue(v) } }
         }
         Spacer(Modifier.height(24.dp))
@@ -184,7 +168,7 @@ fun ContinueScreen(vm: AppViewModel) {
 
 /** One row: its name, a note, and its tiles in a list that scrolls sideways. */
 @Composable
-private fun CwRow(title: String, note: String, tag: String, state: LazyListState, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+private fun CwRow(title: String, note: String, tag: String, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Label(title, size = 18.sp, color = C.Text, weight = FontWeight.SemiBold)
@@ -192,7 +176,6 @@ private fun CwRow(title: String, note: String, tag: String, state: LazyListState
         }
         LazyRow(
             Modifier.fillMaxWidth().testTag(tag),
-            state = state,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(start = 4.dp, end = 40.dp, top = 6.dp, bottom = 6.dp),
             content = content,

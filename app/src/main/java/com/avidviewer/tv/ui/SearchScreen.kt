@@ -23,7 +23,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,7 +46,7 @@ fun SearchScreen(vm: AppViewModel) {
         when {
             results == null -> Label(if (vm.searching) "Searching…" else "Type, then press Search (on the remote\'s keyboard or here). Searches every playlist: channel names, TV guide listings (now and upcoming), movies and series. Part of a word is enough (“farg” finds Fargo), and words can come in any order.", size = 13.sp, lines = Int.MAX_VALUE)
             results.all { it.total == 0 } -> Label(if (vm.searching) "Searching…" else "Nothing found for “${vm.searchedFor}”. Try fewer letters or another word.", size = 15.sp, color = C.Soft)
-            else -> LazyColumn(state = rememberResultsState(vm, results), verticalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                 results.forEach { pr ->
                     item(key = "pl-" + pr.playlist.id) {
                         Row(Modifier.padding(top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -67,22 +66,6 @@ fun SearchScreen(vm: AppViewModel) {
 
     SeriesDialog(vm)
 
-}
-
-/**
- * Dec 25, 2026: back from a title's page (or a channel), the results open scrolled to the one that was chosen. They
- * started at the top, where a result further down isn't drawn, so it couldn't take the highlight and nothing had it.
- */
-@Composable
-private fun rememberResultsState(vm: AppViewModel, results: List<PlaylistHits>) = remember {
-    // One entry for each item of the list below, in its order: the result's id, or null for a heading or a note.
-    val rows = results.flatMap { pr ->
-        listOfNotNull(pr.stations, pr.programs, pr.movies, pr.series).filter { it.isNotEmpty() }
-            .flatMap { hits -> listOf<String?>(null) + hits.map { vm.hitId(it) } }
-            .let { listOf<String?>(null) + (if (pr.total == 0) listOf(null) else emptyList()) + it }
-    }
-    val i = vm.navFocusKey?.let { rows.indexOf(it) } ?: -1
-    androidx.compose.foundation.lazy.LazyListState((i - 3).coerceAtLeast(0))
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.section(vm: AppViewModel, pid: String, title: String, hits: List<Hit>) {
