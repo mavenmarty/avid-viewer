@@ -213,7 +213,7 @@ internal fun LazyListScope.plexItems(vm: AppViewModel, existing: Playlist?, onCa
         }
     }
     if (existing != null && code == null && s.signedIn) item { TvButton("Sign in again", modifier = Modifier.testTag("plex-again")) { s.signIn() } }
-    item { Label("Watching away from home needs a paid Plex plan. Works with Plex. Plex is a trademark of Plex and used under a license.", size = 11.sp, lines = Int.MAX_VALUE) }
+    item { Label("Watching away from home needs a paid Plex plan. Works with Plex. Plex is a trademark of Plex and used under a license. Privacy: avidviewer.app/privacy", size = 11.sp, lines = Int.MAX_VALUE) }
 }
 
 /** The switches and details of a Plex playlist, in the middle column of Settings › Playlists. */
