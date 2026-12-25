@@ -83,7 +83,7 @@ class LiveRewindTest {
     private fun waitFor(what: String, ms: Long = 15_000, cond: () -> Boolean) {
         val end = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < end) { settle(); if (cond()) return }
-        throw AssertionError("waited for $what; problem=${vm.liveRewind.behindMs} osd=${vm.osd} error=${vm.playerError}")
+        throw AssertionError("waited for $what; asked=${asked.get()} open=${open.get()} ready=${vm.liveRewind.ready} behindMs=${vm.liveRewind.behindMs} osd=${vm.osd} error=${vm.playerError}")
     }
     private fun key(code: Int) {
         rule.runOnUiThread {
