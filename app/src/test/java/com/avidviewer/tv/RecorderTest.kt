@@ -115,6 +115,21 @@ class RecorderTest {
         r.delete(seen); assertFalse(file(x).exists()); assertTrue(r.list().isEmpty())
     }
 
+    @Test fun `on a share each TV leaves its name for the others, and follows a new one, and a USB drive has none`() {
+        val place = RecordingPlace.current(app); val r = recorder()
+        val account = app.getSharedPreferences("account", 0); val saved = app.getSharedPreferences("recordings", 0)
+        account.edit().putString("name", "Living room").commit(); saved.edit().putString("id", "me").commit()
+        fun put(id: String, by: String) = place.write(Recording.infoName(id), Recording(id, "Harbor Lights", null, "News 1", time, time, emptyList(), Recording.FAILED, by = by, at = time).toJson().toString().toByteArray())
+        put("x", "me"); put("y", "other"); put("z", "old"); place.write(Recording.tvName("other"), "Bedroom".toByteArray())
+        saved.edit().putString("where", "usb").commit(); assertEquals(3, r.list().size)
+        assertTrue(r.tvs.isEmpty()); assertFalse(File(dir, "${RecordingPlace.FOLDER}/${Recording.tvName("me")}").exists())
+        saved.edit().putString("where", "share").commit(); assertEquals("the names aren't recordings", 3, r.list().size)
+        assertEquals(mapOf("other" to "Bedroom", "me" to "Living room"), r.tvs)
+        account.edit().putString("name", "Den").commit(); r.list()
+        assertEquals("Den", r.tvs["me"]); assertEquals("Den", String(place.read(Recording.tvName("me"))))
+        account.edit().clear().commit(); saved.edit().clear().commit()
+    }
+
     @Test fun `the channel being watched is recorded over the same connection, and the player misses nothing`() {
         val r = recorder(); r.shared.live = URL
         val p = r.shared.factory(web).createDataSource(); p.open(DataSpec(Uri.parse(URL)))

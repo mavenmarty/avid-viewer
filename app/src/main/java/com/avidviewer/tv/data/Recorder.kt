@@ -240,6 +240,7 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
 
         /** The recording's name on the drive; goes on with one that was cut off by a restart. */
         private fun begin(d: RecordingPlace): String {
+            runCatching { nameTv(d, null) }
             val mine = Recording.infoName(plan.id)
             if (d.files(Recording.INFO).contains("${plan.id}.json")) runCatching { Recording.of(JSONObject(String(d.read(mine)))) }.getOrNull()?.let { rec = it.copy(state = Recording.RECORDING, why = null) }
             rec.parts.firstOrNull()?.let { return it.file.removeSuffix(".ts") }
@@ -317,7 +318,9 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
     fun list(): List<Recording> {
         val d = RecordingPlace.current(context)
         try {
-            val names = d.files(Recording.INFO).filter { it.endsWith(".json") }
+            val info = d.files(Recording.INFO)
+            val names = info.filter { it.endsWith(".json") }
+            if (names.isNotEmpty()) tvs = readTvs(d, info)
             val all = names.mapNotNull { n ->
                 val id = n.removeSuffix(".json")
                 finished[id] ?: runCatching { Recording.of(JSONObject(String(d.read("${Recording.INFO}/$n")))) }.getOrNull()?.also { if (it.state != Recording.RECORDING) finished[id] = it }
@@ -335,6 +338,27 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
                 }
             }.sortedByDescending { it.startedAt }
         } finally { d.release() }
+    }
+
+    /** The TVs that use the share by [Recording.by], as [list] last found them; empty on a USB drive, which only one TV has. */
+    @Volatile var tvs: Map<String, String> = emptyMap(); private set
+
+    private fun readTvs(d: RecordingPlace, info: List<String>): Map<String, String> {
+        if (!RecordingPlace.onShare(context)) return emptyMap()
+        val all = info.filter { it.startsWith(Recording.TV) && it.endsWith(".txt") }.mapNotNull { f ->
+            val by = f.removePrefix(Recording.TV).removeSuffix(".txt")
+            runCatching { by to String(d.read(Recording.tvName(by))).trim().take(60) }.getOrNull()?.takeIf { it.second.isNotEmpty() }
+        }.toMap()
+        // Also names what this TV recorded before names were kept, and follows a new name.
+        return all + (me to (runCatching { nameTv(d, all[me]) }.getOrNull() ?: tvLabel()))
+    }
+    private fun tvLabel() = AccountStore(context).name.ifBlank { AccountApi.info(context, "").name }.trim().take(60)
+    /** Leaves this TV's name on the share, unless it's there already ([known]). */
+    private fun nameTv(d: RecordingPlace, known: String?): String? {
+        if (!RecordingPlace.onShare(context)) return null
+        val name = tvLabel()
+        if (name.isNotEmpty() && name != known) d.write(Recording.tvName(me), name.toByteArray())
+        return name
     }
 
     /** Being recorded by another TV that uses the same place: it writes to the description twice a minute. */

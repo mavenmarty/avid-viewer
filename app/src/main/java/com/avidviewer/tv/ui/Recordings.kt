@@ -198,11 +198,14 @@ class Recordings(private val context: Context, private val scope: CoroutineScope
     fun remove(p: Planned) { val going = active?.plan?.id == p.id; recorder.remove(p.id); if (!going) { planned = recorder.planned; missed = recorder.missed; planAt = 0L }; say(if (going) "Recording stopped. What was saved is kept." else "“${p.title}” won't be recorded.") }
 
     // ---- the list ----
+    private var tvs by mutableStateOf<Map<String, String>>(emptyMap())
+    /** The name of the TV that recorded it, on a network share only (Dec 25, 2026, owner): a USB drive has just the one. */
+    fun madeBy(r: Recording): String? = if (onShare) tvs[r.by] else null
     fun load() {
         if (!on) return
         scope.launch {
             val r = withContext(Dispatchers.IO) { runCatching { recorder.list() } }
-            r.onSuccess { list = it; problem = null }.onFailure { problem = DriveTest.why(it) }
+            r.onSuccess { list = it; tvs = recorder.tvs; problem = null }.onFailure { problem = DriveTest.why(it) }
         }
     }
     fun delete(r: Recording) {
@@ -372,7 +375,7 @@ fun RecordingsScreen(vm: AppViewModel) {
             items(list.size, key = { "rec:" + list[it].id }) { i ->
                 val x = list[i]
                 RecRow(row("rec:" + x.id), x.title + (x.subtitle?.let { " · " + it.lineSequence().first() } ?: ""),
-                    listOfNotNull(x.channel, vm.fmtDate(x.airStart), if (x.playable) length(x.ms) else null, if (x.playable) size(x.bytes) else null).joinToString(" · "),
+                    listOfNotNull(x.channel, vm.fmtDate(x.airStart), if (x.playable) length(x.ms) else null, if (x.playable) size(x.bytes) else null, r.madeBy(x)?.let { "recorded on $it" }).joinToString(" · "),
                     recordingNote(vm, x), x.state == Recording.RECORDING, onMenu = { menuFor = x }) { if (x.playable) vm.playRecording(x) else menuFor = x }
             }
         }
@@ -435,11 +438,12 @@ fun RecordingMenu(vm: AppViewModel, x: Recording, close: () -> Unit) {
             if (sure) Label("It's deleted from ${if (r.onShare) "the network share, for all your TVs" else "the USB drive"}. This can't be undone.", size = 14.sp, color = C.Soft, lines = 3)
             else {
                 Label(recordingNote(vm, x), size = 13.sp, color = C.Soft, lines = 3)
+                r.madeBy(x)?.let { Label("Recorded on $it", size = 13.sp, color = C.Soft, modifier = Modifier.testTag("rec-made-by")) }
                 val at = r.placeOf(vm.profile.id, x.id)
                 if (x.playable) OptionRow(if (at > 0) "▶  Resume" else "▶  Play") { close(); vm.playRecording(x) }
                 if (x.playable && at > 0) OptionRow("↺  From the beginning", Modifier.testTag("rec-restart")) { close(); vm.playRecording(x, fromStart = true) }
                 if (going != null) OptionRow("■  Stop recording") { close(); r.remove(going) }
-                else if (r.recorder.byAnother(x)) Label("Another TV is recording it. It can be deleted here once that's done.", size = 13.sp, color = C.Soft, lines = 2, modifier = Modifier.testTag("rec-other-tv"))
+                else if (r.recorder.byAnother(x)) Label("${r.madeBy(x) ?: "Another TV"} is recording it. It can be deleted here once that's done.", size = 13.sp, color = C.Soft, lines = 2, modifier = Modifier.testTag("rec-other-tv"))
                 else OptionRow("🗑  Delete…", Modifier.testTag("rec-delete")) { sure = true }
             }
         } },

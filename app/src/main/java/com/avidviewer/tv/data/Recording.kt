@@ -69,6 +69,9 @@ data class Recording(
         const val INFO = ".avid"
 
         fun infoName(id: String) = "$INFO/$id.json"
+        /** The name of the TV [by], as its account has it, for every TV that lists what it recorded. */
+        fun tvName(by: String) = "$INFO/$TV$by.txt"
+        const val TV = "tv-"
 
         fun of(o: JSONObject): Recording {
             val p = o.optJSONArray("parts") ?: JSONArray()
