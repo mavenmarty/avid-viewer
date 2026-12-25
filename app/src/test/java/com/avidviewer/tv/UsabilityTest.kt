@@ -633,6 +633,56 @@ class UsabilityTest {
     }
 
     /**
+     * The network share entered on avidviewer.app arrives locked, takes the place of one typed here, is tried, and the
+     * account hears how it went; removing it (or unlinking) forgets the login. Port 9 answers nothing, so it's refused at once.
+     */
+    @Test
+    fun theNetworkShareComesFromTheAccount() {
+        val prefs = ApplicationProvider.getApplicationContext<android.app.Application>().getSharedPreferences("live-rewind", 0)
+        FakeAvidSite().use { site ->
+            linkForTest(site)
+            rule.runOnIdle { vm.liveRewind.saveShare("//127.0.0.1:9/typed", "typed", "old") }
+            waitFor("typed one tried") { !vm.liveRewind.shareBusy && vm.liveRewind.shareStatus != null }
+            rule.runOnIdle { vm.syncAccountPlaylists() }
+            waitFor("key reported") { site.report != null }
+            assertEquals("a typed share stays until the account sends one", "//127.0.0.1:9/typed", vm.liveRewind.shareAddress)
+            assertFalse(vm.liveRewind.shareFromAccount)
+            fun send(version: Long, action: String, payload: org.json.JSONObject?) {
+                val n = site.shareAcks.size
+                site.share = org.json.JSONObject().put("version", version).put("action", action).apply { payload?.let { put("payload", it) } }
+                waitFor("$action answered") { if (site.shareAcks.size == n) vm.syncAccountPlaylists(); site.shareAcks.size > n }
+            }
+            val pub = site.report!!.getString("pubkey")
+            // Something else locked for this TV (a playlist's login) isn't taken for a share.
+            send(1_790_000_000_001, "set", sealFor(pub, org.json.JSONObject().put("type", "xtream").put("server", "http://x").put("address", "//a/b")))
+            assertFalse(site.shareAcks.last().getBoolean("ok"))
+            assertEquals("//127.0.0.1:9/typed", vm.liveRewind.shareAddress)
+
+            send(1_790_000_000_002, "set", sealFor(pub, org.json.JSONObject().put("kind", "share").put("address", "//127.0.0.1:9/media").put("user", "tv").put("password", "S3cret")))
+            site.shareAcks.last().let {
+                assertEquals(1_790_000_000_002, it.getLong("version")); assertFalse(it.getBoolean("ok"))
+                assertTrue(it.toString(), it.getString("problem").startsWith("the server didn't answer")); assertFalse("no address", "127.0.0.1" in it.toString())
+            }
+            assertTrue(vm.liveRewind.shareFromAccount)
+            assertEquals("//127.0.0.1:9/media", vm.liveRewind.shareAddress); assertEquals("tv", vm.liveRewind.shareUser)
+            assertFalse("the password isn't kept readable", prefs.all.values.any { "S3cret" in it.toString() })
+            assertFalse("pausing isn't switched on by it", vm.liveRewind.on)
+
+            send(1_790_000_000_003, "test", null)
+            assertEquals(1_790_000_000_003, site.shareAcks.last().getLong("version"))
+            send(1_790_000_000_004, "remove", null)
+            assertTrue(site.shareAcks.last().getBoolean("ok"))
+            assertFalse(vm.liveRewind.shareFromAccount); assertEquals("", vm.liveRewind.shareAddress); assertFalse(vm.liveRewind.shareHasPassword)
+
+            send(1_790_000_000_005, "set", sealFor(pub, org.json.JSONObject().put("kind", "share").put("address", "//127.0.0.1:9/media").put("user", "").put("password", "")))
+            assertTrue(vm.liveRewind.shareFromAccount)
+            rule.runOnIdle { vm.signOutOfAccount() }
+            waitFor("forgotten when unlinked") { !vm.liveRewind.shareFromAccount }
+            assertEquals("", vm.liveRewind.shareAddress)
+        }
+    }
+
+    /**
      * 1.15.2: a playlist from the account that this device already has (typed with the remote) doesn't arrive as a second
      * copy: the device's own becomes the account's. Two copies already there become one, keeping the device's own.
      */
