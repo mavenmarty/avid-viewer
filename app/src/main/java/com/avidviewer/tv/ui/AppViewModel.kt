@@ -873,6 +873,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------- playback log (1.5.0) ----------------
     val playbackLog = com.avidviewer.tv.data.PlaybackLog(java.io.File(app.filesDir, "playback-log.txt"))
     val playback = PlaybackMonitor(player, bandwidth, playbackLog)
+    init {
+        com.avidviewer.tv.data.CrashLog.takeRestart(app)?.let { playbackLog.add(com.avidviewer.tv.data.PlaybackLog.DEVICE, "", "The TV restarted or lost power while the app was on screen (just before: $it).") }
+    }
     /** USB drive check (Dec 24, 2026): Settings › Playback. */
     val driveCheck by lazy { DriveCheckState(getApplication(), viewModelScope, playbackLog) }
     var playbackLogBusy by mutableStateOf(false); private set
@@ -1201,7 +1204,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val marker = java.io.File(getApplication<android.app.Application>().filesDir, "catalog-names-2")
                 if (!marker.exists()) withContext(backgroundThread) { runCatching { catalog.renormalize(); marker.writeText("1") } }
                 val pids = vodPlaylists.map { it.id }
-                if (withContext(backgroundThread) { runCatching { catalog.regroup(pids) }.isSuccess }) { groupedFor = pids; vodVersion++ }
+                // Dec 25, 2026 (#69): not when nothing changed since they were last worked out.
+                withContext(backgroundThread) { runCatching { catalog.regroupIfNeeded(pids) } }.onSuccess { groupedFor = pids; if (it) vodVersion++ }
                 val n = withContext(backgroundThread) { runCatching { if (catalog.needsLanguages()) catalog.fillLanguages() else 0 }.getOrDefault(0) }
                 if (n > 0) regroupLater(0) // English copies first now that languages are known
             }
@@ -1915,9 +1919,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 busy = false
                 return@launch
             }
-            playlists = playlists + p
+            val added = withOldId(p)
+            playlists = playlists + added
             savePlaylists()
-            updatePrefs { it.copy(activePlaylist = p.id) }
+            updatePrefs { it.copy(activePlaylist = added.id) }
             busy = false
             status = "Added ${p.name}."
             playlistSaved++
@@ -2009,9 +2014,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun rebuildSportEventsLater() { viewModelScope.launch { rematchSports() }; refreshSuggestions() }
 
+    /**
+     * Dec 25, 2026 (#70): a playlist removed and added again got a new id, so its favorites, lists, renames and hidden
+     * channels named a playlist that no longer existed (13 on one TV): they counted but never showed, and a list made only
+     * of them was sent to the account as empty. The id is kept by its login (as a hash, never the login itself), and the
+     * same login added again gets it back.
+     */
+    private val removedPlaylists by lazy { getApplication<Application>().getSharedPreferences("removed-playlists", 0) }
+    private fun loginHash(p: Playlist): String? {
+        val host = p.server.trim().lowercase().removeSuffix("/").let { if ("://" in it) it else "http://$it" }
+        val login = when {
+            p.isPlex -> return null
+            p.type == "m3u" -> p.m3uUrl.trim().ifEmpty { return null }
+            p.username.isBlank() -> return null
+            else -> host + "|" + p.username.trim()
+        }
+        return java.security.MessageDigest.getInstance("SHA-256").digest((p.type + "|" + login).toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+    private fun rememberRemoved(p: Playlist) {
+        val h = loginHash(p) ?: return
+        if (playlists.none { it.id != p.id && loginHash(it) == h }) removedPlaylists.edit().putString(h, p.id).apply()
+    }
+    /** [p], new here, with the id it had when it was on this TV before. */
+    private fun withOldId(p: Playlist): Playlist {
+        val old = loginHash(p)?.let { removedPlaylists.getString(it, null) } ?: return p
+        return if (playlists.any { it.id == old }) p else { trail("a playlist removed before is back: its choices too"); p.copy(id = old) }
+    }
+
     fun removePlaylist(id: String) {
         val wasActive = activePlaylist()?.id == id
         val gone = playlists.firstOrNull { it.id == id }?.name ?: "Playlist"
+        playlists.firstOrNull { it.id == id }?.let(::rememberRemoved)
         playlists = playlists.filterNot { it.id == id }
         savePlaylists()
         otherLive.remove(id); otherVod.remove(id)
@@ -2022,7 +2055,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             repeat(2) { round ->
                 if (round == 1) delay(60_000)
                 if (round == 0) com.avidviewer.tv.data.Plex.hub?.remove(id)
-                if (playlists.none { it.id == id }) runCatching { store.deletePlaylistData(id); catalog.delete(id); live.delete(id) }
+                // (Asked before each: it may be added again meanwhile, with the same id.)
+                fun gone() = playlists.none { it.id == id }
+                runCatching { if (gone()) store.deletePlaylistData(id); if (gone()) catalog.delete(id); if (gone()) live.delete(id) }
             }
             withContext(Dispatchers.Main) { vodVersion++ }
         }
@@ -2091,7 +2126,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val stale = System.currentTimeMillis() - savedAt > guideMs()
                 if (refresh || download || savedGuide.isEmpty()) refreshGuide(p)
                 // Out of date but there: downloaded after the quiet start, in turn (Nov 21, 2026).
-                else if (stale) { if (quietStartDone.isCompleted) refreshGuide(p) else viewModelScope.launch { afterQuietStart(); inTurn("guide of the playlist in use") { refreshGuide(p) } } }
+                else if (stale) { if (quietStartDone.isCompleted) refreshGuide(p) else viewModelScope.launch { afterQuietStart(); inTurn("guide of the playlist in use") { if (guideStale(p.id)) refreshGuide(p) } } }
             }
             ensureFavoriteData()
             busy = false
@@ -2146,6 +2181,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismissedSuggestionCount() = prefs.dismissedSuggestions.size
+
+    /** Dec 25, 2026 (#69): asked again when its turn comes: one waiting before it may have downloaded it (twice in a row, 1,150 s and 787 s, on a Chromecast). */
+    private suspend fun guideStale(pid: String): Boolean =
+        System.currentTimeMillis() - withContext(Dispatchers.IO) { live.guideSavedAt(pid) } > guideMs()
 
     private suspend fun refreshGuide(p: Playlist) {
         status = "Loading TV guide…"
@@ -3375,7 +3414,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val (g, savedAt) = loaded[p.id] ?: continue
                 val stale = System.currentTimeMillis() - savedAt > guideMs()
                 if (refresh || download || g.isEmpty()) { val tr = android.os.SystemClock.elapsedRealtime(); refreshGuide(p); step("guide download ${p.name}", tr) }
-                else if (stale) { if (quietStartDone.isCompleted) refreshGuide(p) else viewModelScope.launch { afterQuietStart(); inTurn("guide of ${p.name}") { refreshGuide(p) } } }
+                else if (stale) { if (quietStartDone.isCompleted) refreshGuide(p) else viewModelScope.launch { afterQuietStart(); inTurn("guide of ${p.name}") { if (guideStale(p.id)) refreshGuide(p) } } }
             }
             ensureFavoriteData()
             busy = false
@@ -5806,6 +5845,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             playlists = playlists.map { if (it.id == mine.id) it.copy(remoteId = acct.remoteId, profiles = acct.profiles) else it }
             savePlaylists()
             if (prefs.activePlaylist == acct.id) updatePrefs { it.copy(activePlaylist = mine.id) }
+            // Dec 25, 2026 (#70): choices made on the copy that goes move to the one that stays, for every profile.
+            with(com.avidviewer.tv.data.ChannelKeys) {
+                applyingAccount = true
+                try { updatePrefs { it.movedPlaylist(acct.id, mine.id) } } finally { applyingAccount = false }
+                val others = profiles.list.map { it.id }.filter { it != profile.id }
+                viewModelScope.launch(Dispatchers.IO) {
+                    others.forEach { id -> runCatching { store.savePersonal(id, com.avidviewer.tv.data.personalOf(store.loadPrefs(id).movedPlaylist(acct.id, mine.id))) } }
+                }
+            }
             removePlaylist(acct.id)
             status = "${mine.name} was on this device twice; kept one copy."
         }
@@ -5845,6 +5893,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (problem != null) return problem
         }
         val first = playlists.isEmpty()
+        if (existing == null) p = withOldId(p)
         playlists = if (existing == null) playlists + p else playlists.map { if (it.id == p.id) p else it }
         savePlaylists()
         playlistSaved++

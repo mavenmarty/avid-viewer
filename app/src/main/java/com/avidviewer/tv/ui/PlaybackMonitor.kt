@@ -145,7 +145,7 @@ class PlaybackMonitor(
         endPicture()
         this.live = live
         startedAt = clock(); reconnects.clear(); reconnectAt = 0; slowReconnect = false; pictureReconnects = 0; decoderSwitched = false; dryReconnects = 0
-        stallAt = 0; resumedAt = 0; stallStarts.clear(); lastStallEnd = 0; stutterCount = 0; stutterSince = 0; lastBufferEnd = 0; bufferGrewAt = startedAt; minuteAt = 0
+        seekAt = 0; stallAt = 0; resumedAt = 0; stallStarts.clear(); lastStallEnd = 0; stutterCount = 0; stutterSince = 0; lastBufferEnd = 0; bufferGrewAt = startedAt; minuteAt = 0
         DataFlow.lastBytesAt = startedAt
         name = log.label(key, live)
         everReady = false; lastRendered = -1; dropped = 0; droppedWindow = 0; recentLoadErrors.clear()
@@ -260,7 +260,12 @@ class PlaybackMonitor(
         val bufEnd = player.bufferedPosition
         if (bufEnd > lastBufferEnd) { lastBufferEnd = bufEnd; bufferGrewAt = now }
         if (DataFlow.lastBytesAt != bytesSeenAt) { bytesSeenAt = DataFlow.lastBytesAt; bufferAtBytes = buffered }
-        checkReconnect(now, buffered)
+        if (seekAt > 0L) {
+            // Played on without a wait (the place was in the buffer), or still waiting after a while: a freeze from here.
+            if (player.playbackState == Player.STATE_READY) seekAt = 0L
+            else if (player.playbackState == Player.STATE_BUFFERING && now - seekAt >= SEEK_WAIT_MS) { stallAt = seekAt; bufferBefore = 0L; seekAt = 0L }
+        }
+        if (seekAt == 0L) checkReconnect(now, buffered)
         // Every 2 minutes while something plays: how busy the TV is.
         if (player.playWhenReady && name.isNotEmpty() && now - deviceLoggedAt >= DEVICE_EVERY_MS) { deviceLoggedAt = now; logDevice("") }
         if (droppedWindowAt > 0 && now - droppedWindowAt > 10_000) {
@@ -448,13 +453,29 @@ class PlaybackMonitor(
 
     override fun onPlaybackStateChanged(eventTime: AnalyticsListener.EventTime, state: Int) {
         when (state) {
-            Player.STATE_READY -> { everReady = true; endStall(left = false) }
-            Player.STATE_BUFFERING -> if (everReady && stallAt == 0L) {
+            Player.STATE_READY -> { seekAt = 0L; everReady = true; endStall(left = false) }
+            Player.STATE_BUFFERING -> if (everReady && stallAt == 0L && seekAt == 0L) {
                 stallAt = clock(); bufferBefore = lastBuffered
                 stallStarts.addLast(stallAt); while (stallStarts.size > 40) stallStarts.removeFirst()
             }
-            Player.STATE_ENDED, Player.STATE_IDLE -> endStall(left = true)
+            Player.STATE_ENDED, Player.STATE_IDLE -> { seekAt = 0L; endStall(left = true) }
         }
+    }
+
+    /** When the viewer skipped in a movie or episode and it hasn't played on yet (0: not waiting for that). */
+    private var seekAt = 0L
+
+    /**
+     * Dec 25, 2026 (#49): a skip in a movie empties the buffer, and nothing had been downloaded for a while because it was
+     * full. That read as "no data for 6 s with 0 s left": the app reconnected in the middle of the skip and logged a
+     * freeze blamed on the TV's decoder (38 of 196 logs). The wait after a skip is the skip's, for up to [SEEK_WAIT_MS].
+     */
+    override fun onPositionDiscontinuity(eventTime: AnalyticsListener.EventTime, oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+        val now = clock()
+        if (reason != Player.DISCONTINUITY_REASON_SEEK || live || !everReady || (reconnectAt > 0 && now - reconnectAt < 1_000)) return
+        seekAt = now; stallAt = 0L; resumedAt = 0L
+        DataFlow.lastBytesAt = now; bytesSeenAt = now; bufferAtBytes = 0L; lastBufferEnd = 0L; bufferGrewAt = now
+        picStuckSince = 0L
     }
 
     // ---- #25: stutter (the player flipping between waiting and playing, many times a second) ----
@@ -610,6 +631,8 @@ class PlaybackMonitor(
         const val DEVICE_EVERY_MS = 120_000L
         /** #82: how long the player's thread may not answer, or a new player go without a decoder, in seconds. */
         const val STUCK_S = 8
+        /** #49: how long a skip in a movie may take before it counts as a freeze. */
+        const val SEEK_WAIT_MS = 10_000L
         /** #48: "no data" reconnects only once less than this is left in the buffer. */
         const val NO_DATA_LEFT_MS = 3_000L
         /** After 3 reconnects in 3 minutes, the shortest gap between reconnects (BUG-058). */

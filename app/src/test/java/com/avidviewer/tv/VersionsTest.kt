@@ -77,6 +77,32 @@ class VersionsTest {
         assertEquals(2, catalog.count(Catalog.Query("series", listOf("d"), grouped = true)))
     }
 
+    /** #69 (Dec 25, 2026): each title's best copy isn't worked out again at every start, only after something changed. */
+    @Test
+    fun titlesAreGroupedAgainOnlyWhenSomethingChanged() {
+        fun m(key: String, p: String, name: String) = VodItem(key, p, "movie", name, null, "http://x/$key.mp4", category = "Drama")
+        val q = Catalog.Query("movie", listOf("a", "b"), grouped = true)
+        catalog.replace("a", sequenceOf(m("a:1", "a", "FR | Allen"), m("a:2", "a", "EN | Allen"), m("a:3", "a", "Other"))) { false }
+        assertEquals("the first time", true, catalog.regroupIfNeeded(listOf("a", "b")))
+        assertEquals("nothing changed", false, catalog.regroupIfNeeded(listOf("a", "b")))
+        catalog.close(); catalog = Catalog(app)
+        assertEquals("nor since the app started again", false, catalog.regroupIfNeeded(listOf("a", "b")))
+        assertEquals(setOf("a:2", "a:3"), catalog.page(q, 0, 10).map { it.key }.toSet())
+        // Other playlists, a download, a hidden title, a TMDB lookup and a removed playlist each count as a change.
+        assertEquals(true, catalog.regroupIfNeeded(listOf("a")))
+        assertEquals(true, catalog.regroupIfNeeded(listOf("a", "b")))
+        catalog.replace("b", sequenceOf(m("b:1", "b", "Third"))) { false }
+        assertEquals(true, catalog.regroupIfNeeded(listOf("a", "b")))
+        catalog.applyHiddenChange(emptySet(), emptySet(), emptySet(), setOf("a:2"))
+        assertEquals(true, catalog.regroupIfNeeded(listOf("a", "b")))
+        assertEquals("the French copy stands for it now", setOf("a:1", "a:3", "b:1"), catalog.page(q, 0, 10).map { it.key }.toSet())
+        catalog.saveGenres("movie|other", Catalog.GenreFound(listOf(18), tmdbId = 5))
+        assertEquals(true, catalog.regroupIfNeeded(listOf("a", "b")))
+        catalog.delete("b")
+        assertEquals(true, catalog.regroupIfNeeded(listOf("a", "b")))
+        assertEquals(false, catalog.regroupIfNeeded(listOf("a", "b")))
+    }
+
     /** #14: provider tags in front of a title (one or several) don't make it a different title. */
     @Test
     fun taggedCopiesAreOneTitleInRecentlyAdded() {
