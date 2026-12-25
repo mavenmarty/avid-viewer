@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.datasource.DataSource
+import androidx.compose.ui.focus.focusRequester
 import com.avidviewer.tv.data.Crypto
 import com.avidviewer.tv.data.DrivePlace
 import com.avidviewer.tv.data.DriveTest
@@ -35,6 +36,7 @@ import com.avidviewer.tv.data.PickedPlace
 import com.avidviewer.tv.data.PlaybackLog
 import com.avidviewer.tv.data.Smb
 import com.avidviewer.tv.data.SmbPlace
+import com.avidviewer.tv.data.SmbShares
 import com.avidviewer.tv.data.UsbDrives
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -84,15 +86,44 @@ class LiveRewind(
     /** Tries the share there is. Returns the free bytes, or why it can't be used. */
     private suspend fun tryShare(): Result<Long> {
         shareBusy = true; shareStatus = "Connecting…"
+        var leftOut: String? = null
         val r = try {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { val p = sharePlace(LiveCopy.FOLDER); try { p.tryOut() } finally { p.release() } }
+                runCatching { val p = sharePlace(LiveCopy.FOLDER); try { p.tryOut().also { leftOut = p.leftOut } } finally { p.release() } }
             }
         } finally { shareBusy = false }
-        shareStatus = r.fold({ "Connected, and the app can save there (${it shr 30} GB free)." }, { "Not connected: ${DriveTest.why(it)}." })
+        shareStatus = r.fold({ "Connected, and the app can save there (${it shr 30} GB free)." + (leftOut?.let { v -> " \"$v\" isn't part of the share's address, so it's left out." } ?: "") }, { "Not connected: ${DriveTest.why(it)}." })
         note("network share " + r.fold({ "works, ${it shr 30} GB free" }, { "doesn't work: ${DriveTest.why(it)}" }))
         return r
     }
+
+    /** Looking around the server: [path] is the share and the folders opened in it (empty: its shares), [names] what's there. */
+    data class Browse(val server: String, val path: List<String>, val names: List<String>) { val address: String get() = Smb.addressOf(server, path) }
+    var browse by mutableStateOf<Browse?>(null); private set
+
+    /** Shows what's in [path] on the server of [address]: its shares, or a folder's folders. [password] null: the saved one. */
+    fun look(address: String, user: String, password: String?, path: List<String> = emptyList()) {
+        if (shareBusy) return
+        shareBusy = true; shareStatus = "Looking…"
+        scope.launch {
+            val r = try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        val login = password ?: Crypto.decrypt(saved.getString("share-pass", "").orEmpty())
+                        val server = Smb.server(address, user, login)
+                        if (path.isEmpty()) SmbShares.list(server) else SmbShares.folders(Smb.target(Smb.addressOf(address, path), user, login))
+                    }
+                }
+            } finally { shareBusy = false }
+            r.onSuccess { browse = if (path.isEmpty() && it.isEmpty()) null else Browse(address, path, it) }
+            shareStatus = r.fold({
+                if (path.isNotEmpty()) (if (it.isEmpty()) "No folders in here. Choose Use this folder to keep the copy here." else "Open a folder, or choose Use this folder.")
+                else if (it.isEmpty()) "No shares found for this user. Check the user name, or type the share's name." else "Pick a share:"
+            }, { "Couldn't look there: ${DriveTest.why(it)}." })
+            if (path.isEmpty()) note("looked for shares: " + r.fold({ "${it.size} found" }, { DriveTest.why(it) }))
+        }
+    }
+    fun doneLooking() { browse = null }
 
     // ---- the share from avidviewer.app ----
     // Entered once on the website's Devices page for every TV, and locked for each. It takes the place of one typed here,
@@ -462,13 +493,43 @@ internal fun LiveRewindBlock(r: LiveRewind) {
             var address by remember { mutableStateOf(r.shareAddress) }
             var user by remember { mutableStateOf(r.shareUser) }
             var password by remember { mutableStateOf("") }
+            val save = remember { androidx.compose.ui.focus.FocusRequester() }
             TvField("Share, e.g. \\\\192.168.1.20\\Media", address, modifier = Modifier.fillMaxWidth().testTag("share-address")) { address = it }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TvField("User name (empty for a guest share)", user, modifier = Modifier.weight(1f)) { user = it }
                 TvField(if (r.shareHasPassword) "Password (leave empty to keep)" else "Password", password, password = true, modifier = Modifier.weight(1f)) { password = it }
             }
-            TvButton(if (r.shareBusy) "Connecting…" else "Save and test", busy = r.shareBusy, modifier = Modifier.testTag("share-save")) { r.saveShare(address, user, password.ifEmpty { null }); password = "" }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TvButton("Find shares", busy = r.shareBusy, modifier = Modifier.testTag("share-find")) { r.look(address, user, password.ifEmpty { null }) }
+                TvButton(if (r.shareBusy) "Connecting…" else "Save and test", busy = r.shareBusy, modifier = Modifier.focusRequester(save).testTag("share-save")) { r.saveShare(address, user, password.ifEmpty { null }); password = "" }
+            }
+            Label("Find shares needs only the server, e.g. 192.168.1.20, with the user name and password.", size = 11.sp)
             r.shareStatus?.let { Label(it, size = 12.sp, color = C.Accent, lines = 3, modifier = Modifier.testTag("share-status")) }
+            r.browse?.let { b ->
+                // Opening a folder takes the pressed button away, so the highlight is put where the next press is likely.
+                val next = remember { androidx.compose.ui.focus.FocusRequester() }
+                androidx.compose.runtime.LaunchedEffect(b) { for (i in 0 until 10) { androidx.compose.runtime.withFrameNanos { }; if (runCatching { next.requestFocus() }.isSuccess) break } }
+                fun open(path: List<String>) = r.look(b.server, user, password.ifEmpty { null }, path)
+                if (b.path.isNotEmpty()) {
+                    Label(b.address, size = 13.sp, color = C.Soft, lines = 2, modifier = Modifier.testTag("share-path"))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TvButton("Use this folder", primary = true, modifier = Modifier.focusRequester(next).testTag("share-use")) {
+                            if (!r.shareBusy) { address = b.address; save.requestFocus(); r.doneLooking(); r.saveShare(b.address, user, password.ifEmpty { null }); password = "" }
+                        }
+                        TvButton("↑ Up", modifier = Modifier.testTag("share-up")) { open(b.path.dropLast(1)) }
+                    }
+                }
+                b.names.take(MAX_NAMES).chunked(3).forEachIndexed { y, row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEachIndexed { x, name ->
+                            TvButton(name, modifier = (if (x + y == 0 && b.path.isEmpty()) Modifier.focusRequester(next) else Modifier).testTag("share-pick-$name")) { open(b.path + name) }
+                        }
+                    }
+                }
+                if (b.names.size > MAX_NAMES) Label("The first $MAX_NAMES of ${b.names.size} are shown. Type the address for another one.", size = 11.sp)
+            }
         }
     }
 }
+
+private const val MAX_NAMES = 60
