@@ -796,12 +796,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A place that's going away: only if it's still the current one (the next screen's may have come first). */
     fun dropVideoSlot(id: Int) { if (videoSlot?.id == id) videoSlot = null }
 
-    /** Pausing and rewinding live TV (Dec 24, 2026; off until switched on in Settings › Playback). Made before the player, which reads through it. */
     /** Recording shows (Dec 25, 2026, owner): Settings › Playback, the guide, and Live TV › Recordings. */
     val recordings: Recordings = Recordings(app, viewModelScope, { playbackLog }) { showNotice(it, 5000) }
     /** Offered on this profile: switched on, and not a Kids profile. */
     val recordingShown: Boolean get() = recordings.on && !kidsMode
 
+    /** Pausing and rewinding live TV (Dec 24, 2026; off until switched on in Settings › Playback). Made before the player, which reads through it. */
     val liveRewind: LiveRewind = LiveRewind(app, viewModelScope, { player }, { playbackLog }, { flashOsd(it) },
         onScreen = { screen == Screen.PLAYER && vodPlaying == null })
 

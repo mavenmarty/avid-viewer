@@ -160,7 +160,10 @@ fun GuideScreen(vm: AppViewModel) {
     }
 
     // Scroll to and focus the current channel (at startup and when returning from full screen).
+    // Back from Recordings, the highlight belongs on its entry in the list: not taken from it until the guide is asked again.
+    val backOnEntry = remember { if (vm.navFocusKey == REC_KEY) vm.guideFocusTick else -1 }
     LaunchedEffect(vm.guideFocusTick, list.isNotEmpty()) {
+        if (vm.guideFocusTick == backOnEntry) return@LaunchedEffect
         val mode = vm.guideFocusMode
         vm.trail("tick${vm.guideFocusTick} $mode n=${list.size} nav=${vm.navMode}")
         if (list.isEmpty() || vm.navMode != NavMode.GROUPS) return@LaunchedEffect
