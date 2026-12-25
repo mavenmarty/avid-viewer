@@ -72,11 +72,7 @@ jobs:
           fi
 
       - name: Usability tests (remote navigation + crash hunting)
-        run: |
-          gradle --no-daemon testDebugUnitTest --tests "*RecorderTest" --tests "*SharedStream*" && r=0 || r=1
-          grep -h "<testsuite " app/build/test-results/testDebugUnitTest/*.xml | cut -c1-200 || true
-          for f in app/build/reports/tests/testDebugUnitTest/screens/recordings-*.png; do [ -f "$f" ] && echo "PNG $(basename $f) $(base64 -w0 $f)"; done
-          exit $r
+        run: gradle --no-daemon testDebugUnitTest
 
       - name: Save test report
         if: always()

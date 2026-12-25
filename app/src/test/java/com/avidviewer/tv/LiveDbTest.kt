@@ -171,6 +171,27 @@ class LiveDbTest {
         assertEquals(total, live.guide("p", null, 0, Long.MAX_VALUE / 2).size)
     }
 
+    /**
+     * Dec 25, 2026: a playlist's whole guide was read in order of end time, all over the database, and that took minutes
+     * on a big playlist. It's read channel by channel now, whether for some channels or all of them.
+     */
+    @Test
+    fun theGuideIsReadByChannel() {
+        for (n in listOf(1, 2, LiveDb.GUIDE_IDS)) {
+            val text = live.guidePlan("p", n).joinToString(" | ")
+            assertTrue(text, text.contains("prog_channel") && !text.contains("prog_end"))
+        }
+        // More channels than a page of ids, in a mixed order, beside another playlist's.
+        val h = 3_600_000L
+        val total = LiveDb.PAGE * 2 + 3
+        live.replacingGuide("other") { add -> add("zz.us", Program(0, h, "Other", null, false)) }
+        live.replacingGuide("p") { add -> for (k in 2 downTo 0) for (i in 0 until total) add("ch$i.us", Program(k * h, (k + 1) * h, "Show $i-$k", null, false)) }
+        val all = live.guide("p", null, 0, 2 * h)
+        assertEquals(total, all.size)
+        assertTrue(all.all { (e, l) -> l.map { it.title } == (0..1).map { "Show ${e.removePrefix("ch").removeSuffix(".us")}-$it" } })
+        assertEquals(all, live.guide("p", all.keys, 0, 2 * h))
+    }
+
     @Test
     fun aWholePlaylistIsReadInPagesInListOrder() {
         // AVR-4fa3f3b6 (Dec 15, 2026): one cursor over thousands of channels failed part way when the playlist was saved again.

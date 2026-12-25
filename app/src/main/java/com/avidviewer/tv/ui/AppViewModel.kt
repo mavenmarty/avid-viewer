@@ -278,6 +278,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Switches to profile [id]: its favorites, lists, hidden items, history and limits. */
     private fun openProfile(id: String) {
         val target = profiles.get(id) ?: return
+        openingJob?.cancel(); openingGroup = null
         recordWatch()
         if (id != profile.id) {
             player.stop(); player.clearMediaItems(); vodPlaying = null
@@ -2207,7 +2208,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val g = withContext(Dispatchers.IO) { guideWindow(p.id, shownGuideIds(p.id)) }
                 guides = guides + (p.id to g)
                 if (p.id == activePlaylist()?.id) guide = g
-            } else { guide = withContext(Dispatchers.IO) { guideWindow(p.id, null) }; noteGuideHeld() }
+            } else {
+                if (p.id == activePlaylist()?.id) guideAfterSwitch?.cancel() // it would put the guide from before the download back
+                guide = withContext(Dispatchers.IO) { guideWindow(p.id, null) }; noteGuideHeld()
+            }
             refreshGuideEnd()
             rematchSports()
             status = "Guide loaded for $n channels."
@@ -3256,7 +3260,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val pid = key.substringBefore(':')
         if (isLiveNow(pid)) { selectChannel(shownKey(key) ?: key, PlayContext.GROUP); return }
         viewModelScope.launch {
-            switchPlaylist(pid)
+            switchPlaylist(pid, key = key)
             val c = channel(key) ?: return@launch
             selectedGroup = c.group
             guideFocusMode = GuideFocus.CURRENT
@@ -3311,12 +3315,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * background now; only showing the result happens on the screen's thread.
      */
     private suspend fun applyChannelsAsync(raw: List<Channel>) {
+        val (distinct, merged) = combined(raw)
+        showMerged(distinct, merged)
+    }
+
+    private suspend fun combined(raw: List<Channel>): Pair<List<Channel>, com.avidviewer.tv.data.ChannelMerge.Result?> {
         val combine = prefs.combineCopies
-        val (distinct, merged) = withContext(Dispatchers.Default) {
+        return withContext(Dispatchers.Default) {
             val d = raw.distinctBy { it.key }
             d to (if (combine) com.avidviewer.tv.data.ChannelMerge.merge(d, uhdScreen) else null)
         }
-        showMerged(distinct, merged)
     }
 
     private fun showMerged(distinct: List<Channel>, merged: com.avidviewer.tv.data.ChannelMerge.Result?) {
@@ -4079,7 +4087,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun playFavoriteFrom(pid: String, key: String) {
         viewModelScope.launch {
-            switchPlaylist(pid)
+            switchPlaylist(pid, key = key)
             openFullScreen(key, PlayContext.FAVORITES)
         }
     }
@@ -6910,18 +6918,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Tunes a channel from any playlist, switching the active playlist first if needed. */
-    private suspend fun switchPlaylist(pid: String) {
+    /**
+     * Tunes a channel from any playlist, switching the active playlist first if needed.
+     *
+     * Dec 25, 2026 (owner: about 2 minutes on My List after choosing a category of a playlist with 19,745 channels): the
+     * whole guide was read, and Sports matched again, before anything changed on screen. Now it's done once the channels
+     * are in; the guide follows ([readGuideAfterSwitch]), first for [group] (or the category of [key]).
+     * Nothing changes until everything the switch needs is ready, so one that's cancelled leaves the old playlist whole.
+     */
+    private suspend fun switchPlaylist(pid: String, group: String? = null, key: String? = null) {
         if (pid == activePlaylist()?.id || isLiveNow(pid)) return
         val p = shownPlaylists.firstOrNull { it.id == pid } ?: return
         if (!p.liveOn) return
-        val (chs, g) = liveFor(p)
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        switchWaitForTests?.invoke("channels")
+        val chs = if (!isOn(p)) emptyList() else withContext(Dispatchers.IO) { liveReady(); live.channels(p.id) }
+        val (distinct, merged) = combined(chs)
+        guideAfterSwitch?.cancel()
         updatePrefs { it.copy(activePlaylist = p.id) }
-        channels = chs; guide = g
-        guideHeld = 0L to 0L // it may have been read a while ago: moveGuideOn reads it again
+        guide = emptyMap()
+        guideHeld = 0L to 0L // nothing is held yet: a TV with a short guide reads the channels on screen meanwhile
         selectedGroup = null; currentKey = null
-        applyChannelsAsync(chs)
-        rematchSports()
+        showMerged(distinct, merged)
+        readGuideAfterSwitch(p, group ?: channel(key)?.group ?: selectedGroup, t0)
+    }
+
+    private var guideAfterSwitch: Job? = null
+    /** Tests: runs before a switch reads the playlist's "channels" and its "guide", to stand for a slow TV. */
+    internal var switchWaitForTests: (suspend (String) -> Unit)? = null
+
+    /** After [switchPlaylist]: the guide of [group]'s channels, then of the whole playlist, then Sports' channels. */
+    private fun readGuideAfterSwitch(p: Playlist, group: String?, startedAt: Long) {
+        fun after() = "%.1f s".format(Locale.US, (android.os.SystemClock.elapsedRealtime() - startedAt) / 1000.0)
+        val channelsAfter = after()
+        val n = rawCount
+        val ids = channelsIn(group).mapNotNull { epgIdOf(it) }
+        guideAfterSwitch = viewModelScope.launch {
+            try {
+                switchWaitForTests?.invoke("guide")
+                val first = withContext(Dispatchers.IO) { guideWindow(p.id, ids) }
+                if (p.id != activePlaylist()?.id || oneLive) return@launch
+                guide = first
+                val categoryAfter = after()
+                val all = withContext(Dispatchers.IO) { guideWindow(p.id, null) }
+                if (p.id != activePlaylist()?.id || oneLive) return@launch
+                guide = all; noteGuideHeld()
+                // No names: only how long each step took.
+                playbackLog.add(com.avidviewer.tv.data.PlaybackLog.DEVICE, "", "Guide: another playlist opened, ${"%,d".format(Locale.US, n)} channels: " +
+                    "channels after $channelsAfter · its category's listings after $categoryAfter · all listings after ${after()}")
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { trail("guide after a switch failed: ${e.javaClass.simpleName}") }
+            rematchSports()
+        }
     }
 
     // ---------------- left navigation ----------------
@@ -6935,6 +6983,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun navSelect(target: Screen) {
         if (!screenAllowed(target) || (target == Screen.MANAGE && kidsMode)) return
         jumpedFrom = null; detailFrom = null
+        // Going elsewhere while another playlist's category is still opening: it doesn't take the screen back later.
+        if (openingGroup != null) { openingJob?.cancel(); openingGroup = null }
         // Dec 3, 2026 (owner): opening Continue watching also looks for new episodes (series not checked in 3 hours).
         if (target == Screen.CONTINUE) { refreshRecent(); if (android.os.Build.FINGERPRINT != "robolectric") checkSeriesForNewEpisodes(); screen = Screen.CONTINUE; navMode = NavMode.COLLAPSED; entryFocusFor = Screen.CONTINUE; cwFocusKey = null; cwFocusTick++; return }
         // Opened on Continue watching: the guide's preview starts when Live TV is first opened (only then: a stream
@@ -7001,13 +7051,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         guideFocusTick++
     }
 
+    /** A category of another playlist, chosen but not on screen yet: the guide says so instead of still showing the old one. */
+    class Opening(val raw: String)
+    var openingGroup by mutableStateOf<Opening?>(null); private set
+    private var openingJob: Job? = null
+
     fun chooseGroup(pid: String, raw: String) {
         // BUG-045: OK on a category comes from the category list, not the suggestions row. A flag left set when
         // that row went away made the guide keep the highlight off the channels, so OK seemed to do nothing.
         suggestionsFocused = false
-        viewModelScope.launch {
+        openingJob?.cancel()
+        val opening = if (pid.isEmpty() || isLiveNow(pid)) null else Opening(raw)
+        openingGroup = opening
+        openingJob = viewModelScope.launch {
             val same = raw == selectedGroup && (pid == activePlaylist()?.id || oneLive)
-            switchPlaylist(pid)
+            try { switchPlaylist(pid, group = raw) } finally { if (openingGroup === opening) openingGroup = null }
             // A category seen before comes back on the channel it was on; a new one starts at its first channel.
             guideFocusMode = if (same || nav.has(guidePath(raw))) GuideFocus.KEEP else GuideFocus.TOP
             selectedGroup = raw
@@ -7114,7 +7172,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (fromSearch && h.kind in setOf("channel", "program")) { jumpedFrom = Screen.SEARCH; lastHit = hitId(h) }
         when (h.kind) {
             "channel", "program" -> viewModelScope.launch {
-                switchPlaylist(h.playlistId)
+                switchPlaylist(h.playlistId, key = h.channelKey)
                 openFullScreen(h.channelKey, PlayContext.GROUP)
             }
             "movie", "episode", "series" -> h.vod?.let {
@@ -7246,7 +7304,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The channel a show is being recorded from. */
     fun watchRecording(p: com.avidviewer.tv.data.Planned) {
         dismissInUse(); playerError = null
-        viewModelScope.launch { switchPlaylist(p.channelKey.substringBefore(':')); openFullScreen(shownKey(p.channelKey) ?: p.channelKey, PlayContext.GROUP) }
+        viewModelScope.launch { switchPlaylist(p.channelKey.substringBefore(':'), key = p.channelKey); openFullScreen(shownKey(p.channelKey) ?: p.channelKey, PlayContext.GROUP) }
     }
     fun stopRecordingAndWatch(p: com.avidviewer.tv.data.Planned) {
         recordings.remove(p)
