@@ -105,6 +105,8 @@ class PlaybackMonitor(
     // ---- Reconnecting (Nov 15) ----
     /** Reconnects the stream ([live]: at the live point; else where it was). Set by AppViewModel. */
     var onReconnect: ((live: Boolean, full: Boolean, otherDecoder: Boolean) -> Unit)? = null
+    /** Dec 24, 2026: a live channel is paused or playing behind live. */
+    var behindLive: (() -> Boolean)? = null
     /** Dec 19, 2026: reconnects got no data three times running; returns true when a new player was made. */
     var onStuckAfterReconnect: ((why: String) -> Boolean)? = null
     /** How many reconnects in a row ended with the buffer still not growing (reset when it plays again). */
@@ -143,7 +145,7 @@ class PlaybackMonitor(
         endPicture()
         this.live = live
         startedAt = clock(); reconnects.clear(); reconnectAt = 0; slowReconnect = false; pictureReconnects = 0; decoderSwitched = false; dryReconnects = 0
-        stallAt = 0; resumedAt = 0; stallStarts.clear(); lastStallEnd = 0; stutterCount = 0; stutterSince = 0; lastBufferEnd = 0; bufferGrewAt = startedAt; minuteAt = 0
+        seekAt = 0; stallAt = 0; resumedAt = 0; stallStarts.clear(); lastStallEnd = 0; stutterCount = 0; stutterSince = 0; lastBufferEnd = 0; bufferGrewAt = startedAt; minuteAt = 0
         DataFlow.lastBytesAt = startedAt
         name = log.label(key, live)
         everReady = false; lastRendered = -1; dropped = 0; droppedWindow = 0; recentLoadErrors.clear()
@@ -153,6 +155,8 @@ class PlaybackMonitor(
         log.add(PlaybackLog.START, name, if (live) "live channel" else "movie or episode")
     }
 
+    private var steadySeen = com.avidviewer.tv.data.SteadyStamps.times.get()
+    private var steadyLoggedAt = 0L
     private var alignedSeen = com.avidviewer.tv.data.SoundAlign.applied
 
     /** The app built a new player ([PlaybackMonitor.player] was replaced): no decoder has started on it yet. */
@@ -196,6 +200,13 @@ class PlaybackMonitor(
                     (if (extra != 0L) ", then ${"%.1f".format(kotlin.math.abs(extra) / 1e6)} s ${if (extra > 0) "later" else "earlier"} (Sound timing)" else "") +
                     (if (extra > 0) "; waiting for the picture that goes with it" else "") + ".")
                 onRetimed?.invoke()
+            }
+        }
+        // Dec 24, 2026: the stream's stamps stood still and were filled in; at most a line a minute.
+        com.avidviewer.tv.data.SteadyStamps.times.get().let { n ->
+            if (n != steadySeen && (steadyLoggedAt == 0L || now - steadyLoggedAt > 60_000)) {
+                put(PlaybackLog.RECOVER, "The stream's time stamps stood still (${n - steadySeen} times, sound and picture counted apart): kept time by counting its frames.")
+                steadySeen = n; steadyLoggedAt = now
             }
         }
         val buffered = player.totalBufferedDuration
@@ -249,7 +260,12 @@ class PlaybackMonitor(
         val bufEnd = player.bufferedPosition
         if (bufEnd > lastBufferEnd) { lastBufferEnd = bufEnd; bufferGrewAt = now }
         if (DataFlow.lastBytesAt != bytesSeenAt) { bytesSeenAt = DataFlow.lastBytesAt; bufferAtBytes = buffered }
-        checkReconnect(now, buffered)
+        if (seekAt > 0L) {
+            // Played on without a wait (the place was in the buffer), or still waiting after a while: a freeze from here.
+            if (player.playbackState == Player.STATE_READY) seekAt = 0L
+            else if (player.playbackState == Player.STATE_BUFFERING && now - seekAt >= SEEK_WAIT_MS) { stallAt = seekAt; bufferBefore = 0L; seekAt = 0L }
+        }
+        if (seekAt == 0L) checkReconnect(now, buffered)
         // Every 2 minutes while something plays: how busy the TV is.
         if (player.playWhenReady && name.isNotEmpty() && now - deviceLoggedAt >= DEVICE_EVERY_MS) { deviceLoggedAt = now; logDevice("") }
         if (droppedWindowAt > 0 && now - droppedWindowAt > 10_000) {
@@ -288,6 +304,8 @@ class PlaybackMonitor(
      */
     private fun checkReconnect(now: Long, buffered: Long) {
         if (onReconnect == null || name.isEmpty() || !player.playWhenReady) return
+        // Dec 24, 2026: playing from the copy on the drive; the copy sees to the provider's connection itself.
+        if (behindLive?.invoke() == true) return
         val state = player.playbackState
         if (state != Player.STATE_READY && state != Player.STATE_BUFFERING) return
         if (reconnectAt > 0 && player.isPlaying && now - reconnectAt in 1..60_000 && reconnectWhy.isNotEmpty()) {
@@ -435,13 +453,29 @@ class PlaybackMonitor(
 
     override fun onPlaybackStateChanged(eventTime: AnalyticsListener.EventTime, state: Int) {
         when (state) {
-            Player.STATE_READY -> { everReady = true; endStall(left = false) }
-            Player.STATE_BUFFERING -> if (everReady && stallAt == 0L) {
+            Player.STATE_READY -> { seekAt = 0L; everReady = true; endStall(left = false) }
+            Player.STATE_BUFFERING -> if (everReady && stallAt == 0L && seekAt == 0L) {
                 stallAt = clock(); bufferBefore = lastBuffered
                 stallStarts.addLast(stallAt); while (stallStarts.size > 40) stallStarts.removeFirst()
             }
-            Player.STATE_ENDED, Player.STATE_IDLE -> endStall(left = true)
+            Player.STATE_ENDED, Player.STATE_IDLE -> { seekAt = 0L; endStall(left = true) }
         }
+    }
+
+    /** When the viewer skipped in a movie or episode and it hasn't played on yet (0: not waiting for that). */
+    private var seekAt = 0L
+
+    /**
+     * Dec 25, 2026 (#49): a skip in a movie empties the buffer, and nothing had been downloaded for a while because it was
+     * full. That read as "no data for 6 s with 0 s left": the app reconnected in the middle of the skip and logged a
+     * freeze blamed on the TV's decoder (38 of 196 logs). The wait after a skip is the skip's, for up to [SEEK_WAIT_MS].
+     */
+    override fun onPositionDiscontinuity(eventTime: AnalyticsListener.EventTime, oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+        val now = clock()
+        if (reason != Player.DISCONTINUITY_REASON_SEEK || live || !everReady || (reconnectAt > 0 && now - reconnectAt < 1_000)) return
+        seekAt = now; stallAt = 0L; resumedAt = 0L
+        DataFlow.lastBytesAt = now; bytesSeenAt = now; bufferAtBytes = 0L; lastBufferEnd = 0L; bufferGrewAt = now
+        picStuckSince = 0L
     }
 
     // ---- #25: stutter (the player flipping between waiting and playing, many times a second) ----
@@ -597,6 +631,8 @@ class PlaybackMonitor(
         const val DEVICE_EVERY_MS = 120_000L
         /** #82: how long the player's thread may not answer, or a new player go without a decoder, in seconds. */
         const val STUCK_S = 8
+        /** #49: how long a skip in a movie may take before it counts as a freeze. */
+        const val SEEK_WAIT_MS = 10_000L
         /** #48: "no data" reconnects only once less than this is left in the buffer. */
         const val NO_DATA_LEFT_MS = 3_000L
         /** After 3 reconnects in 3 minutes, the shortest gap between reconnects (BUG-058). */

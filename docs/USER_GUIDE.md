@@ -2,7 +2,7 @@
 
 <!-- The version below and the Release notes section are updated automatically after each published build
      (.github/workflows/user-guide.yml). Feature descriptions are written by hand. -->
-This guide covers **Avid Viewer 1.33.2**, the current public release. Avid Viewer is an IPTV player for Android TV and Fire TV. You bring your own provider (an Xtream Codes login or an M3U link); the app doesn't include any channels.
+This guide covers **Avid Viewer 1.35.0**, the current public release. Avid Viewer is an IPTV player for Android TV and Fire TV. You bring your own provider (an Xtream Codes login or an M3U link); the app doesn't include any channels.
 
 **Contents:** [Getting started](#1-getting-started) · [Main menu](#2-main-menu) · [TV Guide](#3-tv-guide) · [Full-screen playback](#4-full-screen-playback) · [Search](#5-search) · [Discover](#6-discover) · [Sports](#7-sports) · [Movies and Series](#8-movies-and-series) · [Settings](#9-settings) ([Profiles](#profiles)) · [Privacy](#10-privacy) · [Troubleshooting](#11-troubleshooting) · [Control4](#12-control4) · [Supplemental services](#13-supplemental-services) · [Cable & satellite](#14-using-your-cable-or-satellite-subscription) · [Free services](#15-free-services) · [Release notes](#release-notes)
 
@@ -134,6 +134,7 @@ Easiest: add playlists at avidviewer.app/playlists (see [Set up with your phone]
 1. Open **Settings › Playlists** and choose **Add playlist**.
 2. Pick the type:
    - **Xtream Codes**: enter a playlist name, the **Server (DNS)** (for example `http://example.com:8080`), your **Username** and **Password**. Live TV and the TV guide load from your login.
+   - **Plex**: your own Plex server's movies and shows. See [Plex](#plex).
    - **M3U link**: enter a playlist name, the **M3U playlist link** and, optionally, a **TV guide (XMLTV) link**.
 3. Choose which content to load (Live TV, Movies & series), then press **Add playlist**.
 
@@ -162,7 +163,7 @@ At the bottom of the menu you'll see:
 
 - The **clock and date** (if Show clock is on).
 - **Current weather** (if a postal code is set and Show weather is on).
-- An **Update x.y.z** button when a new version is available.
+- An **Update available** button under the menu when there's a new version, or **Install update** once it's downloaded. **OK** opens Settings › Updates & about with the highlight on the button that installs it.
 
 When the TV has a Kids profile, the app first asks **Who's watching?**; otherwise it opens on the last profile used (see [Which profile opens](#profiles)). Then it opens on **Continue watching** (nothing plays until you open Live TV).
 
@@ -241,6 +242,7 @@ If a channel shows the wrong listings, or none, press **Menu** on it and choose 
 - The guide channels with the closest names come first. Type in **Search guide channels** to find others.
 - Choose one to use its listings. ✓ marks the current match, and the dialog says whether it came from your provider or was matched by hand.
 - **Use provider's match** undoes a hand match. **No guide** shows no listings for the channel.
+- **Apply to** (on a linked TV, for a playlist from your account): **All my TVs** uses the match on every TV; **This TV only** keeps it here. The dialog and the channel's menu say which one a match is.
 - The guide downloads again a few seconds after a change. The list comes from the last guide download, so if it's empty, download the guide first (Settings › TV guide) or add a guide source.
 
 ### Category options (Menu on a category in the left navigation)
@@ -275,6 +277,7 @@ While you're moving it, the item has a blue outline. A category shows its positi
 
 - **Down** or **Channel Up**: next channel. **Up** or **Channel Down**: previous channel. **Right**: last channel: swaps between this channel and the one you watched before it (for 10 seconds or more), and back again; a remote's Last or Recall button does the same. The info bar shows which channel ▶ goes to. Switching stays inside the current category, list or Favorites and wraps around at the ends.
 - **OK, Left, Right or Info**: show the info bar (channel name, ★ if it's in My List, playlist, what's on now with times, and **Up next**). It hides after 5 seconds.
+- **Pause and rewind** (once turned on in Settings › [Playback](#playback)): **Play/Pause** pauses and plays on, **Rewind** goes back 10 seconds and **Fast-forward** goes ahead 30 seconds. While you're watching behind live, **OK** goes back to live. What was kept is deleted when you change channel or leave the app.
 - **Menu**: open **Picture & sound** (below), which also has **＋ Add to List…** for the channel you're watching.
 - **Back**: return to the screen you came from.
 - **Full screen by itself:** when a channel is playing in a preview (TV Guide, Favorites, Sports…) and no button is pressed for 5 minutes, the app goes to full screen on that channel, so still menus don't burn into the screen. **Back** returns to where you were. Nothing playing: the menus stay.
@@ -455,7 +458,7 @@ Settings has sections on the left and the open section's options on the right. *
   - **✕ Remove**: delete the playlist and its login from the device. To keep it for later, turn it off instead.
   - **▤ Guide sources**: where this playlist's TV guide comes from (see below).
   - Switches: **Playlist on** (off hides it everywhere without deleting anything), **Live TV & guide**, and **Movies & series**.
-- **Details** shows the type, server, username, playlist link, TV guide source and status.
+- **Details** shows the status, last update and subscription first, then the type, server, username, playlist link and TV guide source, one line each. It scrolls when it doesn't fit.
 - **Last updated:** each playlist's card shows when the device last updated it (in yellow), including an update that didn't finish.
 - **Subscription end date:** when your provider says when your subscription ends (most Xtream Codes logins do, and M3U links on the same kind of server), it shows under the playlist's name and in Details ("Subscription ends December 3, 2026"). It's checked each time the playlist's channels download. When the end is near, a reminder opens **30 days**, **14 days** and **2 days** before: **OK** or **Back** closes it, and each one appears only once. If the subscription is renewed (a later date), the reminders start over. See [If a subscription has ended](#if-a-subscription-has-ended).
 - **From your phone** (under the add form): link this device to your account, then add playlists at avidviewer.app/playlists. See [Set up with your phone](#set-up-with-your-phone).
@@ -472,6 +475,26 @@ Settings has sections on the left and the open section's options on the right. *
 **Downloads that stall** give up after 45 seconds. A download that fails before it starts (no connection, a busy server) is tried again twice, after 1 and 3 seconds. Loading, empty and error messages look the same on every screen, and errors have **Try again**.
 
 **Background downloads.** About 10 seconds after the app opens, it updates each switched-on playlist in turn, fetching only what's out of date: channels older than a day, the guide when it's older than your guide setting (8 hours by default), and movies & series older than a day. Content that's switched off is never loaded. Live categories that every profile on the device hides (and that hold none of your favorites, list channels or recent channels) aren't downloaded at all when they make up a large part of a big Xtream Codes playlist: the rest download one category at a time, which is much lighter on a Fire TV Stick. The first download of a large movie catalog can make a Fire TV Stick feel slower for a minute or two.
+
+### Plex
+
+Watch the movies and shows on a Plex server that is yours or shared with you.
+
+1. Open **Settings › Playlists › Add playlist** and choose **Plex**, then **Sign in with Plex**.
+2. On your phone or computer, go to plex.tv/link, sign in, and enter the code shown on the TV. Your server is then added by itself, with all its movie and TV libraries, as **Plex (your server's name)**. If you have more than one server, choose one first.
+3. To leave out a library, choose the playlist, then **✎ Sign-in & libraries**.
+
+The playlist shows **✓ Connected to your server** when the server answers, or what's wrong when it doesn't. You can leave the screen while the code is waiting; the app adds the server once it's entered.
+
+- **Playing:** the original file plays first. If your TV can't play it, your Plex server is asked to convert it, which needs a server that's fast enough.
+- **Away from home:** watching on the server's own network is free. Watching from anywhere else needs a paid Plex plan (Plex Pass or Remote Watch Pass). Guest Wi-Fi or a VPN can make Plex treat a TV at home as away.
+- **Who sees it:** choose the profiles in the playlist's options. For a Kids profile, also allow its categories.
+- **Shares progress:** a Plex account keeps one record of places and watched marks, so one profile shares it, at first the one that added the server. Choose another profile or **Off** in the playlist's options. Other profiles keep theirs in Avid Viewer.
+- **New titles** appear within about 15 minutes, or choose **↻ Refresh**.
+- **On each TV:** sign in on every TV where you want Plex. It can't be added at avidviewer.app, and isn't sent to your account.
+- **Limits:** a converted title has one audio track, and only subtitles kept as separate files. A title you mark unwatched in Plex stays watched in Avid Viewer. A Plex playlist can't be renamed. Plex's music, photos and live TV aren't included.
+
+Works with Plex. Plex is a trademark of Plex and used under a license. Avid Viewer is not made or endorsed by Plex.
 
 ### Profiles
 
@@ -605,6 +628,10 @@ Rename, re-order and Add to List are done with Menu on the item itself in the TV
 
 - **Ask if you're still watching** (on by default): after 4 hours with no button pressed while something plays, **Still watching?** appears. Press any button to keep watching (that press does nothing else). If nobody answers within a minute, playback stops and the app goes to Continue watching, so the stream doesn't run all night with the TV off. Playback also stops when the TV's HDMI connection goes away (the TV is turned off or switched to another input), on TVs that report it.
 - **Stream format (Xtream)**: **MPEG-TS (.ts)** or **HLS (.m3u8)**. If channels won't play, try the other format. The change applies after a Refresh in Playlists.
+- **Pause and rewind live TV** (off by default): choose **On**, then where to save. It starts with the next channel you open and keeps up to the last 2 hours. The app only adds and removes its own files. Channels in the HLS format can't be paused yet.
+  - **USB drive**: a drive plugged into the TV device, with at least 1 GB free.
+  - **Network share (SMB)**: a shared folder on a NAS or computer. Enter its address (for example `\\192.168.1.20\Media`), user name and password, then press **Save and test**. On a Synology NAS, leave out "volume1".
+- **Drive check** (optional): checks for 10 minutes whether your drive or network share keeps up. It needs about 520 MB of free space and deletes its test data afterwards.
 
 ### Privacy & analytics
 
@@ -627,8 +654,9 @@ Everything here stays on the device; nothing is uploaded or backed up to the clo
 
 ![Settings › Updates & about: Report a bug and the user guide and Control4 QR codes](images/settings-about.jpg)
 
-- **App updates**: the installed version, **Check now**, **Download and install**, and the **Check for updates automatically** switch.
-  - The main menu shows **Update x.y.z** as soon as a new version is found, and **Download and install** is here.
+- **App updates**: the installed version, **Check now**, **Download and install** (or **Install update** when it's already downloaded), and the **Check for updates automatically** switch.
+  - The main menu shows **Update available** as soon as a new version is found. **OK** on it brings you here with the install button highlighted; press **OK** again to install.
+  - New versions download in the background while nothing plays, and pause as soon as something does. Then the button says **Install update**, and only the installing is left. If the TV is short on space, the update downloads when you choose it.
   - The **Update available** dialog (**Update now** / **Later**) opens by itself only once the newest version has been out for **24 hours** and isn't installed yet. If an even newer version comes out in the meantime, the 24 hours start again. **Later** waits another 24 hours. It never opens over full-screen video. A TV left running checks for new versions every 6 hours (when **Check for updates automatically** is on).
   - The download shows its progress. If the connection stalls, the app waits 15 seconds and continues from where it stopped (up to 8 tries). The finished file is checked before installing, and a damaged download is refused.
   - **On Android 12 and later** (Google TV, newer Android TV), the update installs without Android's install screen, then Avid Viewer closes: open it again to use the new version. Fire TV still shows Android's install screen. This starts with the update after 1.32.0.
@@ -638,7 +666,7 @@ Everything here stays on the device; nothing is uploaded or backed up to the clo
 - **Playback log**: a summary ("Playback log: 3 freezes (longest 12 s), 1 error today") and the latest problems, each with its likely cause. Channels and titles appear as short codes ("Live channel 4F2A", "Title 9C01"), never by name. **Send playback log** sends it to avidviewer.app; **Clear log** asks first. **Send it automatically** (on by default) sends it at most once a day, and only when there were freezes or errors since the last send.
 - **Report a bug**: scan the **QR code** with your phone's camera. It opens **Report a problem** on avidviewer.app for this device, with no sign-in needed: say what happened and the steps that lead to it, and send. The device's details (app version, model, Android and Fire OS versions, and the last crash's error) are sent with it and listed here too; no playlists, logins or provider addresses. On a linked device, follow it afterwards at avidviewer.app › Reports. If avidviewer.app can't be reached, the block says so and tries again by itself every 30 seconds.
 - **User guide and Control4 driver**: two QR codes to scan with a phone. **User guide** opens this guide on avidviewer.app (always the latest version); **Control4 mini driver** downloads `um_avid_viewer.c4z` (see [Control4](#12-control4)).
-- **Moving through this section:** opening it (OK on Updates & about) highlights **Report a bug** first; **Down** moves to the QR codes, then to App updates. Blocks without buttons (Report a bug and the QR codes) take the highlight themselves, with a ring around the whole block, so the page scrolls each one fully into view.
+- **Moving through this section:** opening it (OK on Updates & about) highlights **Report a bug** first; **Down** moves to the QR codes, then to App updates. Opening it from the main menu's **Update available** or **Install update** goes straight to the install button. Blocks without buttons (Report a bug and the QR codes) take the highlight themselves, with a ring around the whole block, so the page scrolls each one fully into view.
 - **Credits**: TMDB, JustWatch, Open-Meteo and ESPN.
 
 ### Account
@@ -663,18 +691,20 @@ There are no backups to make or restore: your account keeps your playlists, prof
 
 ![Settings › Privacy & analytics](images/settings-privacy.jpg)
 
-- All your data stays on the device. Android cloud backup and device-to-device transfer are turned off.
+- Your data stays on the device, apart from what's listed below. Android cloud backup and device-to-device transfer are turned off.
 - Provider passwords and the TMDB key are encrypted with the Android Keystore.
 - Profile PINs are stored only as salted one-way hashes, never as the digits.
 - The **playback log** (freezes and errors) never records what you watch: each channel or title is a short code made from a random number kept on your TV, which can't be turned back into a name. It is sent to avidviewer.app at most once a day when there were problems, or when you choose Send playback log. Turn off **Send it automatically** in Settings › Updates & about to send it only by hand. Addresses, logins and IP addresses are removed first.
 - Crash details leave the TV only when you choose **Report issue**. They go to avidviewer.app, with web addresses, server and host names, IP addresses, user names, passwords and tokens removed first. Nothing is emailed. Reports from a linked device show on its account's Reports page; only you and the Avid Viewer team can see them.
 - **Security checks** use freeRASP by Talsec. It checks the TV and the app for tampering (root, hooking tools, a modified copy, debuggers, emulators) and sends Talsec anonymous findings about the device and app for its security reports; nothing about what you watch, your playlists or logins. Alerts the app finds are also sent to avidviewer.app, each kind once and at most once a day.
 - **Accounts:** linking a TV to an avidviewer.app account sends only the TV's name, model and app version; the TV keeps its own key, encrypted with the Android Keystore. Playlists sent from avidviewer.app/playlists are locked in your browser for each device with that device's own key; the website can't read the logins, and keeps each locked copy only until the device has it. What an account stores is on the website's [privacy page](https://avidviewer.app/privacy/).
-- Outside services get only what they need: your postal code (Open-Meteo, for weather), title lookups (TMDB/JustWatch, if you add a key), scoreboards (ESPN), update checks (GitHub) and, when you choose Report issue, the crash report (avidviewer.app).
+- **Plex** (only if you add it): the sign-in is stored encrypted on that TV and sent only to Plex and your Plex server. It isn't sent to avidviewer.app, and isn't in playback logs or reports. Plex gets a random ID for this TV, the app's name and version, and, like any site, your internet address. Your server gets what you play. If a profile shares progress, it also gets that profile's places and watched marks. Plex handles this under its own privacy policy. Remove the playlist to delete the sign-in from the TV.
+- **Pause and rewind** (only if you turn it on): the channel you're watching is kept on your own USB drive or network share, and deleted when you change channel or leave the app. If the app is cut off, for example by a power loss, the files stay until the app next cleans up. The share's password is stored encrypted on that TV.
+- Outside services get only what they need: your postal code (Open-Meteo, for weather), title lookups (TMDB/JustWatch, if you add a key), scoreboards (ESPN), update checks (GitHub), Plex and your Plex server (if you add one) and, when you choose Report issue, the crash report (avidviewer.app).
 
 ## 11. Troubleshooting
 
-**First, make sure Avid Viewer is up to date.** This guide describes the latest version, and many problems are already fixed in it. Open **Settings › Updates & about** and choose **Check now**; if a new version is offered, choose **Download and install**. The main menu also shows **Update** when one is ready. If the app can't update itself, install the latest version with the Downloader app (code **2895338**). If something still doesn't work as described here after updating, report it (Settings › Updates & about › **Report a bug**).
+**First, make sure Avid Viewer is up to date.** This guide describes the latest version, and many problems are already fixed in it. Open **Settings › Updates & about** and choose **Check now**; if a new version is offered, choose **Download and install** (or **Install update**). The main menu also shows **Update available** or **Install update** when there is one. If the app can't update itself, install the latest version with the Downloader app (code **2895338**). If something still doesn't work as described here after updating, report it (Settings › Updates & about › **Report a bug**).
 
 ### If a subscription has ended
 
@@ -996,7 +1026,50 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 
 <!-- new-releases: entries for new builds are added automatically below this line -->
 
-### 1.33.2 — December 20, 2026, 11:01 AM CT (current)
+### 1.35.0 — December 24, 2026, 8:19 PM CT (current)
+
+**Release notes**
+
+- **Pause and rewind live TV.** Keep up to the last 2 hours of the channel you're watching on a USB drive or a network share, then pause, rewind and fast-forward it with your remote's own buttons. It's off until you turn it on in **Settings › Playback**. See [Playback](#playback).
+- **Works with Plex.** Add your own Plex server in Settings › Playlists, and its movies and shows appear in Movies, Series and Search. You sign in with a short code on your phone, so no password is typed on the TV. The original file plays first; if your TV can't play it, your server is asked to convert it. One profile can share its places and watched marks with Plex.
+- **Channels that stall keep their sound.** When a live channel's timing stops for a moment, it no longer speeds up or goes silent until you change channel.
+
+**Change log**
+
+- Pause, rewind, fast-forward and go live on live channels, kept on a USB drive or a network share (SMB); off until switched on in Settings › Playback
+- Drive check in Settings › Playback: whether a drive or share keeps up
+- Plex as a playlist type: sign in with a code, and the server is added with its movie and TV libraries
+- Plex titles in Movies, Series and Search, with posters and descriptions
+- The original file first, then conversion by the Plex server when the TV can't play it; audio and subtitle choice
+- Places and watched marks shared with Plex for one profile, or none
+- A live channel whose time stamps stand still keeps its speed and sound; sound given up on is tried again when the stream is opened again
+- The remote's playback buttons stay in the app while something plays
+- A playlist you just added is the one shown in Settings › Playlists
+
+### 1.34.0 — December 24, 2026, 10:40 AM CT
+
+**Release notes**
+
+- **Updates are ready when you are.** A new version downloads in the background while nothing plays. The main menu then shows **Install update**, and one press takes you straight to the install button.
+- **The copy you saved is the copy that plays.** When a channel has several copies, the one in your My List or lists is used on every TV, with its name and guide. A saved 4K copy is skipped on a TV that isn't 4K, and **⇄ Versions** still lets you choose another.
+- **Match guide… for all your TVs.** On a linked TV, choose whether a guide match applies to **All my TVs** or **This TV only**.
+- **Channels that lock up recover sooner.** A player that stops responding is replaced after about 8 seconds, where it could take minutes.
+- **Less memory used on smaller devices.** Fire TV Sticks with little memory keep less of the TV guide loaded at once, which should make the app close by itself less often. The full guide is still there as you move through it.
+- **Fewer freezes on low-power devices.** The software video decoder isn't used again for a picture size it couldn't keep up with on that TV.
+- **Playlist Details** shows the useful lines first and scrolls, so nothing is cut off.
+
+**Change log**
+
+- Updates download in the background while nothing plays, then Install update; the menu's button highlights the install button in Settings › Updates & about
+- The copy of a channel saved in My List or a list is the preferred copy on every TV
+- Match guide…: All my TVs or This TV only
+- A player that doesn't answer for 8 seconds, or gets no video decoder, is replaced (#82)
+- 6 hours of guide in memory instead of 36 on TVs that allow the app 256 MB; the rest is read when needed (#79)
+- A picture size the software decoder fell behind on isn't given to it again on that TV for a week (#49)
+- Playback log: says what was wrong with an answer that can't be read, and keeps freezes and errors when a log is shortened (#77)
+- Playlist Details: useful lines first, one line each, scrolls
+
+### 1.33.2 — December 20, 2026, 11:01 AM CT
 
 **Release notes**
 

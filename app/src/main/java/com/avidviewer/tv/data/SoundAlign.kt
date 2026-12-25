@@ -96,11 +96,14 @@ object SoundAlign {
         var gap: Long? = null; private set
         private val sounds = ArrayList<Sound>()
 
-        fun reset() { firstVideoUs = null; gap = null; sounds.forEach { it.reset() }; videos.forEach { it.reset() } }
+        fun reset() { firstVideoUs = null; gap = null; sounds.forEach { it.reset() }; videos.forEach { it.reset() }; steadied.values.forEach { it.reset() } }
+        private val steadied = HashMap<Int, SteadyStamps>()
         private val videos = ArrayList<Video>()
 
         override fun track(id: Int, type: Int): TrackOutput {
-            val t = inner.track(id, type)
+            val made = inner.track(id, type)
+            // Dec 24, 2026: stamps that stand still are filled in (SteadyStamps).
+            val t = if (type == C.TRACK_TYPE_VIDEO || type == C.TRACK_TYPE_AUDIO) steadied.getOrPut(id) { SteadyStamps(made, type) } else made
             return when (type) {
                 C.TRACK_TYPE_VIDEO -> { hasVideo = true; Video(t).also { videos.add(it) } }
                 C.TRACK_TYPE_AUDIO -> Sound(t).also { sounds.add(it) }

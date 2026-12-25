@@ -41,6 +41,9 @@ class FakeAvidSite : AutoCloseable {
     @Volatile var profileMap: Map<String, String> = emptyMap()
     @Volatile var managed = false
     @Volatile var profiles: org.json.JSONArray? = null
+    /** The account's network share: what the device should do ({version, action, payload}), and its answers. */
+    @Volatile var share: org.json.JSONObject? = null
+    val shareAcks = java.util.Collections.synchronizedList(mutableListOf<org.json.JSONObject>())
     val catalogs = java.util.Collections.synchronizedList(mutableListOf<org.json.JSONObject>())
     val playing = java.util.Collections.synchronizedList(mutableListOf<org.json.JSONObject>())
     /** The next Watching now report is told to stop (Stop stream on the website). */
@@ -167,6 +170,7 @@ class FakeAvidSite : AutoCloseable {
                 200 to org.json.JSONObject().put("ok", true).put("managed", managed).put("profileMap", org.json.JSONObject(profileMap)).toString()
             }
             path.startsWith("/api/tv/inbox") && method == "GET" -> 200 to org.json.JSONObject().put("items", org.json.JSONArray(synchronized(inbox) { inbox.toList() })).apply {
+                if ("share=1" in path) share?.let { put("share", it) }
                 if (managed) {
                     put("managed", true).put("profilesHash", profilesHash())
                     accountKey?.let { put("accountKey", it) }
@@ -237,6 +241,11 @@ class FakeAvidSite : AutoCloseable {
                 playing += org.json.JSONObject(body)
                 val stop = stopNext; stopNext = false
                 200 to org.json.JSONObject().put("ok", true).put("stop", stop).toString()
+            }
+            path == "/api/tv/share/ack" -> {
+                val a = org.json.JSONObject(body); shareAcks += a
+                if (share?.optLong("version") == a.optLong("version")) share = null
+                200 to """{"ok":true}"""
             }
             path == "/api/tv/inbox/ack" -> {
                 val a = org.json.JSONObject(body); acks += a

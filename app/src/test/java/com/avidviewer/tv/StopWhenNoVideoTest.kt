@@ -144,8 +144,9 @@ class StopWhenNoVideoTest {
         vm.openFullScreen(vm.channels.first().key, com.avidviewer.tv.ui.PlayContext.GROUP); idle(500)
         vm.hdmiChanged(false); idle(1_000); vm.hdmiChanged(true); idle(3_000)
         assertEquals("a 1-second drop: still playing", Screen.PLAYER, vm.screen)
+        val before = "state ${vm.player.playbackState}, error ${vm.playerError}"
         vm.hdmiChanged(false); idle(3_500)
-        assertEquals(Screen.CONTINUE, vm.screen)
+        assertEquals("before: $before; now: state ${vm.player.playbackState}, error ${vm.playerError}", Screen.CONTINUE, vm.screen)
         assertEquals(0, vm.player.mediaItemCount)
         assertTrue(vm.stoppedUnwatched.contains("turned off"))
     }

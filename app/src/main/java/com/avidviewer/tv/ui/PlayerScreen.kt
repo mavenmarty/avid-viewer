@@ -46,6 +46,7 @@ import kotlinx.coroutines.delay
  *  Up / Channel Up     -> previous channel in the current group (or Favorites), wrapping to the bottom
  *  Down / Channel Down -> next channel, wrapping to the top
  *  OK                  -> show the info bar
+ *  Play/pause, ⏪, ⏩     -> pause and rewind live TV (Dec 24, 2026: a test in beta builds)
  *  Menu or hold OK     -> Picture & sound (screen format, audio track, captions; Add to List)
  *  Back                -> return to the screen you came from
  */
@@ -111,6 +112,9 @@ fun PlayerScreen(vm: AppViewModel) {
                         // A short press: what OK always did.
                         if (vm.vodPlaying != null) {
                             if (nextUp != null) vm.playNextEpisode() else if (vm.player.isPlaying) vm.player.pause() else vm.player.play()
+                        } else if (vm.liveRewind.behind) {
+                            // Dec 24, 2026: paused live TV plays on; behind live, the second OK goes back to live.
+                            if (!vm.player.playWhenReady) vm.liveRewind.resume() else if (showInfo) vm.liveRewind.goLive()
                         }
                         infoTick++
                         return@onKeyEvent true
@@ -135,6 +139,12 @@ fun PlayerScreen(vm: AppViewModel) {
                     else -> false
                 }
                 when (it.key) {
+                    // Dec 24, 2026 (owner): the remote's own transport buttons pause and rewind live TV.
+                    Key.MediaPlayPause -> { if (it.nativeKeyEvent.repeatCount == 0) vm.liveRewind.playPause(); infoTick++; true }
+                    Key.MediaPause -> { vm.liveRewind.pause(); infoTick++; true }
+                    Key.MediaPlay -> { vm.liveRewind.resume(); infoTick++; true }
+                    Key.MediaRewind -> { vm.liveRewind.skip(-10_000); infoTick++; true }
+                    Key.MediaFastForward -> { vm.liveRewind.skip(30_000); infoTick++; true }
                     // Dec 8, 2026 (owner): the channel buttons work like a cable box, the reverse of the arrows:
                     // CH+ goes to the next (higher) channel, as ▼ does; CH− to the previous one, as ▲ does.
                     Key.DirectionUp, Key.ChannelDown -> { vm.step(-1); infoTick++; true }
@@ -163,7 +173,7 @@ fun PlayerScreen(vm: AppViewModel) {
 
         // Movies and episodes: the bar hides 3 s after the last button press, unless the viewer paused.
         if (vm.avPanel) AvPanel(vm)
-        else if (showInfo || (vm.vodPlaying != null && vm.paused)) {
+        else if (showInfo || ((vm.vodPlaying != null || vm.liveRewind.behind) && vm.paused)) {
             if (vm.vodPlaying != null) VodBar(vm, Modifier.align(Alignment.BottomCenter)) else InfoBar(vm, Modifier.align(Alignment.BottomCenter))
         }
         nextUp?.takeIf { !vm.avPanel }?.let { e ->
@@ -229,7 +239,8 @@ private fun InfoBar(vm: AppViewModel, modifier: Modifier) {
             }
             Label(now?.title ?: "No guide information", size = 20.sp, color = C.Text, weight = FontWeight.Bold)
             vm.lastLive?.let { l -> vm.channel(l.key)?.let { lc -> Label("▶ Last channel: " + vm.channelName(lc), size = 12.sp, color = C.Accent) } }
-            if (now != null) {
+            if (vm.liveRewind.behind) LiveRewindBar(vm.liveRewind, vm.paused)
+            else if (now != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Label("${vm.fmtTime(now.start)} – ${vm.fmtTime(now.end)}", size = 12.sp)
                     Spacer(Modifier.width(10.dp))

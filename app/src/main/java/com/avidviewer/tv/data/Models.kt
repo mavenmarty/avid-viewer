@@ -7,7 +7,7 @@ import org.json.JSONObject
 data class Playlist(
     val id: String,
     val name: String,
-    val type: String, // "xtream" or "m3u"
+    val type: String, // "xtream", "m3u" or "plex"
     val server: String = "",
     val username: String = "",
     val password: String = "", // kept in memory only; stored encrypted
@@ -27,8 +27,12 @@ data class Playlist(
     val remoteId: String = "",
     /** Profiles that see this playlist (profile ids); null = every profile. Set from avidviewer.app (1.14.0). */
     val profiles: List<String>? = null,
+    /** 1.35.0: the server and libraries of a Plex playlist (never its sign-in, see data/Plex.kt). */
+    val plex: PlexSource? = null,
 ) {
     val isXtream get() = type == "xtream"
+    val isPlex get() = type == "plex"
+    val isM3u get() = !isXtream && !isPlex
     fun visibleTo(profileId: String) = profiles == null || profileId in profiles
     /** 1.15.0: account playlists name account profiles; the device's own id still counts (sent before the merge). */
     fun visibleTo(p: Profile) = profiles == null || p.accountKey in profiles || p.id in profiles
@@ -63,10 +67,12 @@ data class Playlist(
         fun extraJson(p: Playlist, o: JSONObject): JSONObject = o.apply {
             if (p.remoteId.isNotBlank()) put("remoteId", p.remoteId)
             p.profiles?.let { put("profiles", org.json.JSONArray(it)) }
+            p.plex?.let { put("plex", it.toJson()) }
         }
         fun extraFrom(o: JSONObject, p: Playlist): Playlist = p.copy(
             remoteId = o.optString("remoteId"),
             profiles = o.optJSONArray("profiles")?.let { a -> List(a.length()) { a.getString(it) } },
+            plex = o.optJSONObject("plex")?.let { PlexSource.fromJson(it) },
         )
         fun guideFrom(o: JSONObject, p: Playlist): Playlist = p.copy(
             providerGuide = o.optBoolean("providerGuide", true),

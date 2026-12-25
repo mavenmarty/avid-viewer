@@ -65,6 +65,33 @@ class CrashReportTest {
         log.leftNormally(app); log.clear(app)
     }
 
+    /** Dec 25, 2026 (#79, AVR-2fb1fdbf): a TV unplugged with the app on screen isn't a crash; the playback log says so. */
+    @Test
+    fun aTvThatLostPowerIsNotReportedAsACrash() {
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        val log = com.avidviewer.tv.data.CrashLog
+        log.clear(app)
+        try {
+            log.bootCountForTests = 7
+            log.inUse(app); log.note(app, "Screen: player")
+            Thread.sleep(300)
+            log.bootCountForTests = 8 // the TV started again
+            assertFalse(log.adoptUncleanExit(app))
+            assertEquals(null, log.read(app))
+            assertTrue(log.takeRestart(app).orEmpty().startsWith("app "))
+            assertEquals("once", null, log.takeRestart(app))
+            // Closed without a restart: still reported.
+            log.inUse(app); log.note(app, "Screen: player")
+            Thread.sleep(300)
+            assertTrue(log.adoptUncleanExit(app))
+            assertEquals(null, log.takeRestart(app))
+        } finally { log.bootCountForTests = null; log.leftNormally(app); log.clear(app) }
+        // Memory is named only when it was short.
+        assertTrue(log.memoryWasShort("Memory: app 254 of 256 MB; TV free 218 of 900 MB"))
+        assertTrue(log.memoryWasShort("Memory: app 90 of 256 MB; TV free 221 of 900 MB (low)"))
+        assertFalse(log.memoryWasShort("Memory: app 80 of 384 MB; TV free 466 of 1669 MB"))
+    }
+
     /** Nov 17 (AVR-b5a685ae): updating the app while it's on screen isn't a crash (the marker is from the old version). */
     @Test
     fun anUpdateWhileOnScreenIsNotReportedAsACrash() {

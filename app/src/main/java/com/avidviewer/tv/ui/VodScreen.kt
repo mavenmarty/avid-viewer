@@ -67,7 +67,7 @@ fun VodScreen(vm: AppViewModel, kind: String) {
         return
     }
     val title = if (kind == "series") "Series" else "Movies"
-    LaunchedEffect(Unit) { vm.ensureVod() }
+    LaunchedEffect(Unit) { vm.ensureVod(); vm.refreshPlexPlaces() }
     val src = vm.vodPlaylist()
     val all = vm.vodOf(kind)
     if (all.isEmpty()) {

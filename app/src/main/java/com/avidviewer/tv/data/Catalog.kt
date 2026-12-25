@@ -89,6 +89,31 @@ class Catalog(context: Context) : SQLiteOpenHelper(context.applicationContext, "
         }
     }
 
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        if (!db.isReadOnly) db.execSQL("CREATE TABLE IF NOT EXISTS grouped (what TEXT PRIMARY KEY, sig TEXT NOT NULL)")
+    }
+
+    /**
+     * Dec 25, 2026 (#69): the marks were worked out again at every start, though nothing had changed: 1 to 15 minutes on
+     * some TVs, with every title's row written again. What they were worked out for is kept beside them, in the same
+     * transaction, and forgotten by anything that changes titles.
+     */
+    fun regroupIfNeeded(pids: List<String>): Boolean {
+        if (!isGrouped("titles", pids)) { regroup(pids); return true }
+        // TMDB lookups saved since then change only which copy stands for a TMDB title.
+        if (!isGrouped("tmdb", pids)) { regroupByTmdb(pids); return true }
+        return false
+    }
+    private fun isGrouped(what: String, pids: List<String>): Boolean =
+        readableDatabase.rawQuery("SELECT 1 FROM grouped WHERE what = ? AND sig = ?", arrayOf(what, pids.joinToString("|"))).use { it.moveToFirst() }
+    private fun groupedNow(db: SQLiteDatabase, what: String, pids: List<String>) =
+        db.execSQL("INSERT OR REPLACE INTO grouped (what, sig) VALUES (?, ?)", arrayOf(what, pids.joinToString("|")))
+    /** Grows with every change to the titles, so a change made while [regroup] runs isn't taken for grouped. */
+    private val regroupMark = java.util.concurrent.atomic.AtomicInteger()
+    private fun changed(db: SQLiteDatabase) { regroupMark.incrementAndGet(); ungroup(db) }
+    private fun ungroup(db: SQLiteDatabase) = db.execSQL("DELETE FROM grouped WHERE what = 'titles'")
+
     /**
      * Marks the copy that stands for each title (rep: across everything; repc: within its category):
      * English first, then unmarked, multi-language, other languages; then the playlists' order and the
@@ -98,15 +123,19 @@ class Catalog(context: Context) : SQLiteOpenHelper(context.applicationContext, "
      */
     fun regroup(pids: List<String>) {
         val db = writableDatabase
+        val mark = regroupMark.get()
         val pl = if (pids.isEmpty()) "0" else "CASE p ${pids.mapIndexed { i, p -> "WHEN '${p.replace("'", "''")}' THEN $i" }.joinToString(" ")} ELSE ${pids.size} END"
         val pick = "MIN((CASE WHEN lr < 0 THEN 1 ELSE lr END) * $RANK + ($pl) * $PER_PLAYLIST + o)"
         val inPids = if (pids.isEmpty()) "0" else "p IN (${pids.joinToString(",") { "'" + it.replace("'", "''") + "'" }})"
+        ungroup(db)
         for (g in listOf("movie", "series")) {
             db.beginTransaction()
             try {
-                db.execSQL("UPDATE title SET rep = CASE WHEN rowid IN (SELECT r FROM (SELECT rowid AS r, $pick FROM title WHERE g = ? AND h = 0 AND $inPids GROUP BY $GROUP_KEY)) THEN 1 ELSE 0 END WHERE g = ?", arrayOf(g, g))
-                db.execSQL("UPDATE title SET repc = CASE WHEN rowid IN (SELECT r FROM (SELECT rowid AS r, $pick FROM title WHERE g = ? AND h = 0 AND $inPids GROUP BY c, $GROUP_KEY)) THEN 1 ELSE 0 END WHERE g = ?", arrayOf(g, g))
+                db.execSQL("UPDATE title SET rep = 1 - rep WHERE g = ? AND rep <> (CASE WHEN rowid IN (SELECT r FROM (SELECT rowid AS r, $pick FROM title WHERE g = ? AND h = 0 AND $inPids GROUP BY $GROUP_KEY)) THEN 1 ELSE 0 END)", arrayOf(g, g))
+                db.execSQL("UPDATE title SET repc = 1 - repc WHERE g = ? AND repc <> (CASE WHEN rowid IN (SELECT r FROM (SELECT rowid AS r, $pick FROM title WHERE g = ? AND h = 0 AND $inPids GROUP BY c, $GROUP_KEY)) THEN 1 ELSE 0 END)", arrayOf(g, g))
                 regroupTmdb(db, g, pick)
+                // With the last ones: a title changed between the two kinds has already forgotten it, and is done again.
+                if (g == "series" && regroupMark.get() == mark) { groupedNow(db, "titles", pids); groupedNow(db, "tmdb", pids) }
                 db.setTransactionSuccessful()
             } finally { db.endTransaction() }
         }
@@ -119,10 +148,11 @@ class Catalog(context: Context) : SQLiteOpenHelper(context.applicationContext, "
      */
     private fun regroupTmdb(db: SQLiteDatabase, g: String, pick: String) {
         db.execSQL(
-            "UPDATE title SET rept = CASE WHEN rep = 0 THEN 0 " +
+            // Only the rows that change are written (Dec 25, 2026, #69).
+            "UPDATE title SET rept = 1 - rept WHERE g = ? AND rept <> (CASE WHEN rep = 0 THEN 0 " +
                 "WHEN NOT EXISTS (SELECT 1 FROM genre_done d WHERE d.gk = $GENRE_KEY AND d.tid > 0) THEN 1 " +
                 "WHEN rowid IN (SELECT r FROM (SELECT title.rowid AS r, $pick FROM title JOIN genre_done d ON d.gk = $GENRE_KEY " +
-                "WHERE title.g = ? AND title.rep = 1 AND d.tid > 0 GROUP BY d.tid)) THEN 1 ELSE 0 END WHERE g = ?",
+                "WHERE title.g = ? AND title.rep = 1 AND d.tid > 0 GROUP BY d.tid)) THEN 1 ELSE 0 END)",
             arrayOf(g, g),
         )
     }
@@ -130,11 +160,16 @@ class Catalog(context: Context) : SQLiteOpenHelper(context.applicationContext, "
     /** Works out [regroupTmdb] again for both kinds (after lookups were saved). */
     fun regroupByTmdb(pids: List<String>) {
         val db = writableDatabase
+        val mark = regroupMark.get()
         val pl = if (pids.isEmpty()) "0" else "CASE p ${pids.mapIndexed { i, p -> "WHEN '${p.replace("'", "''")}' THEN $i" }.joinToString(" ")} ELSE ${pids.size} END"
         val pick = "MIN((CASE WHEN lr < 0 THEN 1 ELSE lr END) * $RANK + ($pl) * $PER_PLAYLIST + o)"
         for (g in listOf("movie", "series")) {
             db.beginTransaction()
-            try { regroupTmdb(db, g, pick); db.setTransactionSuccessful() } finally { db.endTransaction() }
+            try {
+                regroupTmdb(db, g, pick)
+                if (g == "series" && regroupMark.get() == mark) groupedNow(db, "tmdb", pids)
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
         }
     }
 
@@ -153,6 +188,7 @@ class Catalog(context: Context) : SQLiteOpenHelper(context.applicationContext, "
             if (rows.isEmpty()) return done
             db.beginTransaction()
             try {
+                changed(db)
                 val st = db.compileStatement("UPDATE title SET lr = ? WHERE rowid = ?")
                 for ((id, n, cat) in rows) { st.clearBindings(); st.bindLong(1, langRank(n, cat).toLong()); st.bindLong(2, id); st.executeUpdateDelete() }
                 db.setTransactionSuccessful()
@@ -182,6 +218,7 @@ class Catalog(context: Context) : SQLiteOpenHelper(context.applicationContext, "
             if (updates.isNotEmpty()) {
                 db.beginTransaction()
                 try {
+                    changed(db)
                     val st = db.compileStatement("UPDATE title SET nn = ? WHERE rowid = ?")
                     updates.forEach { (id, nn) -> st.clearBindings(); st.bindString(1, nn); st.bindLong(2, id); st.executeUpdateDelete() }
                     db.setTransactionSuccessful()
@@ -256,6 +293,7 @@ class Catalog(context: Context) : SQLiteOpenHelper(context.applicationContext, "
         val db = writableDatabase
         db.beginTransaction()
         try {
+            changed(db)
             db.delete("title", "p = ?", arrayOf(pid))
             val st = db.compileStatement("INSERT OR IGNORE INTO title (k, p, t, g, c, n, nn, l, u, s, a, r, y, o, h, tk, lr) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
             var o = 0L
@@ -333,6 +371,7 @@ class Catalog(context: Context) : SQLiteOpenHelper(context.applicationContext, "
 
     fun delete(pid: String) {
         val db = writableDatabase
+        changed(db)
         db.delete("title", "p = ?", arrayOf(pid))
         db.delete("source", "p = ?", arrayOf(pid))
     }
@@ -343,6 +382,7 @@ class Catalog(context: Context) : SQLiteOpenHelper(context.applicationContext, "
         val db = writableDatabase
         db.beginTransaction()
         try {
+            changed(db)
             db.execSQL("UPDATE title SET h = 0, rep = 1, repc = 1, rept = 1 WHERE h = 1")
             // A Kids profile: everything is hidden except its chosen categories ("movie|playlistId|category").
             if (onlyCats != null) {
@@ -375,6 +415,7 @@ class Catalog(context: Context) : SQLiteOpenHelper(context.applicationContext, "
         fun catArgs(key: String) = key.split('|', limit = 3).takeIf { it.size == 3 }?.toTypedArray()
         db.beginTransaction()
         try {
+            changed(db)
             for (k in afterCats - beforeCats) catArgs(k)?.let { db.execSQL("UPDATE title SET h = 1 WHERE g = ? AND p = ? AND c = ?", it) }
             for (k in beforeCats - afterCats) catArgs(k)?.let { a ->
                 db.execSQL("UPDATE title SET h = 0, rep = 1, repc = 1, rept = 1 WHERE g = ? AND p = ? AND c = ?", a)
@@ -552,6 +593,8 @@ class Catalog(context: Context) : SQLiteOpenHelper(context.applicationContext, "
         val db = writableDatabase
         db.beginTransaction()
         try {
+            regroupMark.incrementAndGet()
+            db.execSQL("DELETE FROM grouped WHERE what = 'tmdb'")
             db.execSQL("INSERT OR REPLACE INTO genre_done (gk, at, matched, r, v, tid) VALUES (?, ?, ?, ?, ?, ?)",
                 arrayOf<Any>(gk, now, if (found == null) 0 else 1, found?.rating ?: 0.0, found?.votes ?: 0, if (found == null) 0 else found.tmdbId.takeIf { it > 0 } ?: -1))
             db.execSQL("DELETE FROM title_genre WHERE gk = ?", arrayOf(gk))

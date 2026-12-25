@@ -27,6 +27,20 @@ import java.util.concurrent.Executors
 object CrashLog {
     private fun file(context: Context) = File(context.filesDir, "last_crash.txt")
     private fun session(context: Context) = File(context.filesDir, "session.txt")
+    /** Which start of the TV the marker is from (Android counts them). */
+    private fun sessionBoot(context: Context) = File(context.filesDir, "session_boot.txt")
+    private fun restarted(context: Context) = File(context.filesDir, "tv_restarted.txt")
+    /** For tests: how many times the TV has started (null: ask Android). */
+    internal var bootCountForTests: Int? = null
+    private fun bootCount(context: Context): Int = bootCountForTests ?: runCatching {
+        android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1)
+    }.getOrDefault(-1)
+
+    /**
+     * Dec 25, 2026 (#79, AVR-2fb1fdbf): the app was on screen when the TV lost power or restarted. Its last memory figures,
+     * once, for the playback log (null: it didn't happen).
+     */
+    fun takeRestart(context: Context): String? = restarted(context).let { f -> runCatching { f.readText() }.getOrNull()?.also { f.delete() } }
 
     private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "crash-log").apply { isDaemon = true } }
     /** Memory set aside so that, after an out-of-memory error, there's room to write the report. */
@@ -72,6 +86,8 @@ object CrashLog {
     /** The app is on screen (onStart): keep the marker until [leftNormally]. */
     fun inUse(context: Context) {
         active = true
+        val app = context.applicationContext
+        writer.execute { runCatching { sessionBoot(app).writeText(bootCount(app).toString()) } }
         note(context, "App on screen")
     }
 
@@ -187,16 +203,30 @@ object CrashLog {
         val was = Regex("^Avid Viewer (.+?) ·").find(marker.lineSequence().firstOrNull().orEmpty())?.groupValues?.get(1)?.trim()
         if (was != null && now.isNotEmpty() && was != now) return false
         if (updatedAfter(context, markerAt)) return false
+        // Dec 25, 2026 (#79): the TV was unplugged, lost power or restarted with the app on screen. Nothing closed the app,
+        // but it was reported as closed to free memory.
+        val bootWas = runCatching { sessionBoot(context).readText().trim().toInt() }.getOrDefault(-1)
+        val memory = marker.lines().lastOrNull { it.startsWith("Memory: ") }.orEmpty()
+        if (bootWas >= 0 && bootCount(context).let { it >= 0 && it != bootWas }) {
+            runCatching { restarted(context).writeText(memory.removePrefix("Memory: ").ifEmpty { "memory not known" }) }
+            return false
+        }
         val reason = exitReason(context, markerAt)
         if (reason?.userStopped == true) return false // force-stopped in Settings: not a crash
         val text = marker.lineSequence().firstOrNull().orEmpty().ifBlank { "Avid Viewer" } + "\n" +
             deviceLine() + "\n\n" +
             "Error: Avid Viewer closed while in use; no error reached the app.\n" +
-            "Likely: " + (reason?.text ?: "the TV closed it to free memory (this Fire OS doesn't say why)") + "\n" +
+            "Likely: " + (reason?.text ?: if (memoryWasShort(memory)) "the TV closed it to free memory (this Fire OS doesn't say why)" else "not known (the TV doesn't say why, and memory wasn't short)") + "\n" +
             (reason?.detail?.let { "$it\n" } ?: "") + "\n" +
             marker.lines().drop(1).joinToString("\n")
         runCatching { file(context).writeText(text.take(12_000)) }
         return true
+    }
+
+    /** From a marker's memory line: the TV said it was low, or the app was near its own limit. */
+    internal fun memoryWasShort(line: String): Boolean {
+        val m = Regex("app (\\d+) of (\\d+) MB").find(line) ?: return true
+        return "(low)" in line || m.groupValues[1].toLong() * 100 >= m.groupValues[2].toLong() * 85
     }
 
     private fun installedVersion(context: Context): String = runCatching {

@@ -447,6 +447,68 @@ class PlaybackRecoveryTest {
     }
 
     @Test
+    fun aSkipInAMovieIsNotAFreezeUnlessItTakesLong() {
+        // #49 (AVR-fe79b63a, Dec 24, 2026): each skip in a movie was logged as a freeze, and reconnected in the middle.
+        val log = PlaybackLog(java.io.File(app.filesDir, "skips.txt").apply { delete() })
+        var t = 1_000_000L
+        val player = androidx.media3.exoplayer.ExoPlayer.Builder(app).build()
+        val m = PlaybackMonitor(player, androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(app).build(), log) { t }
+        val ev = androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime(0, androidx.media3.common.Timeline.EMPTY, 0, null, 0, androidx.media3.common.Timeline.EMPTY, 0, null, 0, 0)
+        fun at(ms: Long) = androidx.media3.common.Player.PositionInfo(null, 0, null, null, 0, ms, ms, -1, -1)
+        fun skip() {
+            m.onPositionDiscontinuity(ev, at(60_000), at(90_000), androidx.media3.common.Player.DISCONTINUITY_REASON_SEEK)
+            m.onPlaybackStateChanged(ev, androidx.media3.common.Player.STATE_BUFFERING)
+        }
+        m.started("p:m1", live = false)
+        m.onPlaybackStateChanged(ev, androidx.media3.common.Player.STATE_READY)
+        repeat(4) {
+            t += 20_000; skip()
+            t += 3_000; m.onPlaybackStateChanged(ev, androidx.media3.common.Player.STATE_READY)
+        }
+        assertEquals(emptyList<PlaybackLog.Entry>(), log.entries().filter { it.kind == PlaybackLog.STALL || it.kind == PlaybackLog.RECOVER })
+        // A wait that isn't a skip is still a freeze.
+        t += 20_000; m.onPlaybackStateChanged(ev, androidx.media3.common.Player.STATE_BUFFERING)
+        t += 3_000; m.onPlaybackStateChanged(ev, androidx.media3.common.Player.STATE_READY)
+        assertEquals(1, log.entries().count { it.kind == PlaybackLog.STALL })
+        // On a live channel a jump to the live point changes nothing.
+        m.started("p:ch1", live = true)
+        m.onPlaybackStateChanged(ev, androidx.media3.common.Player.STATE_READY)
+        t += 20_000; skip()
+        t += 3_000; m.onPlaybackStateChanged(ev, androidx.media3.common.Player.STATE_READY)
+        assertEquals(2, log.entries().count { it.kind == PlaybackLog.STALL })
+        player.release()
+    }
+
+    @Test
+    fun aPlaylistRemovedAndAddedAgainKeepsItsFavorites() {
+        // #70 (Dec 25, 2026): it got a new id, and every favorite named a playlist that no longer existed.
+        TestData.seed(app)
+        app.getSharedPreferences("removed-playlists", 0).edit().clear().commit()
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("a channel") { vm.currentKey != null }
+        val old = vm.playlists.first { it.id == TestData.P1 }
+        val favs = vm.prefs.favorites
+        assertTrue(favs.isNotEmpty() && favs.all { it.startsWith(TestData.P1 + ":") })
+        vm.removePlaylist(TestData.P1)
+        assertTrue(vm.playlists.none { it.id == TestData.P1 })
+        vm.addPlaylist("Again", old.type, old.server, old.username, "", old.m3uUrl, "")
+        idleUntil("added again") { vm.playlists.any { it.name == "Again" } }
+        assertEquals("the same id", TestData.P1, vm.playlists.first { it.name == "Again" }.id)
+        assertEquals(favs, vm.prefs.favorites)
+        // Another login is another playlist.
+        vm.addPlaylist("Other", "m3u", "", "", "", "http://127.0.0.1:9/none/other.m3u", "")
+        idleUntil("the other one") { vm.playlists.any { it.name == "Other" } }
+        assertTrue(vm.playlists.first { it.name == "Other" }.id != TestData.P1)
+        // The login itself is never kept.
+        assertTrue(app.getSharedPreferences("removed-playlists", 0).all.keys.all { it.matches(Regex("[0-9a-f]{64}")) })
+        // Two copies of one provider becoming one: every choice moves along.
+        with(com.avidviewer.tv.data.ChannelKeys) {
+            val p = com.avidviewer.tv.data.Prefs(favorites = listOf("a:1", "b:2"), hiddenChannels = setOf("a:3")).movedPlaylist("a", "c")
+            assertEquals(listOf("c:1", "b:2"), p.favorites); assertEquals(setOf("c:3"), p.hiddenChannels)
+        }
+    }
+
+    @Test
     fun aBlockedScreenThreadSaysWhereItWasStuck() {
         val stack = arrayOf(
             StackTraceElement("java.util.ArrayList", "contains", "ArrayList.java", 10),

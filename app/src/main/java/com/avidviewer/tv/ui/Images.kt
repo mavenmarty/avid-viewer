@@ -27,6 +27,7 @@ object Images {
             .okHttpClient {
                 com.avidviewer.tv.data.Net.client.newBuilder()
                     .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 6; maxRequestsPerHost = 3 })
+                    .addInterceptor(com.avidviewer.tv.data.PlexPictures())
                     .build()
             }
             // Smaller on ~2 GB devices (DeviceClass, Nov 20, 2026).

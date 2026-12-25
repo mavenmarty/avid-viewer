@@ -105,6 +105,10 @@ object ChannelKeys {
         )
     }
 
+    /** Every saved choice for playlist [from]'s channels and titles, as playlist [to]'s (the same provider under another id). */
+    fun Prefs.movedPlaylist(from: String, to: String): Prefs =
+        remapped(referencedKeys(emptyMap(), emptyList()).filter { it.startsWith("$from:") }.associateWith { to + ":" + it.substringAfter(':') })
+
     /** Every key a backup's choices refer to, so a restore can find them again in a changed list. */
     fun Prefs.referencedKeys(resume: Map<String, Long>, history: List<HistoryEntry>): Set<String> =
         (favorites + lists.flatMap { it.keys } + channelNames.keys + hiddenChannels + channelOrder.values.flatten() +
