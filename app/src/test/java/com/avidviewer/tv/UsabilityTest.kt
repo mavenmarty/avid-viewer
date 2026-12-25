@@ -2855,8 +2855,16 @@ class UsabilityTest {
         then()
     }
 
-    /** ▶ to the series [steps] along its row, OK, Back: it has the highlight again, and the next press starts from it. */
-    private fun continueSeriesAndBack(steps: Int) = withManyShows(mine = true) {
+    /**
+     * ▶ to the series [steps] along its row, OK, Back: it has the highlight again, and the next press starts from it.
+     * [datesKnown]: every page was opened before, so its place in the row stays; else opening it moves it to the front.
+     */
+    private fun continueSeriesAndBack(steps: Int, datesKnown: Boolean = true) = withManyShows(mine = true) {
+        if (datesKnown) for (x in vm.prefs.myList.toList()) {
+            rule.runOnIdle { vm.openVodDetail(x) }
+            waitFor("${x.name}'s episodes") { vm.vodDetail?.key == x.key && vm.detailEpisodes?.size == 3 }
+            rule.runOnIdle { vm.closeVodDetail() }
+        }
         rule.runOnIdle { vm.navSelect(Screen.CONTINUE) }
         waitFor("12 series in Continue watching (${vm.continueTitles("series").size})") { vm.continueTitles("series").size == 12 }
         waitFor("the first one has the highlight (focus: ${focused()})") { focused().contains(vm.continueTitles("series").first().name) }
@@ -2868,6 +2876,7 @@ class UsabilityTest {
         press(listOf(Key.Back))
         waitFor("back on Continue watching") { vm.screen == Screen.CONTINUE }
         Thread.sleep(800); rule.waitForIdle()
+        assertEquals("its place in the row", if (datesKnown) steps else 0, vm.continueTitles("series").indexOfFirst { it.name == name })
         waitFor("$name has the highlight again (focus: ${focused()})") { focused().contains(name) }
         rule.onNode(androidx.compose.ui.test.isFocused()).assertIsDisplayed()
         press(listOf(Key.DirectionRight))
@@ -2881,6 +2890,10 @@ class UsabilityTest {
     /** The same, for a series that isn't in view when its row starts at the first one. */
     @Test
     fun backFromASeriesFarAlongContinueWatchingHighlightsIt() = continueSeriesAndBack(9)
+
+    /** The same, when opening the page moved the series to the front of its row. */
+    @Test
+    fun backFromASeriesThatMovedInContinueWatchingHighlightsIt() = continueSeriesAndBack(9, datesKnown = false)
 
     /** The same from Search, for a result further down than the first screen of them. */
     @Test
