@@ -129,6 +129,11 @@ class PlaybackMonitor(
     var deviceLoad: (() -> String)? = null
     /** Which screen is open ("Settings"), never what's on it. Set by AppViewModel. */
     var screenName: (() -> String)? = null
+    /** Whether the Picture & sound panel is over the picture. Set by AppViewModel. */
+    var panelOpen: (() -> Boolean)? = null
+    private val trail = DecoderTrail()
+    private var placeSeen = ""
+    private var droppedLoggedAt = 0L
     private var decoderStarts = 0
     /** Whether a video decoder has started on this stream (Dec 15, 2026: none did, on a TV whose decoder was stuck). */
     val decoderStarted get() = decoderStarts > 0
@@ -152,6 +157,7 @@ class PlaybackMonitor(
         decoderStarts = 0; deviceLoggedAt = startedAt; bytesSeenAt = 0L; bufferAtBytes = 0L
         stats = StreamStats()
         clockStuckSince = 0L; clockLogged = false; audioDecoder = ""; neverStartedLogged = false; startCheckFrom = startedAt; soundTracksLogged = ""
+        trail.clear(); placeSeen = ""; droppedLoggedAt = 0L
         log.add(PlaybackLog.START, name, if (live) "live channel" else "movie or episode")
     }
 
@@ -211,6 +217,7 @@ class PlaybackMonitor(
         }
         val buffered = player.totalBufferedDuration
         lastBuffered = buffered
+        seePlace()
         val counters = player.videoDecoderCounters
         counters?.ensureUpdated()
         val rendered = counters?.renderedOutputBufferCount ?: -1
@@ -273,6 +280,8 @@ class PlaybackMonitor(
             val sent = com.avidviewer.tv.data.SoundAlign.picturesIn.get().let { val d = it - picturesAt; picturesAt = it; d }
             if (droppedWindow >= 30) put(PlaybackLog.DROPPED, "$droppedWindow frames dropped in 10 s (the TV struggled to decode${videoText().let { if (it.isBlank()) "" else ": $it" }}; the stream sent $sent pictures" +
                 "${player.videoFormat?.frameRate?.takeIf { it > 0 }?.let { ", ${"%.0f".format(it)} a second" } ?: ""})")
+            // Dec 25, 2026: with what came before it, for the first of a run.
+            if (droppedWindow >= 30) { if (droppedLoggedAt == 0L || now - droppedLoggedAt > 60_000) decoderDetail("frames dropped"); droppedLoggedAt = now }
             // Nov 22, 2026: the software decoder dropping most frames can't keep up: back to the TV's own (once a stream).
             val fps = player.videoFormat?.frameRate?.takeIf { it > 0 } ?: 30f
             // Dec 23, 2026 (#49): counted over channel starts too (a viewer choosing the channel again started the count over,
@@ -561,7 +570,43 @@ class PlaybackMonitor(
             // Dec 17, 2026: what failed (ERROR_CODE_FAILED_RUNTIME_CHECK said nothing more).
             ?: error.cause?.let { c -> c.javaClass.simpleName + (c.message?.let { ": " + it.take(100) } ?: "") }
         note(PlaybackLog.ERROR, "Player stopped: ${error.errorCodeName}" + (cause?.let { " ($it)" } ?: "") + ".", 0)
+        if (error.errorCode in DECODER_ERRORS) decoderDetail("the decoder failed", error)
     }
+
+    /**
+     * Dec 25, 2026 (owner: the TV's own decoder fails, or shows a green picture, on a live channel whose recording plays
+     * well): what the decoder said, and what happened just before. DEVICE entries, so they stay when a long log is cut.
+     */
+    private fun decoderDetail(why: String, error: Throwable? = null) {
+        if (name.isEmpty()) return
+        seePlace()
+        val c = player.videoDecoderCounters
+        c?.ensureUpdated()
+        put(PlaybackLog.DEVICE, listOfNotNull(
+            "Decoder detail ($why): ${decoderName.ifEmpty { "no decoder yet" }}",
+            error?.let { codecText(it) },
+            player.videoFormat?.let { pictureText(it) },
+            "${"%.1f".format(java.util.Locale.US, lastBuffered / 1000.0)} s buffered",
+            c?.let { "${it.queuedInputBufferCount} pictures given, ${it.renderedOutputBufferCount} shown, ${it.droppedBufferCount} dropped, ${it.skippedOutputBufferCount} skipped" },
+        ).joinToString(" · "))
+        put(PlaybackLog.DEVICE, "Before that: " + trail.text(clock()))
+    }
+
+    /** The viewer sends the log: what's playing now, since a broken picture is no error to the player. */
+    fun logSent() = decoderDetail("the log was sent")
+
+    /** Notes when another screen or the Picture & sound panel opened or closed. */
+    private fun seePlace() {
+        val at = (runCatching { screenName?.invoke() }.getOrNull().orEmpty()) + if (runCatching { panelOpen?.invoke() }.getOrNull() == true) " with Picture & sound" else ""
+        if (at == placeSeen) return
+        if (placeSeen.isNotEmpty()) trail.add(clock(), "screen: $at")
+        placeSeen = at
+    }
+
+    override fun onSurfaceSizeChanged(eventTime: AnalyticsListener.EventTime, width: Int, height: Int) =
+        trail.add(clock(), if (width <= 0 || height <= 0) "no window" else "window ${width}×$height")
+
+    override fun onVideoCodecError(eventTime: AnalyticsListener.EventTime, videoCodecError: Exception) = trail.add(clock(), "decoder error: " + (codecText(videoCodecError) ?: "unknown"))
 
     /** One DEVICE entry: memory, the app's processor use and the screen open (never a channel or title). */
     private fun logDevice(why: String) {
@@ -573,6 +618,7 @@ class PlaybackMonitor(
     override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
         // Nov 21, 2026: every start of the video decoder after the first on a stream (a new video window, a reconnect).
         decoderStarts++; decoderOnPlayer = true
+        trail.add(clock(), "decoder started")
         if (decoderStarts > 1) put(PlaybackLog.FORMAT, "Video decoder started again ($decoderStarts times on this stream, ${initializationDurationMs} ms)")
         if (decoderName == this.decoderName) return
         this.decoderName = decoderName
@@ -581,6 +627,11 @@ class PlaybackMonitor(
 
     override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
         put(PlaybackLog.FORMAT, formatText(format))
+        trail.add(clock(), "video ${pictureText(format)}" + when (decoderReuseEvaluation?.result) {
+            null -> ""
+            DecoderReuseEvaluation.REUSE_RESULT_NO -> " (needs a new decoder)"
+            else -> " (same decoder goes on)"
+        })
     }
 
     private var soundTracksLogged = ""
@@ -627,7 +678,46 @@ class PlaybackMonitor(
         @Volatile var lastBytesAt = 0L
     }
 
+    /** The last things that happened to the picture on this stream, with their times. */
+    internal class DecoderTrail {
+        private val list = ArrayDeque<Pair<Long, String>>()
+        fun clear() = list.clear()
+        fun add(at: Long, what: String) {
+            // A window that grows step by step is one change: its last size counts.
+            if (what.startsWith("window ") && list.lastOrNull()?.let { it.second.startsWith("window ") && at - it.first < 1_000 } == true) list.removeLast()
+            list.addLast(at to what)
+            while (list.size > 6) list.removeFirst()
+        }
+        /** Newest first, so an entry cut for its length loses the oldest. */
+        fun text(now: Long): String = if (list.isEmpty()) "nothing" else list.asReversed().joinToString(", ") { (at, what) -> "$what ${"%.1f".format(java.util.Locale.US, (now - at) / 1000.0)} s ago" }
+    }
+
     companion object {
+        private val DECODER_ERRORS = setOf(PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED, PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES)
+
+        /** What Android says about a failed decoder: its own code, and whether it could have gone on. */
+        fun codecText(error: Throwable): String? {
+            val chain = generateSequence(error) { it.cause }.take(8).toList()
+            val codec = chain.firstNotNullOfOrNull { it as? android.media.MediaCodec.CodecException }
+            val window = chain.firstNotNullOfOrNull { it as? androidx.media3.exoplayer.video.MediaCodecVideoDecoderException }
+            return listOfNotNull(
+                codec?.let { "code ${it.errorCode}, ${it.diagnosticInfo.take(70)}, ${if (it.isTransient) "passing" else if (it.isRecoverable) "recoverable" else "not recoverable"}" }
+                    ?: chain.firstNotNullOfOrNull { it as? IllegalStateException }?.let { "wrong state" + (it.message?.let { m -> ": " + m.take(70) } ?: "") },
+                window?.let { if (it.isSurfaceValid) "window valid" else "window gone" },
+            ).joinToString(", ").ifEmpty { null }
+        }
+
+        /** The picture's size, profile, and whether it's interlaced (as H.264 says in its header). */
+        fun pictureText(f: Format): String = listOfNotNull(
+            if (f.width > 0 && f.height > 0) "${f.width}×${f.height}" else null,
+            f.codecs,
+            f.initializationData.firstOrNull()?.takeIf { f.sampleMimeType == androidx.media3.common.MimeTypes.VIDEO_H264 && it.size > 5 }?.let { b ->
+                // The header comes after a start code: zeros, then a 1.
+                runCatching { if (androidx.media3.container.NalUnitUtil.parseSpsNalUnit(b, b.indexOf(1.toByte()) + 1, b.size).frameMbsOnlyFlag) "progressive" else "interlaced" }.getOrNull()
+            },
+        ).joinToString(" ")
+
         const val DEVICE_EVERY_MS = 120_000L
         /** #82: how long the player's thread may not answer, or a new player go without a decoder, in seconds. */
         const val STUCK_S = 8

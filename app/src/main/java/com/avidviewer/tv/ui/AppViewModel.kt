@@ -910,6 +910,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun sendPlaybackLog(auto: Boolean = false) {
         if (playbackLogBusy) return
+        if (!auto) playback.logSent()
         val newest = playbackLog.entries().lastOrNull()?.time ?: return
         playbackLogBusy = true
         if (!auto) playbackLogStatus = "Sending…"
@@ -1260,6 +1261,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val load = com.avidviewer.tv.data.DeviceLoad(app)
         playback.deviceLoad = { load.text() }
         playback.screenName = { screenNow }
+        playback.panelOpen = { avPanel }
         watchVideoOnScreen()
         // Nov 15: the stream is reopened when the picture sticks or the data stops (PlaybackMonitor.checkReconnect).
         playback.behindLive = { liveRewind.behind }
