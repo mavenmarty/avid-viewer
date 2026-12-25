@@ -170,6 +170,29 @@ class RecorderTest {
         assertEquals(TestTs().ms(30_000).size + 0L, rec.parts[1].bytes)
     }
 
+    @Test fun `a new connection that sends the last part again goes on in the same file, with nothing twice`() {
+        val notes = CopyOnWriteArrayList<String>()
+        val r = recorder(); r.onNote = { notes += it }; r.set(show()); until("a connection") { lines.size == 1 && lines[0].open }
+        val data = TestTs().ms(90_000); val s = data.size / 90
+        // Lost in the middle of a packet.
+        lines[0].sent.add(data.copyOf(30 * s + 77)); until("some of it") { (r.active?.ms ?: 0) > 25_000 }
+        lines[0].sent.add(IOException("reset"))
+        // This one is lost again before it says anything new.
+        until("another connection") { lines.size == 2 && lines[1].open }
+        lines[1].sent.add(data.copyOfRange(5 * s, 20 * s)); lines[1].sent.add(IOException("reset"))
+        until("a third") { lines.size == 3 && lines[2].open }
+        lines[2].sent.add(data.copyOfRange(10 * s / 188 * 188, 60 * s)); until("more of it") { (r.active?.ms ?: 0) > 55_000 }
+        lines[2].sent.add(IOException("reset"))
+        until("a fourth") { lines.size == 4 && lines[3].open }
+        lines[3].sent.add(data.copyOfRange(40 * s / 188 * 188, data.size)); until("the rest") { (r.active?.ms ?: 0) > 85_000 }
+        assertTrue("${r.active!!.ms}", r.active!!.ms <= 91_000)
+        r.remove("a"); until("the end") { !r.busy }
+        val rec = r.list().single()
+        assertEquals(1, rec.parts.size)
+        assertArrayEquals(data, file(rec).readBytes())
+        assertTrue("$notes", notes.any { "1 file, went on without a repeat after 2 lost connections" in it })
+    }
+
     @Test fun `a file as big as the drive takes goes on in the next one, with nothing missing`() {
         RecordingPlace.forTests = DiskPlace(dir, fileMax = (64L shl 20) + 100_000)
         val r = recorder(); r.set(show()); until("a connection") { lines.size == 1 && lines[0].open }

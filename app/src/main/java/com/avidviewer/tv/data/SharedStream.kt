@@ -119,7 +119,31 @@ class SharedStream(
 
     private class Block(val offset: Long) { val bytes = ByteArray(BLOCK); var len = 0; val end get() = offset + len }
     /** One connection: where its data begins, and where it ended ([to], -1 while it's open). */
-    internal class Line(val from: Long) { var to = -1L; var error: IOException? = null }
+    internal class Line(val from: Long) {
+        var to = -1L; var error: IOException? = null
+        /** When it ended, and its last bytes, to find them again in the next connection. */
+        var endedAt = 0L; var tail: ByteArray? = null
+        /** The connection the recording was at when this one began, and where in this one it goes on ([join], -1: not found). */
+        var after: Line? = null; var join = -1L
+        var search: Joiner? = null
+        val began = System.nanoTime()
+    }
+
+    /** Finds [what] in data that comes in pieces (Knuth, Morris and Pratt's search, so no byte is looked at twice). */
+    internal class Joiner(private val what: ByteArray) {
+        private val back = IntArray(what.size)
+        private var k = 0
+        init { var j = 0; for (i in 1 until what.size) { while (j > 0 && what[i] != what[j]) j = back[j - 1]; if (what[i] == what[j]) j++; back[i] = j } }
+        /** Where in this piece the first byte after it is, -1 when it hasn't come yet. */
+        fun feed(b: ByteArray, len: Int): Int {
+            for (i in 0 until len) {
+                while (k > 0 && b[i] != what[k]) k = back[k - 1]
+                if (b[i] == what[k]) k++
+                if (k == what.size) return i + 1
+            }
+            return -1
+        }
+    }
 
     /** Reads one channel from the provider for as long as it's recorded, and connects again when it's lost. */
     inner class Pump internal constructor(val url: String) {
@@ -169,7 +193,7 @@ class SharedStream(
                     synchronized(l) {
                         if (over) { runCatching { d.close() }; return }
                         headers = d.responseHeaders; source = d; error = null
-                        lines += Line(end); index.connection(end); l.notifyAll()
+                        lines += Line(end).also(::joinTo); index.connection(end); l.notifyAll()
                     }
                 }
                 refused = 0
@@ -178,7 +202,7 @@ class SharedStream(
                 runCatching { s.close() }
                 synchronized(l) {
                     source = null
-                    lines.last().let { it.to = end; it.error = failure }
+                    lines.last().let { it.to = end; it.error = failure; it.endedAt = System.nanoTime(); it.search = null; it.tail = tail(it) }
                     error = failure ?: IOException("the channel ended"); refused = -1
                     l.notifyAll()
                     if (over) return
@@ -197,6 +221,35 @@ class SharedStream(
             !over
         }
 
+        /**
+         * Providers send the last half minute or so again on every connection. [line] is searched for the end of what the
+         * recording has, so it goes on at the very next byte instead of saving that part twice.
+         */
+        private fun joinTo(line: Line) {
+            val w = writer ?: return
+            val last = lines.lastOrNull() ?: return
+            // A connection that was lost before it got as far as the last one doesn't count.
+            val from = if (last === w.line || last.join >= 0) last else last.after ?: last
+            line.search = Joiner(from.tail ?: return); line.after = from
+        }
+
+        private fun tail(line: Line): ByteArray? {
+            val from = maxOf(line.from, blocks.firstOrNull()?.offset ?: return null, end - TAIL)
+            if (end - from < TAIL / 4) return null
+            val b = ByteArray((end - from).toInt())
+            var n = 0
+            while (n < b.size) n += copy(from + n, b, n, b.size - n, end)
+            // Nothing but padding could be anywhere.
+            return b.takeIf { (TsIndex.PACKET until b.size).any { i -> b[i] != b[i - TsIndex.PACKET] } }
+        }
+
+        private fun search(b: ByteArray, len: Int) {
+            val line = lines.last(); val s = line.search ?: return
+            val past = s.feed(b, len)
+            if (past >= 0) { line.join = end + past; line.search = null }
+            else if (end + len - line.from > JOIN_BYTES) line.search = null
+        }
+
         private fun download(s: DataSource): IOException? {
             val buf = ByteArray(32 * 1024)
             val began = System.nanoTime()
@@ -208,6 +261,7 @@ class SharedStream(
                     synchronized(l) {
                         if (over) return null
                         index.feed(buf, 0, got)
+                        search(buf, got)
                         put(buf, got)
                         l.notifyAll()
                         // A server that sends faster than the channel plays isn't let run ahead for ever.
@@ -291,9 +345,12 @@ class SharedStream(
         }
 
         // ---- the recording ----
-        /** The recording's place. Files begin on a picture and never run across a lost connection. */
+        /** The recording's place. Files begin on a picture, and run across a lost connection only when the next one carries on from it exactly. */
         inner class Writer internal constructor(internal var at: Long) {
             internal var lost = false
+            internal var line: Line? = null
+            /** How often the recording went on in the same file after the connection was lost. */
+            @Volatile var joins = 0; private set
             private var part = 0L
             private var partMs = 0L
 
@@ -309,7 +366,7 @@ class SharedStream(
                             // Some channels don't mark their pictures: after a while, any place will do.
                             ?: index.placeFrom(at, marked = false)?.takeIf { it < stop && index.timeAt(stop) - index.timeAt(it) > UNMARKED_MS }
                         val tables = index.tables()
-                        if (place != null && tables.isNotEmpty()) { at = place; part = place; partMs = index.timeAt(place); return tables }
+                        if (place != null && tables.isNotEmpty()) { at = place; part = place; this.line = line; partMs = index.timeAt(place); return tables }
                         if (line.to >= 0) { val next = lines.firstOrNull { it.from >= line.to && it !== line }; if (next != null) { at = next.from; if (next.to < 0 || next.to > next.from) continue } }
                     }
                     val left = (until - System.nanoTime()) / 1_000_000
@@ -321,17 +378,31 @@ class SharedStream(
 
             /**
              * Up to a buffer of data, waiting up to a second for a fair amount: how much, 0 when nothing came, [BREAK] when the file must end
-             * here (the connection was lost), [LOST] when the drive fell too far behind, [OVER] when the channel is closed.
+             * here (the connection was lost, and the next one doesn't carry on from it), [LOST] when the drive fell too far behind, [OVER] when the channel is closed.
              * [toPicture]: also ends at the next picture, for a file that's as big as it may be.
              */
             fun take(b: ByteArray, enough: Int, toPicture: Boolean = false): Int = synchronized(l) {
                 val until = System.nanoTime() + 1_000_000_000L
                 while (true) {
                     if (lost) return LOST
-                    val cut = lines.firstOrNull { it.from > part }?.from ?: lines.last().to.takeIf { it >= 0 } ?: Long.MAX_VALUE
-                    val picture = if (toPicture) index.placeFrom(maxOf(at, part + 1), marked = true) ?: Long.MAX_VALUE else Long.MAX_VALUE
+                    val line = line ?: return BREAK
+                    val cut = if (line.to >= 0) line.to else Long.MAX_VALUE
+                    if (at >= cut) {
+                        val next = lines.firstOrNull { it.after === line && it.join >= 0 }
+                        if (next != null) {
+                            partMs += index.timeAt(next.join) - index.timeAt(at)
+                            at = next.join; this.line = next; joins++
+                            continue
+                        }
+                        if (over) return OVER
+                        if (!mayJoin(line)) return BREAK
+                        if (System.nanoTime() > until) return 0
+                        l.wait(200)
+                        continue
+                    }
+                    val picture = (if (toPicture) index.placeFrom(maxOf(at, part + 1), marked = true) else null)?.takeIf { it < cut } ?: Long.MAX_VALUE
                     val stop = minOf(end, cut, picture)
-                    if (at >= minOf(cut, picture)) return BREAK
+                    if (at >= picture) return BREAK
                     if (stop - at >= enough || (at < stop && (System.nanoTime() > until || stop < end)) ) {
                         var n = 0
                         while (n < b.size && at < stop) { val k = copy(at, b, n, b.size - n, stop); n += k; at += k }
@@ -342,6 +413,14 @@ class SharedStream(
                     l.wait(200)
                 }
                 @Suppress("UNREACHABLE_CODE") 0
+            }
+
+            /** Whether a connection that carries on from [line] can still come. */
+            private fun mayJoin(line: Line): Boolean {
+                if (line.tail == null) return false
+                val last = lines.last(); val now = System.nanoTime()
+                return if (last.to >= 0) now - last.endedAt < JOIN_WAIT_NS && now - line.endedAt < 3 * JOIN_WAIT_NS
+                else last.search != null && last.after === line && now - last.began < JOIN_WAIT_NS
             }
 
             /** How much time the file has so far. */
@@ -371,6 +450,10 @@ class SharedStream(
         const val LOST = -2
         const val OVER = -3
         private const val BLOCK = 64 * 1024
+        private const val TAIL = 16 * 1024
+        /** How much of a new connection is searched, less than [behindMax] so nothing is dropped meanwhile. */
+        private const val JOIN_BYTES = 20L shl 20
+        private const val JOIN_WAIT_NS = 10_000_000_000L
         private const val AHEAD_MS = 120_000L
         private const val BACK_MS = 3_000L
         private const val STEADY_MS = 30_000L
