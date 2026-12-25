@@ -46,9 +46,15 @@ object SeriesPlan {
     fun how(title: String, guide: List<Program>): How {
         if (guide.any { it.isNew || it.repeat }) return How.MARKED
         val shows = guide.filter { norm(it.title) == norm(title) }
-        // A subtitle that's the same every time (a slogan) doesn't tell episodes apart.
-        val names = shows.mapNotNull { p -> p.subtitle?.let(::norm)?.takeIf { it.isNotEmpty() } }
-        return if (names.size * 2 > shows.size && (names.size == 1 || names.distinct().size > 1)) How.ONCE else How.TIME
+        val names = shows.count { p -> !p.subtitle.isNullOrBlank() }
+        return if (names * 2 > shows.size && !slogan(shows)) How.ONCE else How.TIME
+    }
+
+    /** The same subtitle every time ("The news at eight"), on three days or more, or with nothing marked: it isn't an episode's name. */
+    private fun slogan(shows: List<Program>): Boolean {
+        val named = shows.filter { !it.subtitle.isNullOrBlank() }
+        if (named.size < 2 || named.distinctBy { norm(it.subtitle!!) }.size > 1) return false
+        return shows.none { it.isNew || it.repeat } || named.distinctBy { it.start / 86_400_000L }.size >= 3
     }
 
     /** The airings of [rule]'s show in [guide] (all its channel's shows) that count, in order of time. */
@@ -82,18 +88,20 @@ object SeriesPlan {
         for (rule in rules) {
             val mine = was.filter { it.series == rule.id }
             val shows = guide[rule.id]
+            val noNames = shows != null && slogan(shows.filter { norm(it.title) == norm(rule.title) })
+            fun key(p: Planned) = episode(p.title, p.subtitle.takeIf { !noNames }, p.airStart)
             val wanted: List<List<Planned>> = if (shows.isNullOrEmpty()) mine.map { listOf(it) }
             else airings(rule, shows, zone).filter { it.end > now }.mapNotNull { p ->
                 val before = mine.firstOrNull { it.airStart == p.start }
                 // One that's on already is joined only if it was planned, or asked for while it was on: half an episode isn't it.
                 if (p.start < now - 60_000 && before == null && rule.addedAt < p.start) return@mapNotNull null
                 Planned(before?.id ?: UUID.randomUUID().toString().take(12), rule.channelKey, rule.channel, rule.url, p.title, p.subtitle, p.start, p.end,
-                    rule.earlyMs, rule.lateMs, askedAt = rule.addedAt, playlistId = rule.playlistId, series = rule.id)
-            }.groupBy { episode(it.title, it.subtitle, it.airStart) }.values.toList()
+                    rule.earlyMs, rule.lateMs, askedAt = rule.addedAt, playlistId = rule.playlistId, series = rule.id).let { it.copy(episode = key(it)) }
+            }.groupBy { it.episode }.values.toList()
             for (airings in wanted) {
                 val first = airings.first()
-                val key = episode(first.title, first.subtitle, first.airStart)
-                if (key in done || (fixed + out).any { it.channelKey == rule.channelKey && episode(it.title, it.subtitle, it.airStart) == key }) continue
+                val key = first.episode
+                if (key in done || (fixed + out).any { it.channelKey == rule.channelKey && key(it) == key }) continue
                 val free = airings.firstOrNull { a -> taken.none { overlap(it, a) } }
                 if (free != null) { taken += free; out += free }
                 else skipped += Skipped(first, taken.first { overlap(it, first) }.title)
