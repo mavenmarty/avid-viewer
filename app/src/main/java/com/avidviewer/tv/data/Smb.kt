@@ -85,12 +85,12 @@ object Smb {
  * connection. A connection that's lost is made again and what was being done is done again, for up to [patienceMs]:
  * Wi-Fi drops for a moment more often than a USB drive does.
  */
-class SmbPlace(private val t: Smb.Target, private val own: String, private val patienceMs: Long = 15_000) : DrivePlace {
+open class SmbPlace(private val t: Smb.Target, private val own: String, private val patienceMs: Long = 15_000) : DrivePlace {
     override val label = "the network share"
     override val what = "the network share"
     /** The share and folder in use: the typed ones, or those without a NAS's internal volume name. */
     @Volatile private var at = t
-    private val folder get() = if (at.folder.isEmpty()) own else at.folder + "\\" + own
+    protected val folder get() = if (at.folder.isEmpty()) own else at.folder + "\\" + own
     /** The volume name that was left out of the address, if one was. */
     val leftOut: String? get() = t.share.takeIf { at !== t }
 
@@ -132,7 +132,7 @@ class SmbPlace(private val t: Smb.Target, private val own: String, private val p
     }
 
     /** Closes the connection; it's made again when it's needed. */
-    fun release() { synchronized(lock) { drop(epoch) } }
+    open fun release() { synchronized(lock) { drop(epoch) } }
 
     internal fun <T> doing(patience: Long = patienceMs, f: (DiskShare, Int) -> T): T {
         val until = System.nanoTime() + patience * 1_000_000
@@ -155,7 +155,7 @@ class SmbPlace(private val t: Smb.Target, private val own: String, private val p
         }
     }
 
-    private fun makeFolder(s: DiskShare, e: Int) {
+    protected fun makeFolder(s: DiskShare, e: Int) {
         if (madeOn == e) return
         var p = ""
         for (part in folder.split('\\').filter { it.isNotBlank() }) { p = if (p.isEmpty()) part else "$p\\$part"; if (!s.folderExists(p)) s.mkdir(p) }
@@ -176,7 +176,7 @@ class SmbPlace(private val t: Smb.Target, private val own: String, private val p
     /** Only this device's own folder. */
     override fun cleanUp() { doing(0) { s, _ -> madeOn = -1; if (s.folderExists(folder)) s.rmdir(folder, true) } }
 
-    private fun open(s: DiskShare, path: String, write: Boolean, how: SMB2CreateDisposition) = s.openFile(path,
+    protected fun open(s: DiskShare, path: String, write: Boolean, how: SMB2CreateDisposition) = s.openFile(path,
         setOf(if (write) AccessMask.GENERIC_WRITE else AccessMask.GENERIC_READ), null, SMB2ShareAccess.ALL, how, null)
 
     override fun create(name: String): DriveOut = object : DriveOut {
