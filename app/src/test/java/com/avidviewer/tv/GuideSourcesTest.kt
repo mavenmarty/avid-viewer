@@ -234,6 +234,14 @@ class GuideSourcesTest {
             assertFalse("no channel names in the log", logged.contains("Bravo"))
             // Read just in case, and not needed: not kept.
             assertTrue(vm.live.guide(TestData.P1, listOf("alpha2.us"), 0L, Long.MAX_VALUE).isEmpty())
+            // The list sent for checking: what was matched to what, no addresses, split to fit.
+            val parts = kotlinx.coroutines.runBlocking { vm.nameMatchParts() }
+            val lines = parts.single().trim().split('\n').map { it.split('\t').drop(1) }
+            assertEquals(3, lines.size)
+            assertTrue("$lines", listOf("US: Charlie Network", "US| ENTERTAINMENT", "charlie.us", "Charlie", "old-charlie") in lines)
+            assertFalse(parts.single().contains("127.0.0.1"))
+            val small = kotlinx.coroutines.runBlocking { vm.nameMatchParts(limit = 80) }
+            assertEquals(3, small.size); assertEquals(parts.single(), small.joinToString(""))
             // A hand match wins, "No guide" too.
             vm.setEpgMatch(key("hand"), "alpha.us")
             assertEquals("Alpha Show", title("hand"))
