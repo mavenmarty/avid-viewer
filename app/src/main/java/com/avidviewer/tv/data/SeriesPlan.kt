@@ -81,11 +81,13 @@ object SeriesPlan {
     private fun overlap(a: Planned, b: Planned) = a.airStart < b.airEnd && b.airStart < a.airEnd
 
     /** For the log, without names: what each rule had to go by. */
-    fun about(rules: List<SeriesRule>, guide: Map<String, List<Program>>, now: Long): String = rules.joinToString("; ") { r ->
+    fun about(rules: List<SeriesRule>, guide: Map<String, List<Program>>, now: Long, zone: TimeZone = TimeZone.getDefault()): String = rules.joinToString("; ") { r ->
         val week = guide[r.id].orEmpty()
         if (week.isEmpty()) "no guide" else {
             val shows = week.filter { norm(it.title) == norm(r.title) }
-            "by ${how(r.title, week).name.lowercase()}, the show ${shows.size} times (${shows.count { it.isNew }} new, ${shows.count { it.repeat }} repeats, ${shows.count { !it.subtitle.isNullOrBlank() }} named) " +
+            // A weekend edition can have a name of its own.
+            val alike = week.count { norm(it.title) != norm(r.title) && norm(it.title).take(6) == norm(r.title).take(6) && sameTime(it.start, r.slot, zone) }
+            "by ${how(r.title, week).name.lowercase()}, the show ${shows.size} times (${shows.count { it.isNew }} new, ${shows.count { it.repeat }} repeats, ${shows.count { !it.subtitle.isNullOrBlank() }} named, ${shows.count { sameTime(it.start, r.slot, zone) }} at its time of day, $alike there with a similar name) " +
                 "in a guide of ${(week.maxOf { it.end } - now) / 3_600_000} h (${week.count { it.isNew }} new, ${week.count { it.repeat }} repeats of ${week.size})"
         }
     }
