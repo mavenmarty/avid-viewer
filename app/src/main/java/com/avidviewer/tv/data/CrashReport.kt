@@ -63,6 +63,11 @@ object CrashReport {
         return Sent(post(json, relay))
     }
 
+    /** One part of the name matches a beta tester sends for checking: to avidviewer.app only, never the email relay. */
+    fun sendMatches(appVersion: String, summary: String, lines: String, site: String, token: String?): Boolean =
+        toSite(JSONObject().put("app", "avid-viewer").put("kind", "playback").put("version", appVersion).put("device", BugReport.device())
+            .put("summary", summary).put("crash", lines), site, token)?.ok == true
+
     private fun toSite(json: JSONObject, site: String, token: String?): Sent? {
         if (site.isBlank()) return null
         val b = Request.Builder().url(site.trimEnd('/') + "/api/tv/reports").header("User-Agent", USER_AGENT)

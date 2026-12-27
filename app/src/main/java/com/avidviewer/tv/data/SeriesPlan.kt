@@ -20,7 +20,7 @@ data class SeriesRule(
         .put("gp", guidePid).put("ge", guideId).put("early", earlyMs).put("late", lateMs).put("added", addedAt).put("slot", slot)
 
     companion object {
-        fun of(o: JSONObject) = SeriesRule(o.getString("id"), o.getString("title"), o.getString("key"), o.optString("channel"), o.getString("url"), o.optString("pid"),
+        fun of(o: JSONObject) = SeriesRule(o.getString("id"), SeriesPlan.name(o.getString("title")), o.getString("key"), o.optString("channel"), o.getString("url"), o.optString("pid"),
             o.getString("gp"), o.getString("ge"), o.optLong("early"), o.optLong("late"), o.optLong("added"), o.optLong("slot"))
     }
 }
@@ -37,7 +37,14 @@ object SeriesPlan {
     data class Skipped(val plan: Planned, val by: String)
     data class Result(val planned: List<Planned>, val skipped: List<Skipped>)
 
-    fun norm(s: String): String = s.lowercase().filter { it.isLetterOrDigit() }
+    // Dec 27, 2026: a guide saved by an older version still had "New" in small raised letters in the title. A show chosen from it
+    // was never found again once the guide was downloaded anew, without them. "Live" and the like can come and go the same way.
+    private val newRx = Regex("""\[(?i:new)]|\((?i:new)\)$|^NEW[:!] """)
+    private fun raised(c: Char) = c in '\u02B0'..'\u02FF' || c in '\u1D2C'..'\u1D6A' || c in '\u1D9B'..'\u1DBF' || c in '\u2070'..'\u209F'
+    /** A show's title without the marks for one airing. */
+    fun name(title: String): String = title.replace(newRx, " ").filterNot(::raised).replace(Regex("\\s+"), " ").trim().ifEmpty { title }
+
+    fun norm(s: String): String = name(s).lowercase().filter { it.isLetterOrDigit() }
 
     /** The same for every airing of an episode; for one without a name, each airing is its own. */
     fun episode(title: String, subtitle: String?, start: Long): String =
@@ -81,11 +88,13 @@ object SeriesPlan {
     private fun overlap(a: Planned, b: Planned) = a.airStart < b.airEnd && b.airStart < a.airEnd
 
     /** For the log, without names: what each rule had to go by. */
-    fun about(rules: List<SeriesRule>, guide: Map<String, List<Program>>, now: Long): String = rules.joinToString("; ") { r ->
+    fun about(rules: List<SeriesRule>, guide: Map<String, List<Program>>, now: Long, zone: TimeZone = TimeZone.getDefault()): String = rules.joinToString("; ") { r ->
         val week = guide[r.id].orEmpty()
         if (week.isEmpty()) "no guide" else {
             val shows = week.filter { norm(it.title) == norm(r.title) }
-            "by ${how(r.title, week).name.lowercase()}, the show ${shows.size} times (${shows.count { it.isNew }} new, ${shows.count { it.repeat }} repeats, ${shows.count { !it.subtitle.isNullOrBlank() }} named) " +
+            // A weekend edition can have a name of its own.
+            val alike = week.count { norm(it.title) != norm(r.title) && norm(it.title).take(6) == norm(r.title).take(6) && sameTime(it.start, r.slot, zone) }
+            "by ${how(r.title, week).name.lowercase()}, the show ${shows.size} times (${shows.count { it.isNew }} new, ${shows.count { it.repeat }} repeats, ${shows.count { !it.subtitle.isNullOrBlank() }} named, ${shows.count { sameTime(it.start, r.slot, zone) }} at its time of day, $alike there with a similar name) " +
                 "in a guide of ${(week.maxOf { it.end } - now) / 3_600_000} h (${week.count { it.isNew }} new, ${week.count { it.repeat }} repeats of ${week.size})"
         }
     }

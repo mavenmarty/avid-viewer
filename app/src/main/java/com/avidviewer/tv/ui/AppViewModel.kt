@@ -2715,6 +2715,53 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         validatorPrefs.getString("auto|$pid", null)?.split(',')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 3 }
             ?.let { (all, own, matched) -> com.avidviewer.tv.data.GuideMatch.Counts(all, own, matched) }
 
+    // ---- the name matches, sent for checking (Dec 27, 2026, owner: a one-time review; beta builds only, by hand) ----
+    var matchesSending by mutableStateOf(false); private set
+    var matchesSendStatus by mutableStateOf<String?>(null); private set
+
+    /**
+     * The channels matched by name, a line each: playlist number, channel, its category, the guide channel's id and name,
+     * and the guide id the provider gave it (which had no listings). Split so each part fits a report. No addresses.
+     */
+    internal suspend fun nameMatchParts(limit: Int = 15_500): List<String> {
+        val all = autoGuide.filterKeys { !prefs.epgMap.containsKey(it) }
+        val out = ArrayList<StringBuilder>()
+        livePlaylists.forEachIndexed { i, p ->
+            val names = guideChannels(p.id).associate { it.id to it.name }
+            val chs = withContext(Dispatchers.IO) { live.channelsByKeys(all.keys.filter { it.startsWith(p.id + ":") }) }
+            fun f(s: String?, n: Int) = s.orEmpty().replace(Regex("[\\t\\r\\n]"), " ").take(n)
+            for (c in chs) {
+                val id = all[c.key] ?: continue
+                val line = listOf("${i + 1}", f(c.name, 80), f(c.group, 40), f(id, 60), f(names[id], 60), f(c.epgId, 60)).joinToString("\t")
+                if (out.isEmpty() || out.last().length + line.length + 1 > limit) out.add(StringBuilder())
+                out.last().append(line).append('\n')
+            }
+        }
+        return out.map { it.toString() }
+    }
+
+    fun sendNameMatches() {
+        if (matchesSending || !betaInstalled) return
+        matchesSending = true; matchesSendStatus = "Sending…"
+        viewModelScope.launch {
+            val parts = runCatching { nameMatchParts() }.getOrDefault(emptyList())
+            var sent = 0
+            for ((i, part) in parts.withIndex()) {
+                val ok = withContext(Dispatchers.IO) {
+                    com.avidviewer.tv.data.CrashReport.sendMatches(installed.second, "Channels matched by name, part ${i + 1} of ${parts.size}", part, reportsSite, account.token)
+                }
+                if (!ok) break
+                sent++
+            }
+            matchesSending = false
+            matchesSendStatus = when {
+                parts.isEmpty() -> "No channels are matched by name on this TV. Download the guide first."
+                sent < parts.size -> "Sent $sent of ${parts.size} parts. Check the connection and try again."
+                else -> "Sent. Thanks."
+            }
+        }
+    }
+
     /**
      * The guide channel a channel uses: the one matched by hand, else the provider's (or, when that has no listings,
      * the one found by name), else (an event slot without a guide id) listings read from its name, see [EventNames]

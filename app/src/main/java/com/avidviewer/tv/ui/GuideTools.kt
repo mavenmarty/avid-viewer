@@ -91,6 +91,12 @@ fun LazyListScope.guideSettings(vm: AppViewModel, confirm: (title: String, messa
             TvButton("Open Playlists") { vm.settingsSection = "playlists" }
         }
     }
+    if (vm.betaInstalled) item {
+        SettingBlock("Channels matched by name (beta)", "Sends the channels matched by name, and the guide channel each one uses, to avidviewer.app, so wrong matches can be found. No addresses or logins, and nothing about what you watch.") {
+            TvButton(if (vm.matchesSending) "Sending…" else "Send the list for checking", busy = vm.matchesSending, modifier = Modifier.testTag("send-name-matches")) { vm.sendNameMatches() }
+            vm.matchesSendStatus?.let { Label(it, size = 12.sp, color = C.Soft, lines = Int.MAX_VALUE) }
+        }
+    }
     item {
         val n = vm.epgMatchCount()
         SettingBlock("Channels matched by hand", "When a channel shows the wrong listings or none, highlight it in the TV Guide, press Menu (or hold OK) and choose Match guide….") {
