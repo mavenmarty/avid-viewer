@@ -20,7 +20,7 @@ data class SeriesRule(
         .put("gp", guidePid).put("ge", guideId).put("early", earlyMs).put("late", lateMs).put("added", addedAt).put("slot", slot)
 
     companion object {
-        fun of(o: JSONObject) = SeriesRule(o.getString("id"), o.getString("title"), o.getString("key"), o.optString("channel"), o.getString("url"), o.optString("pid"),
+        fun of(o: JSONObject) = SeriesRule(o.getString("id"), SeriesPlan.name(o.getString("title")), o.getString("key"), o.optString("channel"), o.getString("url"), o.optString("pid"),
             o.getString("gp"), o.getString("ge"), o.optLong("early"), o.optLong("late"), o.optLong("added"), o.optLong("slot"))
     }
 }
@@ -37,7 +37,14 @@ object SeriesPlan {
     data class Skipped(val plan: Planned, val by: String)
     data class Result(val planned: List<Planned>, val skipped: List<Skipped>)
 
-    fun norm(s: String): String = s.lowercase().filter { it.isLetterOrDigit() }
+    // Dec 27, 2026: a guide saved by an older version still had "New" in small raised letters in the title. A show chosen from it
+    // was never found again once the guide was downloaded anew, without them. "Live" and the like can come and go the same way.
+    private val newRx = Regex("""\[(?i:new)]|\((?i:new)\)$|^NEW[:!] """)
+    private fun raised(c: Char) = c in '\u02B0'..'\u02FF' || c in '\u1D2C'..'\u1D6A' || c in '\u1D9B'..'\u1DBF' || c in '\u2070'..'\u209F'
+    /** A show's title without the marks for one airing. */
+    fun name(title: String): String = title.replace(newRx, " ").filterNot(::raised).replace(Regex("\\s+"), " ").trim().ifEmpty { title }
+
+    fun norm(s: String): String = name(s).lowercase().filter { it.isLetterOrDigit() }
 
     /** The same for every airing of an episode; for one without a name, each airing is its own. */
     fun episode(title: String, subtitle: String?, start: Long): String =

@@ -52,6 +52,16 @@ class SeriesPlanTest {
         assertEquals("marked on some days: only those", listOf(32.0), plan(others + show(8.0) + show(32.0, new = true)).hours())
         assertTrue("named episodes that aren't marked are repeats", plan(others + show(8.0, "A") + show(32.0, "B")).planned.isEmpty())
     }
+    @Test fun `a show chosen while its title was marked new is found without the mark`() {
+        for (old in listOf("The Harbor Report \u1D3A\u1D49\u02B7", "The Harbor Report [New]", "The Harbor Report")) for (now in listOf("The Harbor Report", "The Harbor Report \u1D38\u1DA6\u1D5B\u1D49")) {
+            val rule = SeriesRule("r", old, "k", "Channel", "http://x/1.ts", "p", "p", "g", 0, 0, 0, 8 * 3_600_000L)
+            assertTrue("$old, $now", rule.isFor("k", now))
+            val guide = listOf(Program(8 * 3_600_000L, 9 * 3_600_000L, now, null, true))
+            assertEquals("$old, $now", 1, SeriesPlan.plan(listOf(rule), mapOf("r" to guide), emptyList(), emptyList(), emptySet(), 1000L).planned.size)
+            assertEquals("The Harbor Report", SeriesRule.of(rule.toJson()).title)
+        }
+        assertTrue("a long vowel mark is part of the name", SeriesPlan.norm("ニュース") != SeriesPlan.norm("ニュス"))
+    }
     @Test fun `an episode after the end of a shorter guide stays set`() {
         val before = plan(listOf(show(8.0), show(32.0))).planned
         assertEquals(before.map { it.id }, plan(listOf(show(8.0), show(9.0, title = "Metro Tonight")), was = before).planned.map { it.id })
