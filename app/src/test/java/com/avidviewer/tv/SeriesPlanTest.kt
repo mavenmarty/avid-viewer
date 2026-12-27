@@ -60,6 +60,8 @@ class SeriesPlanTest {
             assertEquals("$old, $now", 1, SeriesPlan.plan(listOf(rule), mapOf("r" to guide), emptyList(), emptyList(), emptySet(), 1000L).planned.size)
             assertEquals("The Harbor Report", SeriesRule.of(rule.toJson()).title)
         }
+        val twice = plan(listOf(show(8.0, new = true), show(32.0, new = true)), listOf(rule("Harbor Lights \u1D3A\u1D49\u02B7", "old"), rule()))
+        assertEquals("chosen twice, recorded once", listOf(8.0, 32.0), twice.hours()); assertTrue(twice.skipped.isEmpty())
         assertTrue("a long vowel mark is part of the name", SeriesPlan.norm("ニュース") != SeriesPlan.norm("ニュス"))
     }
     @Test fun `an episode after the end of a shorter guide stays set`() {
