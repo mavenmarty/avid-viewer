@@ -44,6 +44,19 @@ class SeriesPlanTest {
         assertEquals("one of them recorded: the others still are", 3, plan(daily, done = setOf(plan(daily).planned[0].episode)).planned.size)
         assertEquals(SeriesPlan.How.TIME, SeriesPlan.how("Harbor Lights", listOf(show(1.0), show(2.0))))
     }
+    @Test fun `a daily show without names or marks is recorded where the channel marks its other shows`() {
+        val others = listOf(show(1.0, "Pilot", true, title = "Metro Tonight"), show(5.0, "Old", repeat = true, title = "Kitchen Table"))
+        assertEquals(listOf(8.0, 32.0), plan(others + show(2.0) + show(8.0) + show(32.0)).hours())
+        assertEquals("called repeats, with nothing to tell them by", listOf(8.0, 32.0), plan(others + show(8.0, repeat = true) + show(32.0, repeat = true)).hours())
+        assertEquals("the same line every time", listOf(8.0, 32.0), plan(others + show(8.0, "News at eight") + show(32.0, "News at eight")).hours())
+        assertEquals("marked on some days: only those", listOf(32.0), plan(others + show(8.0) + show(32.0, new = true)).hours())
+        assertTrue("named episodes that aren't marked are repeats", plan(others + show(8.0, "A") + show(32.0, "B")).planned.isEmpty())
+    }
+    @Test fun `an episode after the end of a shorter guide stays set`() {
+        val before = plan(listOf(show(8.0), show(32.0))).planned
+        assertEquals(before.map { it.id }, plan(listOf(show(8.0), show(9.0, title = "Metro Tonight")), was = before).planned.map { it.id })
+        assertEquals("the guide goes on past it, without it", listOf(8.0), plan(listOf(show(8.0), show(40.0, title = "Metro Tonight")), was = before).hours())
+    }
     @Test fun `two shows at once, the first chosen wins and the other takes a later airing or is reported`() {
         val rules = listOf(rule(), rule("Metro Tonight", "m"))
         val guide = listOf(show(3.0, "A", true), show(3.5, "X", true, title = "Metro Tonight"), show(8.0, "X", true, title = "Metro Tonight"), show(27.0, "B", true), show(27.0, "Y", true, title = "Metro Tonight"))

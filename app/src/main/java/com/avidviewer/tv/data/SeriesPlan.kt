@@ -31,7 +31,7 @@ object SeriesPlan {
     enum class How {
         /** It marks what's new, or what's a repeat. */ MARKED,
         /** It marks nothing, but names the episodes: each is recorded once. */ ONCE,
-        /** Neither: the show whenever it's on around the same time of day. */ TIME,
+        /** Neither, or nothing about this show: whenever it's on around the same time of day. */ TIME,
     }
     /** An episode that can't be recorded, and the show recorded at that time instead. */
     data class Skipped(val plan: Planned, val by: String)
@@ -44,8 +44,13 @@ object SeriesPlan {
         norm(title) + (subtitle?.let(::norm)?.takeIf { it.isNotEmpty() }?.let { "|" + it.take(120) } ?: "@$start")
 
     fun how(title: String, guide: List<Program>): How {
-        if (guide.any { it.isNew || it.repeat }) return How.MARKED
         val shows = guide.filter { norm(it.title) == norm(title) }
+        if (guide.any { it.isNew || it.repeat }) {
+            // Dec 27, 2026: a daily newscast often has no episode name and no mark, on a channel that marks its other shows.
+            // Going by the marks would never record it.
+            val untold = shows.isNotEmpty() && shows.none { it.isNew } && (shows.all { it.subtitle.isNullOrBlank() } || slogan(shows))
+            return if (untold) How.TIME else How.MARKED
+        }
         val names = shows.count { p -> !p.subtitle.isNullOrBlank() }
         return if (names * 2 > shows.size && !slogan(shows)) How.ONCE else How.TIME
     }
@@ -75,6 +80,16 @@ object SeriesPlan {
 
     private fun overlap(a: Planned, b: Planned) = a.airStart < b.airEnd && b.airStart < a.airEnd
 
+    /** For the log, without names: what each rule had to go by. */
+    fun about(rules: List<SeriesRule>, guide: Map<String, List<Program>>, now: Long): String = rules.joinToString("; ") { r ->
+        val week = guide[r.id].orEmpty()
+        if (week.isEmpty()) "no guide" else {
+            val shows = week.filter { norm(it.title) == norm(r.title) }
+            "by ${how(r.title, week).name.lowercase()}, the show ${shows.size} times (${shows.count { it.isNew }} new, ${shows.count { it.repeat }} repeats, ${shows.count { !it.subtitle.isNullOrBlank() }} named) " +
+                "in a guide of ${(week.maxOf { it.end } - now) / 3_600_000} h (${week.count { it.isNew }} new, ${week.count { it.repeat }} repeats of ${week.size})"
+        }
+    }
+
     /**
      * What to record. One show at a time: [fixed] (set by hand, or being recorded) goes first, then the [rules] in the order
      * they were made. An episode whose time is taken is recorded at a later airing if the guide has one.
@@ -97,7 +112,9 @@ object SeriesPlan {
                 if (p.start < now - 60_000 && before == null && rule.addedAt < p.start) return@mapNotNull null
                 Planned(before?.id ?: UUID.randomUUID().toString().take(12), rule.channelKey, rule.channel, rule.url, p.title, p.subtitle, p.start, p.end,
                     rule.earlyMs, rule.lateMs, askedAt = rule.addedAt, playlistId = rule.playlistId, series = rule.id).let { it.copy(episode = key(it)) }
-            }.groupBy { it.episode }.values.toList()
+            }.groupBy { it.episode }.values.toList() +
+                // A guide that ends sooner than the last one did (a short one, or a download cut off) says nothing about later episodes.
+                shows.maxOf { it.end }.let { end -> mine.filter { it.airStart >= end }.map { listOf(it) } }
             for (airings in wanted) {
                 val first = airings.first()
                 val key = first.episode
