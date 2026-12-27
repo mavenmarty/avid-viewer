@@ -124,7 +124,7 @@ class Recorder internal constructor(private val context: Context, web: DataSourc
             val r = SeriesPlan.plan(list, guide, fixed, was - over.toSet(), episodes.toSet(), now)
             val next = (fixed + over + r.planned).sortedBy { it.from }
             new = next != planned || r.skipped.map { it.plan.airStart to it.by } != skipped.map { it.plan.airStart to it.by }
-            if (new) note("every new episode: ${r.planned.size} set, ${r.skipped.size} at the same time as another show")
+            if (new) note("every new episode: ${r.planned.size} set, ${r.skipped.size} at the same time as another show; ${SeriesPlan.about(list, guide, now)}")
             if (new || list != series) { planned = next; skipped = r.skipped; series = list; save() }
         }
         if (new) { fire(); changed() }
