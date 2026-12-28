@@ -177,7 +177,7 @@ class RecorderTest {
         lines[0].sent.add(TestTs().ms(30_000)); until("some of it") { (r.active?.ms ?: 0) > 25_000 }
         lines[0].sent.add(IOException("reset"))
         until("another connection") { lines.size == 2 && lines[1].open }
-        lines[1].sent.add(TestTs(clock = 77L).ms(30_000)); until("the rest") { (r.active?.ms ?: 0) > 55_000 }
+        lines[1].sent.add(TestTs(clock = 77L).ms(30_000)); until("the rest") { r.active?.bytes == 2L * TestTs().ms(30_000).size }
         r.remove("a"); until("the end") { !r.busy }
         val rec = r.list().single()
         assertEquals(2, rec.parts.size); assertTrue(rec.parts[1].file.endsWith(" - pt2.ts"))
@@ -199,7 +199,9 @@ class RecorderTest {
         lines[2].sent.add(data.copyOfRange(10 * s / 188 * 188, 60 * s)); until("more of it") { (r.active?.ms ?: 0) > 55_000 }
         lines[2].sent.add(IOException("reset"))
         until("a fourth") { lines.size == 4 && lines[3].open }
-        lines[3].sent.add(data.copyOfRange(40 * s / 188 * 188, data.size)); until("the rest") { (r.active?.ms ?: 0) > 85_000 }
+        lines[3].sent.add(data.copyOfRange(40 * s / 188 * 188, data.size))
+        // To the last byte: what isn't written yet when a recording is stopped isn't in it.
+        until("the rest") { r.active?.bytes == data.size.toLong() }
         assertTrue("${r.active!!.ms}", r.active!!.ms <= 91_000)
         r.remove("a"); until("the end") { !r.busy }
         val rec = r.list().single()
