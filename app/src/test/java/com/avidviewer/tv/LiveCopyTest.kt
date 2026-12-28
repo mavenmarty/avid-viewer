@@ -214,9 +214,18 @@ class LiveCopyTest {
         val kept = c.state()!!.let { it.endMs - it.startMs }
         assertTrue("$kept ms", kept in 25_000..50_000)
         until("old files to go") { files().sumOf { it.length() } < data.size / 2 }
-        assertNotNull(c.placeUri(0)) // the oldest there is
+        // The oldest there is: a while after the part that goes next, so there's time to play it.
+        val oldest = c.state()!!.startMs
         val q = c.factory().createDataSource().go(c.placeUri(0)!!); q.take(376)
+        assertTrue("${c.baseMs} ms, the oldest is $oldest ms", c.baseMs >= oldest + 4_000)
         assertTrue(q.take(50_000).size == 50_000)
+    }
+
+    @Test fun `going back stops a minute short of the oldest part once that part goes`() {
+        fun kept(from: Long, to: Long, dropping: Boolean) = LiveCopy.State(true, from, to, 1, null, false, true, dropping)
+        assertEquals("all of it is there", 0L, kept(0, 7_000_000, dropping = false).reachMs)
+        assertEquals(1_060_000L, kept(1_000_000, 8_200_000, dropping = true).reachMs)
+        assertEquals("little is kept: a quarter of it", 110_000L, kept(100_000, 140_000, dropping = true).reachMs)
     }
 
     /** A drive that works until it's unplugged. */

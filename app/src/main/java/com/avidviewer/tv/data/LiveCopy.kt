@@ -54,7 +54,13 @@ class LiveCopy(
     /** What's kept: [startMs] to [endMs] on the copy's clock. [problem]: why the copy ended early, in plain words. */
     data class State(val ready: Boolean, val startMs: Long, val endMs: Long, val bytes: Long, val problem: String?, val unsupported: Boolean, val connected: Boolean,
         /** The oldest part has begun to go, to make room or after 2 hours. */
-        val dropping: Boolean = false)
+        val dropping: Boolean = false) {
+        /**
+         * The oldest moment to go back to. Dec 28, 2026: once the oldest part goes, that's a minute after [startMs] (less when
+         * little is kept): the very oldest was deleted before or while it played, and the channel jumped back to live.
+         */
+        val reachMs: Long get() = if (dropping) startMs + minOf(60_000L, (endMs - startMs).coerceAtLeast(0) / 4) else startMs
+    }
 
     /** The channel's own address, while it's being copied or about to be. */
     val wantedAddress: String? get() = wanted
@@ -74,10 +80,10 @@ class LiveCopy(
     /** The same, for a channel that may be opened again as it is (the app comes back on screen). */
     fun end() { behind = false; session?.close(); session = null }
 
-    /** The address of the moment [ms] in the copy, or null when it isn't kept. */
+    /** The address of the moment [ms] in the copy (the oldest there's time to play, when it's gone by now), or null when nothing is kept. */
     fun placeUri(ms: Long): Uri? {
         val s = session ?: return null
-        return synchronized(s.lock) { if (!s.index.usable) null else s.index.offsetFor(ms.coerceAtLeast(s.index.startMs))?.coerceAtLeast(s.start)?.let(s::given) }
+        return synchronized(s.lock) { if (!s.index.usable) null else s.index.offsetFor(if (ms < s.index.startMs) s.state().reachMs else ms)?.coerceAtLeast(s.start)?.let(s::given) }
     }
 
     /** After a place ran to a break in the connection: the address of what comes after it, and its moment; or null. */
