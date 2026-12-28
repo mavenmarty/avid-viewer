@@ -2,7 +2,7 @@
 
 <!-- The version below and the Release notes section are updated automatically after each published build
      (.github/workflows/user-guide.yml). Feature descriptions are written by hand. -->
-This guide covers **Avid Viewer 1.35.0**, the current public release. Avid Viewer is an IPTV player for Android TV and Fire TV. You bring your own provider (an Xtream Codes login or an M3U link); the app doesn't include any channels.
+This guide covers **Avid Viewer 1.36.0**, the current public release. Avid Viewer is an IPTV player for Android TV and Fire TV. You bring your own provider (an Xtream Codes login or an M3U link); the app doesn't include any channels.
 
 **Contents:** [Getting started](#1-getting-started) · [Main menu](#2-main-menu) · [TV Guide](#3-tv-guide) · [Full-screen playback](#4-full-screen-playback) · [Search](#5-search) · [Discover](#6-discover) · [Sports](#7-sports) · [Movies and Series](#8-movies-and-series) · [Settings](#9-settings) ([Profiles](#profiles)) · [Privacy](#10-privacy) · [Troubleshooting](#11-troubleshooting) · [Control4](#12-control4) · [Supplemental services](#13-supplemental-services) · [Cable & satellite](#14-using-your-cable-or-satellite-subscription) · [Free services](#15-free-services) · [Release notes](#release-notes)
 
@@ -1026,7 +1026,49 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 
 <!-- new-releases: entries for new builds are added automatically below this line -->
 
-### 1.35.0 — December 24, 2026, 8:19 PM CT (current)
+### 1.36.0 — December 27, 2026, 8:42 PM CT (current)
+
+**Change log**
+
+- Credits: Plex
+- The network share for pause and rewind comes from the account, entered once for every TV
+- The account share's password is checked the way tests store secrets
+- The network share and a folder in it can be picked from a list; a NAS's own volume name in the address is left out
+- Two timing-dependent tests say more when they fail
+- Skips in movies aren't freezes, quicker start-up on big playlists, power cuts aren't crashes, a playlist added again keeps its favorites
+- The network share test waits for the answer to its own change
+- Back from a title's page highlights it in Continue watching and Search, also when it's further along than the first screen
+- A series far along Continue watching keeps its place when its page is opened
+- Recording shows: saving to a drive or share, the service and the alarm
+- Recording shows: the guide, the player, the list and the settings
+- Recording shows
+- Recording from the screens
+- Recording from the screens says more when it fails
+- A refused channel no longer upsets the player's speed meter; test in a TV's highlight mode
+- Recording's screen tests run as on a TV
+- Recordings with a real picture and sound play as one
+- Back from Recordings keeps the highlight on its entry
+- A recording that starts as the last one's service closes gets its own
+- The pause and rewind tests say which connections were made when they fail
+- Changing the channel after a pause or rewind opens one connection, not two
+- Record every new episode of a show; a show another TV is recording can't be deleted
+- A daily show with the same subtitle every day counts as a new one each day
+- Recordings lists the next three new episodes
+- The log says whether a recording shares the watched channel's connection
+- A recording goes on in the same file after a lost connection, without the repeated part
+- A category of another playlist opens at once, its listings follow
+- Channels without listings get the guide channel of the same name
+- Two TVs recording the same show to one share get a file each
+- The log says how many channels a guide download matched by name
+- The log says what the video decoder reported, and what happened before it
+- Recordings on a network share say which TV recorded them
+- A daily show without episode names is recorded where the guide marks only other shows
+- The log says what recording every new episode had to go by
+- Beta builds can send the channels matched by name for checking
+- A show saved with a New mark in its title is found in the guide without it
+- A show chosen twice is recorded once
+
+### 1.35.0 — December 24, 2026, 8:19 PM CT
 
 **Release notes**
 
