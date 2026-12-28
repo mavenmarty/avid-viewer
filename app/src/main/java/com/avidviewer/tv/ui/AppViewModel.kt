@@ -4375,6 +4375,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * On its own, since a share that doesn't answer takes a while and the playlists shouldn't wait for it.
      */
     private fun applyAccountShare(token: String, item: com.avidviewer.tv.data.AccountApi.ShareItem, key: com.avidviewer.tv.data.DeviceKey.Pair) {
+        // Dec 28, 2026: unlinked while the account was being asked. The share was just forgotten, and mustn't come back.
+        if (account.token != token) return
         if (accountShareJob?.isActive == true) return // it's asked for again at the next check
         accountShareJob = viewModelScope.launch {
             val r: Result<Long?> = when (item.action) {
