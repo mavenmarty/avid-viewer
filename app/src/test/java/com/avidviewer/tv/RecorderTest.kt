@@ -71,6 +71,10 @@ class RecorderTest {
     private fun DataSource.take(n: Int): ByteArray { val o = ByteArray(n); var i = 0; while (i < n) { val r = read(o, i, n - i); if (r < 0) return o.copyOf(i); i += r }; return o }
     private fun show(id: String = "a", start: Long = time - 60_000, minutes: Int = 30, title: String = "Harbor Lights", early: Int = 0, late: Int = 0) =
         Planned(id, "p:1", "News 1", URL, title, "The Last Ferry", start, start + minutes * 60_000, early * 60_000L, late * 60_000L, askedAt = time, playlistId = "p")
+    /** The last of [data] is on the drive: what isn't written yet when a recording is stopped isn't in it. */
+    private fun saved(data: ByteArray): Boolean = File(dir, RecordingPlace.FOLDER).walk().filter { it.name.endsWith(".ts") }.any { f ->
+        val b = f.readBytes(); b.size >= 1_000 && b.copyOfRange(b.size - 1_000, b.size).contentEquals(data.copyOfRange(data.size - 1_000, data.size))
+    }
     private fun file(r: Recording, i: Int = 0) = File(File(dir, RecordingPlace.FOLDER), r.parts[i].file)
 
     private fun rule(id: String = "s", title: String = "Harbor Lights") = com.avidviewer.tv.data.SeriesRule(id, title, "p:1", "News 1", URL, "p", "p", "epg1", 0L, 0L, time, time)
@@ -140,7 +144,7 @@ class RecorderTest {
         until("the start") { r.active?.url == URL }
         lines[0].sent.add(data.copyOfRange(40_000, data.size))
         assertArrayEquals(data, a + p.take(data.size - 30_000))
-        until("all of it saved") { (r.active?.bytes ?: 0) > data.size - 70_000 && r.active!!.ms > 50_000 }
+        until("all of it saved") { saved(data) }
         assertEquals("one connection", 1, lines.size)
         r.remove("a"); until("the end") { r.active == null && !r.busy }
         val rec = r.list().single()
@@ -177,7 +181,7 @@ class RecorderTest {
         lines[0].sent.add(TestTs().ms(30_000)); until("some of it") { (r.active?.ms ?: 0) > 25_000 }
         lines[0].sent.add(IOException("reset"))
         until("another connection") { lines.size == 2 && lines[1].open }
-        lines[1].sent.add(TestTs(clock = 77L).ms(30_000)); until("the rest") { (r.active?.ms ?: 0) > 55_000 }
+        lines[1].sent.add(TestTs(clock = 77L).ms(30_000)); until("the rest") { r.active?.bytes == 2L * TestTs().ms(30_000).size }
         r.remove("a"); until("the end") { !r.busy }
         val rec = r.list().single()
         assertEquals(2, rec.parts.size); assertTrue(rec.parts[1].file.endsWith(" - pt2.ts"))
@@ -199,7 +203,8 @@ class RecorderTest {
         lines[2].sent.add(data.copyOfRange(10 * s / 188 * 188, 60 * s)); until("more of it") { (r.active?.ms ?: 0) > 55_000 }
         lines[2].sent.add(IOException("reset"))
         until("a fourth") { lines.size == 4 && lines[3].open }
-        lines[3].sent.add(data.copyOfRange(40 * s / 188 * 188, data.size)); until("the rest") { (r.active?.ms ?: 0) > 85_000 }
+        lines[3].sent.add(data.copyOfRange(40 * s / 188 * 188, data.size))
+        until("the rest") { saved(data) }
         assertTrue("${r.active!!.ms}", r.active!!.ms <= 91_000)
         r.remove("a"); until("the end") { !r.busy }
         val rec = r.list().single()
@@ -214,7 +219,7 @@ class RecorderTest {
         val data = TestTs().ms(60_000)
         // As a channel sends it, not all at once.
         for (i in 0 until data.size step 50_000) { lines[0].sent.add(data.copyOfRange(i, minOf(i + 50_000, data.size))); Thread.sleep(150) }
-        until("two files") { (r.active?.ms ?: 0) > 55_000 }
+        until("two files") { saved(data) }
         r.remove("a"); until("the end") { !r.busy }
         val rec = r.list().single()
         assertTrue("${rec.parts.size}", rec.parts.size >= 2)
@@ -366,7 +371,7 @@ class RecorderTest {
         fun place() = SharePlace(Smb.target("$address/rec-${dir.name}", "test", "test"))
         val p = place(); RecordingPlace.forTests = p
         val r = recorder(); r.set(show()); until("a connection") { lines.size == 1 && lines[0].open }
-        val data = TestTs().ms(60_000); lines[0].sent.add(data); until("some of it") { (r.active?.ms ?: 0) > 55_000 }
+        val data = TestTs().ms(60_000); lines[0].sent.add(data); until("all of it") { r.active?.bytes == data.size.toLong() }
         r.remove("a"); until("the end") { !r.busy }
         val rec = r.list().single(); val part = rec.parts.single()
         val all = p.read(part.file); assertEquals(part.bytes, all.size.toLong())
