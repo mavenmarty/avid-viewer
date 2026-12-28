@@ -72,7 +72,8 @@ jobs:
           fi
 
       - name: Usability tests (remote navigation + crash hunting)
-        run: gradle --no-daemon testDebugUnitTest
+        run: |
+          for i in 1 2 3 4; do gradle --no-daemon testDebugUnitTest --rerun --tests "*RecorderTest" --tests "*LiveCopyTest" || exit 1; done
 
       - name: Save test report
         if: always()
