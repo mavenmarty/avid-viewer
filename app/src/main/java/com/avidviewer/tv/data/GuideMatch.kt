@@ -12,7 +12,7 @@ import java.text.Normalizer
  */
 object GuideMatch {
     /** Raise it when the rules change: saved guides are then matched (and downloaded) again. */
-    const val VERSION = 1
+    const val VERSION = 2
 
     /**
      * What a name says, for matching. [key]: the whole name; [loose]: without "channel", "network" and "TV"; [feed]: ""
@@ -28,12 +28,14 @@ object GuideMatch {
     private val COUNTRY_WORD = rx("^(?:us|uk|ca)\\s+(?=\\S)")
     private val COUNTRY_END = rx("[\\[(]\\s*(?:us|usa|uk|gb|ca|can|au|nz|ie)\\s*[\\])]\\s*$")
     /** Brackets that only say quality or carry a provider's marker: "(HD)", "[FHD 60fps]", "(H)", "(Backup)". */
-    private const val Q = "fhd|uhd|qhd|hd|sd|hq|lq|4k|8k|hevc|h\\.?26[45]|1080[pi]?|720p?|2160p?|480p?|\\d{2,3}\\s?fps|[56]0hz|backup"
+    private const val Q = "fhd|uhd|qhd|hd|sd|(?<!cbs sports )hq|lq|4k|8k|hevc|h\\.?26[45]|1080[pi]?|720p?|2160p?|480p?|\\d{2,3}\\s?fps|[56]0hz|backup"
     private val QUALITY_BRACKET = rx("[\\[(]\\s*(?:(?:$Q|raw|vip|alt|multi|[a-z])(?![\\p{L}\\p{N}])[\\s,/]*)+[\\])]")
     private val QUALITY = rx("(?<![\\p{L}\\p{N}])(?:$Q)(?![\\p{L}\\p{N}])")
     private val SHIFT = Regex("\\s*[\\[(]?\\s*\\+\\s?([1-9])\\s*(?:hrs?|hours?|h)?\\s*[\\])]?\\s*$", RegexOption.IGNORE_CASE)
     private val WEST = rx("(?<=\\s|\\(|\\[)(?:west|western|pacific)(?:\\s+(?:coast|feed|time))?\\s*[\\])]?\\s*$")
     private val EAST = rx("(?<=\\s|\\(|\\[)(?:east|eastern)(?:\\s+(?:coast|feed|time))?\\s*[\\])]?\\s*$")
+    /** Here East and West are regions with listings of their own, not the same channel three hours apart. */
+    private val REGIONAL = rx("(?<![\\p{L}\\p{N}])(?:bbc|itv|sportsnet)(?![\\p{L}\\p{N}])")
     private val APOSTROPHE = Regex("['’`´]")
     private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
     private val MARKS = Regex("\\p{M}+")
@@ -54,9 +56,10 @@ object GuideMatch {
         "countrymusictelevision" to "cmt", "cspan1" to "cspan", "skysportspl" to "skysportspremierleague", "skynewshd" to "skynews",
     )
 
-    private val CALL = Regex("(?<![A-Za-z])([KW][A-Z]{2,3})(?:-?(DT|TV|LD|CD|CA|D)?(\\d{1,2})?)?(?![A-Za-z0-9])")
-    private val ID_CALL = Regex("^([KW][A-Z]{2,3})(?:[-.]?(?:DT|TV|LD|CD|CA|D))?(\\d{1,2})?(?:\\.us.*)?$")
-    private val NETWORKS = rx("(?<![A-Za-z])(ABC|NBC|CBS|FOX|CW|PBS|MNT|MY(?=\\s\\d)|MYNETWORK(?:\\s?TV)?|MY ?TV|TELEMUNDO|UNIVISION|UNIM[AÁ]S|ION)(?![A-Za-z])")
+    // A suffix written straight after the call sign needs four letters before it: "WORLD" isn't WOR-LD or WORL-D.
+    private val CALL = Regex("(?<![A-Za-z])([KW][A-Z]{2,3})(?:(?:-|(?<=[KW][A-Z]{3})(?!D(?![A-Za-z])))(DT|TV|LD|CD|CA|D))?-?(\\d{1,2})?(?![A-Za-z0-9])")
+    private val ID_CALL = Regex("^([KW][A-Z]{2,3})(?:[-.](?:DT|TV|LD|CD|CA|D)|(?<=[KW][A-Z]{3})(?:DT|TV|LD|CD|CA))?(\\d{1,2})?(?:\\.us.*)?$")
+    private val NETWORKS = rx("(?<![A-Za-z])(ABC|NBC|CBS|FOX|CW|PBS|MNT|MY(?=\\s\\d)|MY\\s?NET(?:WORK(?:\\s?TV)?)?|MY ?TV|TELEMUNDO|UNIVISION|UNIM[AÁ]S|ION)(?![A-Za-z])")
     private val ID_COUNTRY = Regex("\\.([a-z]{2})\\d?(?:_\\w+)?$")
     private val ALWAYS_ON = Regex("24\\s*/\\s*7")
 
@@ -93,8 +96,9 @@ object GuideMatch {
         s = QUALITY.replace(QUALITY_BRACKET.replace(s, " "), " ").trim()
         var feed = ""
         SHIFT.find(s)?.takeIf { it.range.first > 0 }?.let { feed = "+" + it.groupValues[1]; s = s.substring(0, it.range.first) }
-        if (feed.isEmpty()) WEST.find(s)?.let { feed = "west"; s = s.substring(0, it.range.first) }
-        if (feed.isEmpty()) EAST.find(s)?.let { s = s.substring(0, it.range.first) }
+        val regional = REGIONAL.containsMatchIn(s)
+        if (feed.isEmpty() && !regional) WEST.find(s)?.let { feed = "west"; s = s.substring(0, it.range.first) }
+        if (feed.isEmpty() && !regional) EAST.find(s)?.let { s = s.substring(0, it.range.first) }
         s = MARKS.replace(Normalizer.normalize(s, Normalizer.Form.NFD), "").lowercase()
         s = APOSTROPHE.replace(s, "").replace("&", " and ").replace("+", " plus ")
         val words = s.split(NOT_WORD).filter { it.isNotEmpty() }.map { NUMBERS[it] ?: it }

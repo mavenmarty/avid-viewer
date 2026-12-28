@@ -78,6 +78,24 @@ class GuideMatchTest {
     }
 
     @Test
+    fun wordsThatLookLikeACallSignAreNot() {
+        // "WORLD" was read as the station WORL-D, so every channel with that word got the same listings.
+        val world = "CNBCWorld.us" to "US: CNBC WORLD HD"
+        for (n in listOf("US: A DIFFERENT WORLD 4K", "US: WORLD FISHING NETWORK HD", "US: WORLD'S MOST EVIL KILLERS", "UK: IDEAL WORLD HD")) assertNull(n, match(n, us, world))
+        assertEquals("CNBCWorld.us", match("US: CNBC WORLD", us, world))
+        assertEquals("a suffix after four letters still counts", "KPSPCD2.us", match("US CBS KPSPCD2 Palm Springs", "US| LOCALS", "KPSPCD2.us" to "CBS 2 (KPSP-CD2)"))
+    }
+
+    @Test
+    fun sistersOfAChannelAreNotIt() {
+        assertNull("MyNetworkTV on a FOX station", match("US: MYNET - KS - WICHITA (KSAS)", "US LOCALS", "f.us" to "FOX - KS - WICHITA (KSAS)"))
+        assertNull(match("CA: SPORTSNET WEST", "CA| SPORTS", "SportsnetPacific.ca" to "CA: SPORTSNET PACIFIC HD"))
+        assertEquals("w.ca", match("CA: SPORTSNET WEST HD", "CA| SPORTS", "p.ca" to "CA: SPORTSNET PACIFIC", "w.ca" to "CA: SPORTSNET WEST"))
+        assertNull(match("UK: BBC ONE SOUTH", "UK| BBC", "BBCOneSouthEast.uk" to "UK: BBC ONE SOUTH EAST"))
+        assertNull(match("US CBS Sports HQ", us, "CBSSportsNetwork.us" to "US CBS Sports Network"))
+    }
+
+    @Test
     fun onlyChannelsWithoutListings() {
         assertNull(match("US: TNT", us, "own" to "Something", "tnt.us" to "TNT", epg = "own"))
         assertEquals("tnt.us", match("US: TNT", us, "own" to "Something", "tnt.us" to "TNT", epg = "own", empty = setOf("own")))
