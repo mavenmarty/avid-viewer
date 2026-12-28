@@ -8836,54 +8836,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The key of what's playing: the movie or episode, else the channel. */
     private fun playingKey(): String? = vodPlaying?.key ?: currentKey
 
-    /** #32: the stream that a decoding error was already retried for (with the other decoder) since it started. */
+    /** #32: the stream that restarted after a decoding error and hasn't played since. */
     private var decoderRetried: String? = null
-    /** #59: when each stream last had decoding errors (the last 30 minutes). */
+    /** #59: when each stream last had decoding errors (the last 10 minutes): on the TV's own decoder, and on the software one. */
     private val decoderErrorTimes = HashMap<String, ArrayDeque<Long>>()
+    private val softwareErrorTimes = HashMap<String, ArrayDeque<Long>>()
+
+    /** Counts an error of [key] now; how many there were in 10 minutes. */
+    private fun HashMap<String, ArrayDeque<Long>>.count(key: String): Int {
+        val now = System.currentTimeMillis()
+        val times = getOrPut(key) { ArrayDeque() }
+        while (times.isNotEmpty() && now - times.first() > 10 * 60_000L) times.removeFirst()
+        times.addLast(now)
+        return times.size
+    }
 
     /**
-     * #32: a decoding error (ERROR_CODE_DECODING_FAILED and the like) used to stop the channel for good: every start
-     * failed the same way, for 12 hours in one log. Now the stream restarts once on the TV's other video decoder,
-     * which is kept for it. If that fails too, the error shows, and the next try starts on the decoder it began with.
+     * #32: a decoding error (ERROR_CODE_DECODING_FAILED and the like) used to stop the channel for good. The stream
+     * restarts instead, and the error shows only when nothing helps.
+     *
+     * Dec 28, 2026 (owner's Fire TV Sticks, and 4 of 6 TVs of that model): their own decoder stops by itself now and then and
+     * mostly plays on after a restart, while the software one drops nearly every frame of a 1080p channel. So the TV's own
+     * decoder starts again first; the software one comes at the second error in 10 minutes when it can keep up with the
+     * picture, else at the fourth, until the channel is opened again. A stream that fails again before it played goes
+     * to the software decoder at once: the TV can't play it.
      */
     private fun recoverFromDecoderError(error: PlaybackException): Boolean {
         if (!com.avidviewer.tv.data.Decoders.isDecoderError(error.errorCode)) return false
         val key = playingKey() ?: return false
-        if (decoderRetried == key) { decoders.switch(key); decoderRetried = null; return false }
-        // #59 (Dec 8, 2026): the same stream failing to decode again after it was switched and played: the stream sent
-        // data no decoder can read (a bad stretch), not the decoder. Switching back each time sent it to the decoder that
-        // had just failed, so it stays on this one and restarts, up to 3 times in 10 minutes; then the error shows.
-        val now = System.currentTimeMillis()
-        val times = decoderErrorTimes.getOrPut(key) { ArrayDeque() }
-        while (times.isNotEmpty() && now - times.first() > 30 * 60_000L) times.removeFirst()
-        times.addLast(now)
-        if (times.size >= 2) {
-            // Dec 19, 2026 (owner, Graham's Fire TV: the TV's own decoder failed on one 1080p channel 7 times in a
-            // minute, restarted on it each time): 3 or more in 2 minutes on the TV's own decoder, the software decoder
-            // takes this stream over, when it can keep up with it.
-            val f = player.videoFormat
-            val recent = times.count { now - it < 2 * 60_000L }
-            if (recent >= 3 && !decoders.usesOther(key) && !decoders.allSoftware &&
-                (f == null || f.width <= 0 || decoders.softwareMayTake(f.width, f.height, f.frameRate, f.sampleMimeType ?: f.codecs))) {
-                decoders.switch(key)
-                times.clear()
-                playback.decoderErrorsToSoftware(error.errorCodeName, recent)
-                reconnectStream(live = vodPlaying == null, full = true)
-                return true
-            }
-            if (times.count { now - it < 10 * 60_000L } > 4) return false // the switch, then 3 restarts on this decoder
+        val unplayed = decoderRetried == key
+        if (decoders.allSoftware || decoders.usesOther(key)) {
+            // Both decoders failed: the error shows, and the next try starts on the TV's own.
+            if (unplayed) { if (decoders.usesOther(key)) decoders.switch(key); decoderRetried = null; return false }
+            if (softwareErrorTimes.count(key) > 3) return false
             playback.decoderErrorAgain(error.errorCodeName)
-            reconnectStream(live = vodPlaying == null, full = true)
-            return true
+        } else {
+            val n = decoderErrorTimes.count(key)
+            // The player has forgotten the picture's size by now; unknown sizes used to go to the software decoder.
+            val f = (player.videoFormat ?: playback.pictureSeen)?.takeIf { it.width > 0 && it.height > 0 }
+            val mime = f?.let { it.sampleMimeType ?: it.codecs }
+            val keepsUp = f == null || decoders.softwareMayTake(f.width, f.height, f.frameRate, mime)
+            when {
+                unplayed -> { if (keepsUp) decoders.switch(key) else decoders.useForNow(key); playback.decoderError(error.errorCodeName, true) }
+                n == 1 -> playback.decoderError(error.errorCodeName, false)
+                keepsUp -> { decoders.switch(key); playback.decoderErrorsToSoftware(error.errorCodeName, n) }
+                n < 4 -> playback.decoderErrorAgain(error.errorCodeName)
+                f != null && com.avidviewer.tv.data.Decoders.softwareCanKeepUp(f.width, f.height, f.frameRate, mime) -> {
+                    decoders.useForNow(key); playback.decoderErrorsLastResort(error.errorCodeName, n)
+                }
+                else -> return false // 4K and the like: no use in software
+            }
         }
         decoderRetried = key
-        // Nov 22, 2026: to the software decoder only when it can keep up with this stream (on the Cube, 1080p at 60 fps
-        // dropped nearly every frame for a week). Otherwise a full restart on the same decoder.
-        val f = player.videoFormat
-        val onSoftware = decoders.usesOther(key)
-        val canSwitch = onSoftware || f == null || f.width <= 0 || decoders.softwareMayTake(f.width, f.height, f.frameRate, f.sampleMimeType ?: f.codecs)
-        val other = if (canSwitch) decoders.switch(key) else false
-        playback.decoderError(error.errorCodeName, other)
         reconnectStream(live = vodPlaying == null, full = true)
         return true
     }
