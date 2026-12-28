@@ -16,6 +16,8 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 @UnstableApi
 class Decoders(private val prefs: SharedPreferences?, private val clock: () -> Long = System::currentTimeMillis) {
     private val mem = HashMap<String, Long>()
+    /** On the software decoder only until it's opened again ([useForNow]). */
+    private var forNow: String? = null
 
     init {
         val now = clock()
@@ -32,14 +34,21 @@ class Decoders(private val prefs: SharedPreferences?, private val clock: () -> L
     @Volatile var allSoftware = false
 
     /** [key] plays with the other (software) decoder. */
-    @Synchronized fun usesOther(key: String): Boolean = mem[key]?.let { clock() - it < KEEP_MS } == true
+    @Synchronized fun usesOther(key: String): Boolean = forNow == key || mem[key]?.let { clock() - it < KEEP_MS } == true
 
     /** Sets [softwareFirst] for [key], which is about to start. */
-    fun startingNow(key: String) { softwareFirst = usesOther(key) }
+    @Synchronized fun startingNow(key: String) { forNow = null; softwareFirst = usesOther(key) }
+
+    /**
+     * Dec 28, 2026: the software decoder as a last resort, though it can't keep up with [key]'s picture: until the channel
+     * or title is opened again. (Remembered for a week, it opened with most frames dropped every time.)
+     */
+    @Synchronized fun useForNow(key: String) { forNow = key; softwareFirst = true }
 
     /** Switches [key] to the other decoder (or back, if it's on it already). Returns true when it's now on the other one. */
     @Synchronized fun switch(key: String): Boolean {
         val other = !usesOther(key)
+        forNow = null
         if (other) mem[key] = clock() else mem.remove(key)
         prefs?.edit()?.apply { if (other) putLong(key, clock()) else remove(key) }?.apply()
         softwareFirst = other

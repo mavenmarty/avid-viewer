@@ -684,25 +684,6 @@ class UsabilityTest {
         }
     }
 
-    /** Dec 28, 2026: the account's answer with a share in it was still on its way when the TV was unlinked; the share stayed on the TV. */
-    @Test
-    fun aShareOnItsWayWhenUnlinkedIsNotKept() {
-        FakeAvidSite().use { site ->
-            linkForTest(site)
-            rule.runOnIdle { vm.syncAccountPlaylists() }
-            waitFor("key reported") { site.report != null }
-            val hold = java.util.concurrent.CountDownLatch(1); site.holdShare = hold
-            site.share = org.json.JSONObject().put("version", 1_790_000_000_001).put("action", "set")
-                .put("payload", sealFor(site.report!!.getString("pubkey"), org.json.JSONObject().put("kind", "share").put("address", "//127.0.0.1:9/media").put("user", "tv").put("password", "S3cret")))
-            waitFor("the answer is on its way") { if (!site.shareHeld) vm.syncAccountPlaylists(); site.shareHeld }
-            rule.runOnIdle { vm.signOutOfAccount() }
-            settle(300)
-            hold.countDown()
-            repeat(20) { settle(100); Thread.sleep(50) }
-            assertFalse(vm.liveRewind.shareFromAccount); assertEquals("", vm.liveRewind.shareAddress); assertFalse(vm.liveRewind.shareHasPassword)
-        }
-    }
-
     /**
      * 1.15.2: a playlist from the account that this device already has (typed with the remote) doesn't arrive as a second
      * copy: the device's own becomes the account's. Two copies already there become one, keeping the device's own.

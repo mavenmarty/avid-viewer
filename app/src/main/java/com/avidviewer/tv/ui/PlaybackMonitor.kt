@@ -123,6 +123,8 @@ class PlaybackMonitor(
     private var decoderSwitched = false
     /** The video decoder in use ("" until one starts), e.g. "OMX.MTK.VIDEO.DECODER.AVC" or "c2.android.avc.decoder". */
     var decoderName = ""; private set
+    /** The picture of the stream playing, also after an error (the player forgets it then); null until it's known. */
+    var pictureSeen: Format? = null; private set
 
     // ---- Device load (Nov 21, 2026) ----
     /** The TV's memory and the app's processor use, e.g. "Memory 410 MB free of 1.9 GB · app 74% of a core". Set by AppViewModel. */
@@ -157,7 +159,7 @@ class PlaybackMonitor(
         decoderStarts = 0; deviceLoggedAt = startedAt; bytesSeenAt = 0L; bufferAtBytes = 0L
         stats = StreamStats()
         clockStuckSince = 0L; clockLogged = false; audioDecoder = ""; neverStartedLogged = false; startCheckFrom = startedAt; soundTracksLogged = ""
-        trail.clear(); placeSeen = ""; droppedLoggedAt = 0L
+        trail.clear(); placeSeen = ""; droppedLoggedAt = 0L; pictureSeen = null
         log.add(PlaybackLog.START, name, if (live) "live channel" else "movie or episode")
     }
 
@@ -367,9 +369,16 @@ class PlaybackMonitor(
      * Whether this stream may change decoder for a freeze: back to the TV's own decoder at any time, or to the software
      * one when it can keep up with the stream ([com.avidviewer.tv.data.Decoders.softwareCanKeepUp]).
      */
-    /** Dec 19, 2026: several decoding errors on the TV's own decoder in 2 minutes: the software decoder took the stream. */
+    /** Dec 19, 2026: several decoding errors on the TV's own decoder in 10 minutes: the software decoder took the stream. */
     fun decoderErrorsToSoftware(code: String, count: Int) =
-        put(PlaybackLog.RECOVER, "$count decoding errors ($code) in 2 minutes on the TV's video decoder: switched this stream to the software decoder.")
+        put(PlaybackLog.RECOVER, "$count decoding errors ($code) in 10 minutes on the TV's video decoder: switched this stream to the software decoder.")
+
+    /** Dec 28, 2026: the same, for a picture the software decoder can't keep up with: only until it's opened again. */
+    fun decoderErrorsLastResort(code: String, count: Int) {
+        endStall(left = false); endPicture()
+        put(PlaybackLog.RECOVER, "$count decoding errors ($code) in 10 minutes on the TV's video decoder: the software decoder for now, though it may drop frames.")
+        reconnectAt = clock(); reconnectWhy = "decoding error"
+    }
 
     /** Dec 19, 2026: reconnects found no data three times running. */
     fun playerReplacedStuck(why: String, limit: Boolean) = put(PlaybackLog.RECOVER,
@@ -439,7 +448,7 @@ class PlaybackMonitor(
     /** #59: another decoding error on a stream already switched once: restarted on the same decoder. */
     fun decoderErrorAgain(error: String) {
         endStall(left = false); endPicture()
-        put(PlaybackLog.RECOVER, "Restarted after another decoding error ($error), on the same video decoder: the stream sent data the TV couldn't decode.")
+        put(PlaybackLog.RECOVER, "Restarted after another decoding error ($error), on the same video decoder.")
         reconnectAt = clock(); reconnectWhy = "decoding error"
     }
 
@@ -585,7 +594,7 @@ class PlaybackMonitor(
         put(PlaybackLog.DEVICE, listOfNotNull(
             "Decoder detail ($why): ${decoderName.ifEmpty { "no decoder yet" }}",
             error?.let { codecText(it) },
-            player.videoFormat?.let { pictureText(it) },
+            (player.videoFormat ?: pictureSeen)?.let { pictureText(it) },
             "${"%.1f".format(java.util.Locale.US, lastBuffered / 1000.0)} s buffered",
             c?.let { "${it.queuedInputBufferCount} pictures given, ${it.renderedOutputBufferCount} shown, ${it.droppedBufferCount} dropped, ${it.skippedOutputBufferCount} skipped" },
         ).joinToString(" · "))
@@ -626,6 +635,7 @@ class PlaybackMonitor(
     }
 
     override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
+        pictureSeen = format
         put(PlaybackLog.FORMAT, formatText(format))
         trail.add(clock(), "video ${pictureText(format)}" + when (decoderReuseEvaluation?.result) {
             null -> ""

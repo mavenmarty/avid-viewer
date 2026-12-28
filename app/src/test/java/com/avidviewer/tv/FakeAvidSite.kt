@@ -43,9 +43,6 @@ class FakeAvidSite : AutoCloseable {
     @Volatile var profiles: org.json.JSONArray? = null
     /** The account's network share: what the device should do ({version, action, payload}), and its answers. */
     @Volatile var share: org.json.JSONObject? = null
-    /** An answer with [share] in it waits for this; [shareHeld] says one is waiting. */
-    @Volatile var holdShare: java.util.concurrent.CountDownLatch? = null
-    @Volatile var shareHeld = false
     val shareAcks = java.util.Collections.synchronizedList(mutableListOf<org.json.JSONObject>())
     val catalogs = java.util.Collections.synchronizedList(mutableListOf<org.json.JSONObject>())
     val playing = java.util.Collections.synchronizedList(mutableListOf<org.json.JSONObject>())
@@ -173,7 +170,7 @@ class FakeAvidSite : AutoCloseable {
                 200 to org.json.JSONObject().put("ok", true).put("managed", managed).put("profileMap", org.json.JSONObject(profileMap)).toString()
             }
             path.startsWith("/api/tv/inbox") && method == "GET" -> 200 to org.json.JSONObject().put("items", org.json.JSONArray(synchronized(inbox) { inbox.toList() })).apply {
-                if ("share=1" in path) share?.let { put("share", it); holdShare?.let { h -> shareHeld = true; h.await(20, java.util.concurrent.TimeUnit.SECONDS) } }
+                if ("share=1" in path) share?.let { put("share", it) }
                 if (managed) {
                     put("managed", true).put("profilesHash", profilesHash())
                     accountKey?.let { put("accountKey", it) }

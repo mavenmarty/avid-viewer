@@ -46,17 +46,21 @@ class PlaybackRecoveryTest {
     }
 
     @Test
-    fun aDecodingErrorRestartsTheChannelOnTheOtherDecoderOnce() {
+    fun aDecodingErrorRestartsTheTvsDecoderThenTheOtherOne() {
         TestData.seed(app)
         val vm = AppViewModel(app).also { made.add(it) }
         idleUntil("a channel") { vm.currentKey != null }
         val key = vm.currentKey!!
-        assertFalse(vm.decoders.usesOther(key))
         val err = PlaybackException("decoder", null, PlaybackException.ERROR_CODE_DECODING_FAILED)
-        // #32: the first decoding error restarts the stream on the other (software) decoder instead of stopping.
+        // #32: a decoding error restarts the stream instead of stopping; on the TV's own decoder first (Dec 28, 2026).
+        vm.playerFailedForTests(err)
+        assertFalse("the TV's own decoder again", vm.decoders.usesOther(key))
+        assertNull(vm.playerError)
+        assertTrue(vm.playbackLog.entries().any { it.kind == PlaybackLog.RECOVER && it.text.startsWith("Restarted after a decoding error") && it.text.endsWith("the TV's own video decoder again.") })
+        // It fails again without having played: the other (software) decoder.
         vm.playerFailedForTests(err)
         assertTrue("switched to the other decoder", vm.decoders.usesOther(key))
-        assertTrue(vm.playbackLog.entries().any { it.kind == PlaybackLog.RECOVER && it.text.startsWith("Restarted after a decoding error") })
+        assertNull(vm.playerError)
         // The other decoder fails too: the error shows, and the stream goes back to the decoder it began with.
         vm.playerFailedForTests(err)
         assertNotNull(vm.playerError)
@@ -185,50 +189,73 @@ class PlaybackRecoveryTest {
         assertEquals(3, vm.playerRebuilds)
     }
 
-    /**
-     * #59 (Dec 8, 2026): the same stream failing to decode again after it was switched and played again stays on the
-     * decoder it's on and restarts (it used to switch back to the one that had just failed), up to 3 times in 10
-     * minutes; then the error shows.
-     */
+    /** #59 (Dec 8, 2026): a stream that fails now and then on the software decoder stays on it, 3 times in 10 minutes. */
     @Test
-    fun aStreamThatKeepsFailingToDecodeStaysOnItsDecoder() {
+    fun aStreamThatKeepsFailingToDecodeStaysOnTheSoftwareDecoder() {
         TestData.seed(app)
         val vm = AppViewModel(app).also { made.add(it) }
         idleUntil("a channel") { vm.currentKey != null }
         val key = vm.currentKey!!
         val err = PlaybackException("decoder", null, PlaybackException.ERROR_CODE_DECODING_FAILED)
-        vm.playerFailedForTests(err)
-        assertTrue("switched once", vm.decoders.usesOther(key))
-        vm.playingAgainForTests()
-        vm.playerFailedForTests(err)
-        assertTrue("still on the decoder it was switched to", vm.decoders.usesOther(key))
-        assertNull("restarted, no error shown", vm.playerError)
+        vm.decoders.switch(key)
+        repeat(3) {
+            vm.playingAgainForTests(); vm.playerFailedForTests(err)
+            assertTrue("still on the decoder it was switched to", vm.decoders.usesOther(key))
+            assertNull("restarted, no error shown", vm.playerError)
+        }
         assertTrue(vm.playbackLog.entries().any { it.kind == PlaybackLog.RECOVER && it.text.startsWith("Restarted after another decoding error") })
-        repeat(2) { vm.playingAgainForTests(); vm.playerFailedForTests(err) }
-        assertNull("3 restarts in 10 minutes", vm.playerError)
         vm.playingAgainForTests(); vm.playerFailedForTests(err)
         assertNotNull("the 4th in 10 minutes shows the error", vm.playerError)
     }
 
-    /**
-     * Dec 19, 2026 (Graham's Fire TV: 7 decoding errors in a minute on the TV's own decoder, restarted on it each time):
-     * 3 in 2 minutes on the TV's own decoder hand the stream to the software decoder.
-     */
+    /** Dec 19, 2026 (Graham's Fire TV: 7 decoding errors in a minute on the TV's own decoder, restarted on it each time). */
     @Test
-    fun repeatedDecodingErrorsOnTheTvsDecoderGoToTheSoftwareDecoder() {
+    fun aSecondDecodingErrorGoesToTheSoftwareDecoderWhenItKeepsUp() {
         TestData.seed(app)
         val vm = AppViewModel(app).also { made.add(it) }
         idleUntil("a channel") { vm.currentKey != null }
         val key = vm.currentKey!!
         val err = PlaybackException("decoder", null, PlaybackException.ERROR_CODE_DECODING_FAILED)
-        vm.playerFailedForTests(err)                      // 1st: switched once (the #32 rule)
-        vm.playingAgainForTests(); vm.playerFailedForTests(err) // 2nd: stays
-        vm.decoders.switch(key)                            // back on the TV's own decoder, as in the log
+        vm.playerFailedForTests(err)
         assertFalse(vm.decoders.usesOther(key))
-        vm.playingAgainForTests(); vm.playerFailedForTests(err) // 3rd in 2 minutes, on the TV's decoder
+        vm.playingAgainForTests(); vm.playerFailedForTests(err)
         assertTrue("now on the software decoder", vm.decoders.usesOther(key))
         assertNull(vm.playerError)
         assertTrue(vm.playbackLog.entries().any { it.kind == PlaybackLog.RECOVER && it.text.contains("switched this stream to the software decoder") })
+    }
+
+    /**
+     * Dec 28, 2026 (the owner's Fire TV Stick): its own decoder stops now and then on 1080p channels, and the software one,
+     * known to be too slow there, dropped 280 frames every 10 s each time it took over.
+     */
+    @Test
+    fun aDecoderTooSlowForThePictureIsOnlyTheLastResort() {
+        TestData.seed(app)
+        val vm = AppViewModel(app).also { made.add(it) }
+        idleUntil("a channel") { vm.currentKey != null }
+        val key = vm.currentKey!!
+        val err = PlaybackException("decoder", null, PlaybackException.ERROR_CODE_DECODING_FAILED)
+        val ev = androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime(0, androidx.media3.common.Timeline.EMPTY, 0, null, 0, androidx.media3.common.Timeline.EMPTY, 0, null, 0, 0)
+        fun picture(w: Int, h: Int, mime: String) = vm.playback.onVideoInputFormatChanged(ev, androidx.media3.common.Format.Builder().setSampleMimeType(mime).setWidth(w).setHeight(h).build(), null)
+        vm.decoders.softwareFellBehind(1920, 1080)
+        picture(1920, 1080, "video/avc")
+        repeat(3) {
+            vm.playingAgainForTests(); vm.playerFailedForTests(err)
+            assertFalse("error ${it + 1}: the TV's own decoder again", vm.decoders.usesOther(key))
+            assertNull(vm.playerError)
+        }
+        vm.playingAgainForTests(); vm.playerFailedForTests(err)
+        assertTrue("the 4th in 10 minutes: better choppy than nothing", vm.decoders.usesOther(key))
+        assertNull(vm.playerError)
+        // Opened again, it starts on the TV's own decoder.
+        vm.decoders.startingNow(key)
+        assertFalse(vm.decoders.softwareFirst)
+        assertFalse(vm.decoders.usesOther(key))
+        // A 4K picture is no use in software: the error shows.
+        picture(3840, 2160, "video/hevc")
+        vm.playingAgainForTests(); vm.playerFailedForTests(err)
+        assertFalse(vm.decoders.usesOther(key))
+        assertNotNull(vm.playerError)
     }
 
     /**
