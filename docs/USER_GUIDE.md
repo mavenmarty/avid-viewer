@@ -235,9 +235,30 @@ Hold **OK** for about a second and let go: the options open when you let go. A s
 
 **When an item disappears** (you hide a category, delete a list, take a poster off My List), the highlight goes to the item that took its place, never back to the main menu. The **Menu** button acts when you let it go.
 
+### Recordings
+
+Save shows to a USB drive or a network share. Turn it on first: **Settings › Playback › Record shows** (see [Playback](#playback)).
+
+**To record:**
+
+- **A show in the guide:** press **Menu** (or hold **OK**) on it and choose **● Record**. You can start 1 or 5 minutes early and end up to 30 minutes late.
+- **What you're watching:** press **Menu** in full screen and choose **● Record** (until the show ends) or **● Record until I stop it**. It starts from that moment, and keeps going when you change channel or leave the app.
+- **Every new episode:** press **Menu** on the show and choose **● Record every new episode**. The app goes by the guide's "new" marks. Where a guide has none, it records each named episode once, or the show whenever it's on around the same time of day. Open the app at least once a week so it has the coming days' guide.
+
+**Live TV › Recordings** (under My List) lists what's set to record, the shows recorded for every new episode, and what's recorded. **OK** on a recording offers **Play** or **Resume**, and **Delete**. Recordings you haven't watched are also in Continue watching.
+
+**Good to know:**
+
+- Leave the TV device plugged in and connected. A set recording can start while the device sleeps.
+- One show is recorded at a time. When two overlap, a show you set yourself goes before a new episode.
+- Recording a channel you aren't watching uses another stream from your provider. If your provider allows only one, the app asks what to do.
+- **Other TVs:** with the same network share and **Record shows** turned on, each TV lists, plays and can delete the recordings, and shows which TV made them.
+- Installing an app update stops a recording that's running.
+- Channels in the HLS format can't be recorded yet, Kids profiles don't have recordings, and devices with about 1 GB of memory can't record.
+
 ### Matching a channel to the guide
 
-If a channel shows the wrong listings, or none, press **Menu** on it and choose **Match guide…**:
+A channel with no listings of its own gets those of the guide channel with the same name, when there's one clear match. If a channel shows the wrong listings, or none, press **Menu** on it and choose **Match guide…**:
 
 - The guide channels with the closest names come first. Type in **Search guide channels** to find others.
 - Choose one to use its listings. ✓ marks the current match, and the dialog says whether it came from your provider or was matched by hand.
@@ -559,7 +580,7 @@ Profiles are kept in your account, so a newly linked device gets them.
 
 - **Download the guide every**: 4, 8, 12 or 24 hours (8 is the default). The app also follows this while it stays open. Each download keeps up to 7 days of listings. A guide source that hasn't changed since the last download isn't downloaded again. The guide keeps programmes only for channels some profile on this TV can see (and any channel in a profile's Favorites or lists); showing a hidden channel or category again downloads the guide again after about 20 seconds.
 - **Show each channel once** (on by default): copies of a channel in a category (HD, FHD, 4K…) show as one; the best plays first, and if it fails the next one does. Event channels stay as they are.
-- **Last downloaded**: when each playlist's guide last downloaded and how many sources it has. **Download the guide now** gets every guide again.
+- **Last downloaded**: when each playlist's guide last downloaded, how many sources it has, and how many channels have listings (and how many of those were matched by name). **Download the guide now** gets every guide again.
 - **Channels matched by hand**: how many there are, with **Clear all matches** (asks first).
 
 ### List Editor
@@ -630,7 +651,8 @@ Rename, re-order and Add to List are done with Menu on the item itself in the TV
 - **Stream format (Xtream)**: **MPEG-TS (.ts)** or **HLS (.m3u8)**. If channels won't play, try the other format. The change applies after a Refresh in Playlists.
 - **Pause and rewind live TV** (off by default): choose **On**, then where to save. It starts with the next channel you open and keeps up to the last 2 hours. The app only adds and removes its own files. Channels in the HLS format can't be paused yet.
   - **USB drive**: a drive plugged into the TV device, with at least 1 GB free.
-  - **Network share (SMB)**: a shared folder on a NAS or computer. Enter its address (for example `\\192.168.1.20\Media`), user name and password, then press **Save and test**. On a Synology NAS, leave out "volume1".
+  - **Network share (SMB)**: a shared folder on a NAS or computer. Enter its address (for example `\\192.168.1.20\Media`), user name and password, then press **Save and test**. Or enter only the server (for example `192.168.1.20`) with the user name and password, press **Find shares**, and pick the share and folder. To enter it once for all your TVs, use **avidviewer.app/devices**.
+- **Record shows** (off by default): choose **On**, then **USB drive** or **Network share (SMB)**, and press **Check**. The share is the one entered under Pause and rewind live TV, or at avidviewer.app/devices. **Start early** and **End late** set the usual extra minutes. See [Recordings](#recordings).
 - **Drive check** (optional): checks for 10 minutes whether your drive or network share keeps up. It needs about 520 MB of free space and deletes its test data afterwards.
 
 ### Privacy & analytics
@@ -667,7 +689,7 @@ Everything here stays on the device; nothing is uploaded or backed up to the clo
 - **Report a bug**: scan the **QR code** with your phone's camera. It opens **Report a problem** on avidviewer.app for this device, with no sign-in needed: say what happened and the steps that lead to it, and send. The device's details (app version, model, Android and Fire OS versions, and the last crash's error) are sent with it and listed here too; no playlists, logins or provider addresses. On a linked device, follow it afterwards at avidviewer.app › Reports. If avidviewer.app can't be reached, the block says so and tries again by itself every 30 seconds.
 - **User guide and Control4 driver**: two QR codes to scan with a phone. **User guide** opens this guide on avidviewer.app (always the latest version); **Control4 mini driver** downloads `um_avid_viewer.c4z` (see [Control4](#12-control4)).
 - **Moving through this section:** opening it (OK on Updates & about) highlights **Report a bug** first; **Down** moves to the QR codes, then to App updates. Opening it from the main menu's **Update available** or **Install update** goes straight to the install button. Blocks without buttons (Report a bug and the QR codes) take the highlight themselves, with a ring around the whole block, so the page scrolls each one fully into view.
-- **Credits**: TMDB, JustWatch, Open-Meteo and ESPN.
+- **Credits**: TMDB, JustWatch, Open-Meteo, ESPN and Plex.
 
 ### Account
 
@@ -699,7 +721,8 @@ There are no backups to make or restore: your account keeps your playlists, prof
 - **Security checks** use freeRASP by Talsec. It checks the TV and the app for tampering (root, hooking tools, a modified copy, debuggers, emulators) and sends Talsec anonymous findings about the device and app for its security reports; nothing about what you watch, your playlists or logins. Alerts the app finds are also sent to avidviewer.app, each kind once and at most once a day.
 - **Accounts:** linking a TV to an avidviewer.app account sends only the TV's name, model and app version; the TV keeps its own key, encrypted with the Android Keystore. Playlists sent from avidviewer.app/playlists are locked in your browser for each device with that device's own key; the website can't read the logins, and keeps each locked copy only until the device has it. What an account stores is on the website's [privacy page](https://avidviewer.app/privacy/).
 - **Plex** (only if you add it): the sign-in is stored encrypted on that TV and sent only to Plex and your Plex server. It isn't sent to avidviewer.app, and isn't in playback logs or reports. Plex gets a random ID for this TV, the app's name and version, and, like any site, your internet address. Your server gets what you play. If a profile shares progress, it also gets that profile's places and watched marks. Plex handles this under its own privacy policy. Remove the playlist to delete the sign-in from the TV.
-- **Pause and rewind** (only if you turn it on): the channel you're watching is kept on your own USB drive or network share, and deleted when you change channel or leave the app. If the app is cut off, for example by a power loss, the files stay until the app next cleans up. The share's password is stored encrypted on that TV.
+- **Pause and rewind** (only if you turn it on): the channel you're watching is kept on your own USB drive or network share, and deleted when you change channel or leave the app. If the app is cut off, for example by a power loss, the files stay until the app next cleans up. The share's password is stored encrypted on that TV. A share entered at avidviewer.app is locked in your browser for each of your TVs, like a playlist login, so the website can't read it.
+- **Recordings** (only if you turn them on): shows are saved to your own USB drive or network share and stay there until you delete them. Anyone who can open the drive or share can see them. On a share, each TV also leaves its name, so your other TVs can show which one made a recording.
 - Outside services get only what they need: your postal code (Open-Meteo, for weather), title lookups (TMDB/JustWatch, if you add a key), scoreboards (ESPN), update checks (GitHub), Plex and your Plex server (if you add one) and, when you choose Report issue, the crash report (avidviewer.app).
 
 ## 11. Troubleshooting
@@ -1028,45 +1051,31 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 
 ### 1.36.0 — December 27, 2026, 8:42 PM CT (current)
 
+**Release notes**
+
+- **Record shows.** Save a show to a USB drive or a network share and watch it whenever you like. Record what's on now, a show later in the guide, or every new episode of a show. Your recordings are in **Live TV › Recordings**. With a network share, a show recorded on one TV can be watched on your other TVs. It's off until you turn it on in **Settings › Playback**. See [Recordings](#recordings).
+- **Set up your network share once.** Enter it at **avidviewer.app/devices** and it goes to all your TVs. On a TV, **Find shares** lists the shares and folders to pick from.
+- **More channels with listings.** A channel that has none of its own now gets the listings of the guide channel with the same name, when that's clear. If they're wrong, choose **Match guide…** on the channel.
+- **Big playlists open faster.** Choosing a category in another playlist shows its channels at once, and the listings follow. Starting the app with a big playlist is quicker too.
+- **Back keeps your place.** After a series or movie page, the highlight returns to the title you opened, in Continue watching and in Search.
+- **Favorites come back.** A playlist that you remove and add again keeps its favorites and lists.
+
 **Change log**
 
-- Credits: Plex
-- The network share for pause and rewind comes from the account, entered once for every TV
-- The account share's password is checked the way tests store secrets
-- The network share and a folder in it can be picked from a list; a NAS's own volume name in the address is left out
-- Two timing-dependent tests say more when they fail
-- Skips in movies aren't freezes, quicker start-up on big playlists, power cuts aren't crashes, a playlist added again keeps its favorites
-- The network share test waits for the answer to its own change
-- Back from a title's page highlights it in Continue watching and Search, also when it's further along than the first screen
-- A series far along Continue watching keeps its place when its page is opened
-- Recording shows: saving to a drive or share, the service and the alarm
-- Recording shows: the guide, the player, the list and the settings
-- Recording shows
-- Recording from the screens
-- Recording from the screens says more when it fails
-- A refused channel no longer upsets the player's speed meter; test in a TV's highlight mode
-- Recording's screen tests run as on a TV
-- Recordings with a real picture and sound play as one
-- Back from Recordings keeps the highlight on its entry
-- A recording that starts as the last one's service closes gets its own
-- The pause and rewind tests say which connections were made when they fail
+- Record the show you're watching, a show in the guide, or every new episode of a show, to a USB drive or network share (SMB); off until switched on in Settings › Playback
+- Live TV › Recordings: what's set, every new episode, and what's recorded, with resume and delete; recordings not watched yet are in Continue watching
+- Recordings on a network share play on your other TVs and say which TV made them; a show that another TV is still recording can't be deleted
+- A recording goes on in the same file after a lost connection when it can
+- The network share comes from the account, entered once for every TV; shares and folders can be picked from a list
+- Channels without listings get the guide channel of the same name; Settings › TV guide shows how many
+- A category of another playlist opens at once, and its listings follow
+- Quicker start-up on big playlists (#69)
+- Skips in movies aren't counted as freezes (#49); a power cut isn't reported as a crash (#79)
+- A playlist removed and added again keeps its favorites and lists (#70)
+- Back from a title's page highlights that title, also far along a row
 - Changing the channel after a pause or rewind opens one connection, not two
-- Record every new episode of a show; a show another TV is recording can't be deleted
-- A daily show with the same subtitle every day counts as a new one each day
-- Recordings lists the next three new episodes
-- The log says whether a recording shares the watched channel's connection
-- A recording goes on in the same file after a lost connection, without the repeated part
-- A category of another playlist opens at once, its listings follow
-- Channels without listings get the guide channel of the same name
-- Two TVs recording the same show to one share get a file each
-- The log says how many channels a guide download matched by name
-- The log says what the video decoder reported, and what happened before it
-- Recordings on a network share say which TV recorded them
-- A daily show without episode names is recorded where the guide marks only other shows
-- The log says what recording every new episode had to go by
-- Beta builds can send the channels matched by name for checking
-- A show saved with a New mark in its title is found in the guide without it
-- A show chosen twice is recorded once
+- Playback log: more detail when a TV's video decoder fails
+- Credits: Plex
 
 ### 1.35.0 — December 24, 2026, 8:19 PM CT
 
