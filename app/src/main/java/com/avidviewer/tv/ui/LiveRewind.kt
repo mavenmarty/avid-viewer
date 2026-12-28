@@ -334,8 +334,8 @@ class LiveRewind(
         val s = copy?.state() ?: return
         val from = goingTo ?: position()
         val liveAt = s.endMs - liveGapMs
-        val to = (from + ms).coerceIn(s.startMs, maxOf(s.startMs, liveAt))
-        if (ms < 0 && from - s.startMs < 1_000) { say("That's as far back as it goes."); return }
+        val to = (from + ms).coerceIn(s.reachMs, maxOf(s.reachMs, liveAt))
+        if (ms < 0 && from - s.reachMs < 1_000) { say("That's as far back as it goes."); return }
         if (ms > 0 && to >= liveAt - LIVE_ENOUGH_MS) { goLive(); return }
         behind = true; copy?.behind = true
         goingTo = to
