@@ -79,7 +79,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: usability-test-report-${{ github.run_number }}
-          path: app/build/reports/tests/testDebugUnitTest --tests '*PlayErrorTest' --tests '*PlaybackRecoveryTest' --tests '*PlaybackLogTest' --tests '*PlexTest' --tests '*UsabilityTest'
+          path: app/build/reports/tests/testDebugUnitTest
           if-no-files-found: ignore
 
       # Pictures of the main screens (sample data only) on the "screens" branch, to check how things look
