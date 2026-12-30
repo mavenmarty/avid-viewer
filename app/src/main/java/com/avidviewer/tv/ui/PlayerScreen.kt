@@ -238,7 +238,7 @@ private fun VodBar(vm: AppViewModel, modifier: Modifier) {
             Spacer(Modifier.width(10.dp))
             Label(if (dur > 0) t(dur) else "--:--", size = 12.sp)
         }
-        Label((if (vm.paused) "Paused · " else if (!vm.playing) "Loading… · " else "") + "OK: play/pause · ◀ back 10s · ▶ forward 30s · ${MenuKey.short}: picture & sound · Back: exit", size = 12.sp)
+        Label((if (vm.playerError != null) "Stopped · " else if (vm.paused) "Paused · " else if (!vm.playing) "Loading… · " else "") + "OK: play/pause · ◀ back 10s · ▶ forward 30s · ${MenuKey.short}: picture & sound · Back: exit", size = 12.sp)
     }
 }
 
