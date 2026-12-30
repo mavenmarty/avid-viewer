@@ -324,7 +324,8 @@ fun PreviewWindow(
         VideoSlotBox(vm, androidx.compose.ui.Modifier.fillMaxSize().padding(if (focused) 3.dp else 0.dp)) {
             // Dec 15, 2026 (owner): why a channel doesn't play shows here too, not only full screen.
             vm.playerError?.let {
-                Text(it, color = C.Soft, fontSize = 12.sp, maxLines = 4, modifier = Modifier.align(androidx.compose.ui.Alignment.Center).padding(10.dp).testTag("preview-error"))
+                Text(it, color = C.Soft, fontSize = 12.sp, maxLines = 4, modifier = Modifier.align(androidx.compose.ui.Alignment.Center).padding(10.dp).testTag("preview-error")
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(C.Surface2.copy(alpha = 0.92f)).padding(horizontal = 8.dp, vertical = 5.dp))
             }
             overlay()
             if (focused) Text(

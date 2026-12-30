@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +41,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+
+/**
+ * Why nothing plays, on a dark panel so it reads over any picture (Dec 30, 2026, owner). A movie or episode also says
+ * what the buttons do; [okTaken]: OK starts the next episode instead of trying again.
+ */
+@Composable
+private fun PlayErrorPanel(vm: AppViewModel, text: String, okTaken: Boolean, modifier: Modifier) {
+    Column(
+        modifier.padding(40.dp).widthIn(max = 560.dp).testTag("play-error")
+            .clip(RoundedCornerShape(14.dp)).background(C.Surface2.copy(alpha = 0.96f)).padding(horizontal = 26.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (vm.vodPlaying != null) Text(if (vm.titlePlayed) "This title stopped playing" else "This title won't play", color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(text, color = if (vm.vodPlaying != null) C.Soft else C.Text, fontSize = 16.sp)
+        if (vm.vodPlaying != null) {
+            val retry = if (okTaken) null else if (vm.titlePlayed) "Press OK to try again, or ▶ to skip ahead 30 seconds." else "Press OK to try again."
+            val other = if (vm.titleHasVersions()) "For another version, press Back." else null
+            listOfNotNull(retry, other).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" "), color = C.Text, fontSize = 16.sp) }
+        }
+    }
+}
 
 /**
  * Full-screen playback. Remote:
@@ -111,7 +133,7 @@ fun PlayerScreen(vm: AppViewModel) {
                         if (!short) return@onKeyEvent true
                         // A short press: what OK always did.
                         if (vm.vodPlaying != null) {
-                            if (nextUp != null) vm.playNextEpisode() else if (vm.player.isPlaying) vm.player.pause() else vm.player.play()
+                            if (nextUp != null) vm.playNextEpisode() else if (vm.retryTitle()) Unit else if (vm.player.isPlaying) vm.player.pause() else vm.player.play()
                         } else if (vm.liveRewind.behind) {
                             // Dec 24, 2026: paused live TV plays on; behind live, the second OK goes back to live.
                             if (!vm.player.playWhenReady) vm.liveRewind.resume() else if (showInfo) vm.liveRewind.goLive()
@@ -125,15 +147,15 @@ fun PlayerScreen(vm: AppViewModel) {
                 if (vm.avPanel) return@onKeyEvent it.key == Key.Menu && run { vm.avPanel = false; true }
                 if (it.key == Key.Menu) { vm.avPanel = true; infoTick++; return@onKeyEvent true }
                 if (vm.vodPlaying != null) return@onKeyEvent when (it.key) {
-                    Key.DirectionLeft, Key.MediaRewind -> { vm.seek(-10_000); infoTick++; true }
-                    Key.DirectionRight, Key.MediaFastForward -> { vm.seek(30_000); infoTick++; true }
+                    Key.DirectionLeft, Key.MediaRewind -> { if (!vm.retryTitle(-10_000)) vm.seek(-10_000); infoTick++; true }
+                    Key.DirectionRight, Key.MediaFastForward -> { if (!vm.retryTitle(30_000)) vm.seek(30_000); infoTick++; true }
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                         if (nextUp != null) vm.playNextEpisode()
                         else if (vm.player.isPlaying) vm.player.pause() else vm.player.play()
                         infoTick++; true
                     }
                     Key.MediaPlayPause -> {
-                        if (vm.player.isPlaying) vm.player.pause() else vm.player.play(); infoTick++; true
+                        if (vm.retryTitle()) Unit else if (vm.player.isPlaying) vm.player.pause() else vm.player.play(); infoTick++; true
                     }
                     Key.DirectionUp, Key.DirectionDown, Key.Info -> { infoTick++; true }
                     else -> false
@@ -159,9 +181,7 @@ fun PlayerScreen(vm: AppViewModel) {
     ) {
         VideoSlotBox(vm, Modifier.fillMaxSize(), fullScreen = true)
 
-        vm.playerError?.let {
-            Text(it, color = C.Soft, fontSize = 15.sp, modifier = Modifier.align(Alignment.Center).padding(40.dp))
-        }
+        vm.playerError?.let { PlayErrorPanel(vm, it, okTaken = nextUp != null, Modifier.align(Alignment.Center)) }
 
         vm.osd?.let {
             Text(
@@ -218,7 +238,7 @@ private fun VodBar(vm: AppViewModel, modifier: Modifier) {
             Spacer(Modifier.width(10.dp))
             Label(if (dur > 0) t(dur) else "--:--", size = 12.sp)
         }
-        Label((if (vm.paused) "Paused · " else if (!vm.playing) "Loading… · " else "") + "OK: play/pause · ◀ back 10s · ▶ forward 30s · ${MenuKey.short}: picture & sound · Back: exit", size = 12.sp)
+        Label((if (vm.playerError != null) "Stopped · " else if (vm.paused) "Paused · " else if (!vm.playing) "Loading… · " else "") + "OK: play/pause · ◀ back 10s · ▶ forward 30s · ${MenuKey.short}: picture & sound · Back: exit", size = 12.sp)
     }
 }
 

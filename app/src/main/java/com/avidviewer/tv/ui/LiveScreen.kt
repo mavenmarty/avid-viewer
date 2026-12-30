@@ -119,7 +119,7 @@ private fun PreviewPane(vm: AppViewModel, modifier: Modifier) {
             VideoSlotBox(vm, Modifier.fillMaxSize())
             if (vm.player.mediaItemCount == 0) Label("Press OK on a channel to preview it", size = 12.sp, color = C.Muted, lines = 2, modifier = Modifier.align(Alignment.Center).padding(10.dp))
             vm.playerError?.let {
-                Label(it, size = 12.sp, color = C.Soft, lines = 4, modifier = Modifier.align(Alignment.Center).padding(10.dp))
+                Label(it, size = 12.sp, color = C.Soft, lines = 4, modifier = Modifier.align(Alignment.Center).padding(10.dp).clip(RoundedCornerShape(8.dp)).background(C.Surface2.copy(alpha = 0.92f)).padding(horizontal = 8.dp, vertical = 5.dp))
             }
         }
         if (c != null) {

@@ -64,7 +64,7 @@ class PlaybackRecoveryTest {
         // The other decoder fails too: the error shows, and the stream goes back to the decoder it began with.
         vm.playerFailedForTests(err)
         assertNotNull(vm.playerError)
-        assertTrue(vm.playerError!!, vm.playerError!!.contains("DECODING_FAILED"))
+        assertTrue(vm.playerError!!, vm.playerError!!.startsWith("Can't play this channel. This TV had a problem decoding the video."))
         assertFalse(vm.decoders.usesOther(key))
     }
 

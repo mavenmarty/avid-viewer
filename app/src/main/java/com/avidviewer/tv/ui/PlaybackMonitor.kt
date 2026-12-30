@@ -571,6 +571,9 @@ class PlaybackMonitor(
         put(PlaybackLog.LOAD, what)
     }
 
+    /** The viewer pressed a button on the message of a title that stopped. */
+    fun titleRetried(skipMs: Long) = put(PlaybackLog.RECOVER, "Opened again by the viewer" + (if (skipMs == 0L) "" else ", ${skipMs / 1000} s from where it stopped") + ".")
+
     override fun onPlayerError(eventTime: AnalyticsListener.EventTime, error: PlaybackException) {
         endStall(left = false)
         val cause = generateSequence(error.cause) { it.cause }.firstOrNull { it is IOException }?.let { describe(it as IOException) }
@@ -828,9 +831,19 @@ class PlaybackMonitor(
         }
 
         /** A failed download in plain words: "HTTP 503 from the provider", "timed out", "server not found"… */
+        /** What the reader failed with and where (the release's mapping file names the place); never an address. */
+        private fun readerProblem(t: Throwable?): String {
+            if (t == null) return ""
+            val said = t.message?.takeIf { !it.contains("/") }?.take(80)
+            val at = t.stackTrace.firstOrNull()?.let { ", at ${it.className}.${it.methodName}:${it.lineNumber}" }.orEmpty()
+            return " (${t.javaClass.simpleName}${said?.let { ": $it" }.orEmpty()}$at)"
+        }
+
         fun describe(e: IOException): String {
             val chain = generateSequence<Throwable>(e) { it.cause }.toList()
             chain.firstNotNullOfOrNull { it as? HttpDataSource.InvalidResponseCodeException }?.let { return "provider answered HTTP ${it.responseCode}" }
+            // Dec 30, 2026: the reader failed on the data itself. It was logged as "download failed", which it wasn't.
+            chain.firstOrNull { it is androidx.media3.exoplayer.upstream.Loader.UnexpectedLoaderException }?.let { return "the app couldn't read the data" + readerProblem(it.cause) }
             return when {
                 chain.any { it is SocketTimeoutException } -> "connection timed out"
                 chain.any { it is UnknownHostException } -> "server not found (DNS)"
