@@ -102,6 +102,7 @@ class PlayErrorTest {
         assertTrue(has("This title stopped playing"))
         assertTrue(has("Press OK to try again, or ▶ to skip ahead 30 seconds. For another version, press Back."))
         assertFalse("no code on the screen", has("ERROR_CODE"))
+        assertFalse("the bar doesn't say it is loading", has("Loading…"))
         shot("40-title-stopped")
 
         rule.runOnIdle { vm.player.seekTo(600_000) }
