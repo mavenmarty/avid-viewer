@@ -3677,6 +3677,57 @@ class UsabilityTest {
         }
     }
 
+    /** Whether Settings › Playlists shows its list: the row that adds one, and every playlist. */
+    private fun playlistListShown() = rule.onAllNodesWithText("Up/Down to choose", substring = true).fetchSemanticsNodes().isNotEmpty() &&
+        vm.playlists.all { p -> rule.onAllNodesWithTag("pl-updated-" + p.id, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun openPlaylists() {
+        go(Screen.SETTINGS)
+        rule.runOnIdle { vm.settingsSection = "playlists" }; settle()
+        waitFor("the list of playlists") { playlistListShown() }
+    }
+
+    /** Dec 28, 2026 (owner): a playlist was added and the other two were gone from the list, with "3 added" in the menu. */
+    @Test
+    fun theListOfPlaylistsIsThereAfterAddingOne() {
+        FakeAvidSite().use { site ->
+            linkForTest(site)
+            openPlaylists()
+            rule.onAllNodesWithText("Add playlist").onFirst().requestFocus(); settle()
+            rule.onNodeWithText("M3U link").requestFocus(); press(listOf(Key.DirectionCenter))
+            val before = vm.playlists.size
+            rule.onNode(androidx.compose.ui.test.hasScrollToNodeAction() and androidx.compose.ui.test.hasAnyDescendant(androidx.compose.ui.test.hasText("M3U link")))
+                .performScrollToNode(androidx.compose.ui.test.hasText("Load from this playlist"))
+            rule.onNodeWithText("✓ Movies & series").requestFocus(); settle()
+            waitFor("the highlight in the form (focus: ${focused()})") { focused().contains("Movies & series") }
+            rule.runOnIdle { vm.addPlaylist("Third", "m3u", "", "", "", "http://127.0.0.1:9/p3.m3u", "", true, true) }
+            waitFor("the new playlist") { vm.playlists.size == before + 1 }
+            settle(600); settle(600)
+            assertTrue("every playlist is in the list (focus: ${focused()})", playlistListShown())
+            assertTrue("the new one has the highlight (focus: ${focused()})", focused().contains("Third"))
+        }
+    }
+
+    /** The same after Cancel in the edit form, and after saving changes. */
+    @Test
+    fun theListOfPlaylistsIsThereAfterEditingOne() {
+        openPlaylists()
+        fun edit() {
+            rule.onNodeWithText("✎  Edit").requestFocus(); press(listOf(Key.DirectionCenter))
+            rule.onNodeWithText("Cancel").requestFocus(); settle(600)
+            waitFor("the list steps aside for the form") { !playlistListShown() }
+        }
+        edit()
+        press(listOf(Key.DirectionCenter)); settle(600)
+        assertTrue("back after Cancel (focus: ${focused()})", playlistListShown())
+        edit()
+        val p = vm.playlists.first { it.id == vm.activePlaylist()!!.id }
+        rule.runOnIdle { vm.updatePlaylist(p.id, "Renamed", p.type, p.server, p.username, "", p.m3uUrl, p.epgUrl) }
+        waitFor("saved") { vm.playlists.any { it.name == "Renamed" } }
+        settle(600); settle(600)
+        assertTrue("back after saving (focus: ${focused()})", playlistListShown())
+    }
+
     /** BUG-033 (#18): adding a suggested channel to a list, or ✕, moves the highlight to the next suggestion. */
     @Test
     fun addingOrDismissingASuggestionHighlightsTheNextOne() {
