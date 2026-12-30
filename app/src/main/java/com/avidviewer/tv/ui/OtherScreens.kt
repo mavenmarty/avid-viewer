@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -426,6 +427,11 @@ fun PlaylistsScreen(vm: AppViewModel) {
     val selP = vm.playlists.firstOrNull { it.id == sel }
     val adding = selP == null
     val active = vm.activePlaylist()?.id
+    // A form that closes with the highlight in it never says that the highlight left, and the list of playlists stayed
+    // hidden until the page was opened again (Dec 28, 2026). onFocusEvent below, not onFocusChanged: that one still
+    // takes the highlight to be in the form, so it says nothing when the next form gets it.
+    val formOpen = adding || editing || sources
+    LaunchedEffect(formOpen) { if (!formOpen) formFocused = false }
     val seenSaves = remember { mutableStateOf(vm.playlistSaved) }
     // A playlist just added gets the highlight in the list: its form is gone, and the highlight falling onto another
     // playlist would show that one instead.
@@ -542,7 +548,7 @@ fun PlaylistsScreen(vm: AppViewModel) {
         }
 
         // 3. Add or edit form (far right)
-        Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp)).background(C.Surface).onFocusChanged { formFocused = it.hasFocus }) {
+        Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp)).background(C.Surface).onFocusEvent { formFocused = it.hasFocus }) {
             when {
                 adding && vm.accountEmail == null -> LinkToAddPane(vm)
                 adding -> PlaylistForm(vm, null, onCancel = null) { f ->
