@@ -115,7 +115,7 @@ class PlexPlayback(
     fun words(error: PlaybackException, badFile: Boolean): String? = if (!has(current())) null
         else if (badFile) PlexProblem.Kind.CONVERT.text
         else if (error.errorCode in 2000..2999) PlexProblem.Kind.SERVER_OFF.text
-        else "Can't play this title (${error.errorCodeName}). Try again."
+        else "The video player had a problem."
 
     private fun say(k: PlexProblem.Kind) { log("stopped: ${k.name.lowercase()}"); failed(k.text) }
 

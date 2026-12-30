@@ -1477,7 +1477,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying
                 videoBusy = isPlaying
-                if (isPlaying) { playerError = null; decoderRetried = null; if (vodPlaying == null) currentKey?.let { noteFailedChannel(it, false) } }
+                if (isPlaying) { playerError = null; decoderRetried = null; if (vodPlaying != null) titlePlayed = true; if (vodPlaying == null) currentKey?.let { noteFailedChannel(it, false) } }
             }
 
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { tracksChanged(tracks) }
@@ -2970,8 +2970,51 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
                 "Couldn't connect to the provider's server (${chain.firstNotNullOfOrNull { it as? java.io.IOException }?.let { PlaybackMonitor.describe(it) } ?: "no answer"}). " +
                     "Check the TV's internet connection, or try again in a moment." to false
-            else -> "Can't play this channel (${error.errorCodeName}). Try another channel, or switch Stream format in Settings." to false
+            else -> "$CANT_PLAY_CHANNEL ${plainCause(error, title = false)} Try another channel, or switch Stream format in Settings." to false
         }
+    }
+
+    /**
+     * Dec 30, 2026 (owner: "Can't play this title (ERROR_CODE_IO_UNSPECIFIED)" said nothing to a viewer): what went
+     * wrong, in words. The code stays in the playback log.
+     */
+    internal fun plainCause(error: PlaybackException, title: Boolean): String {
+        val chain = generateSequence<Throwable>(error) { it.cause }.take(10).toList()
+        return when {
+            chain.any { it is OutOfMemoryError } -> "The TV ran out of memory for this video."
+            // The player's reader gave up on the data itself: trying the connection again doesn't help.
+            chain.any { it is androidx.media3.exoplayer.upstream.Loader.UnexpectedLoaderException } || error.errorCode in 3000..3999 -> when {
+                !title -> "The app couldn't read this channel's stream."
+                titlePlayed -> "The app couldn't read the video past this point. This copy may be damaged."
+                else -> "The app couldn't read this video. This copy may be damaged."
+            }
+            error.errorCode in 2000..2999 -> "The video stopped arriving."
+            com.avidviewer.tv.data.Decoders.isDecoderError(error.errorCode) -> "This TV had a problem decoding the video."
+            else -> "The video player had a problem."
+        }
+    }
+
+    /** The movie or episode chosen last has played since it was chosen: it "stopped playing", else it "won't play". */
+    var titlePlayed by mutableStateOf(false); private set
+
+    /** The playing movie has other versions, chosen on its page. */
+    fun titleHasVersions(): Boolean = vodPlaying?.let { v -> v.kind == "movie" && runCatching { versionsOfItem(v).size }.getOrDefault(1) > 1 } == true
+
+    /**
+     * Dec 30, 2026: a movie or episode that stopped with an error is opened again where it was, [skipMs] further on
+     * (past a damaged spot). Before, the buttons did nothing until the viewer left the title. False: there's no error.
+     */
+    fun retryTitle(skipMs: Long = 0L): Boolean {
+        val item = vodPlaying ?: return false
+        if (playerError == null) return false
+        playback.titleRetried(skipMs)
+        if (player.mediaItemCount == 0) { playVod(item); return true } // a Plex title that never got to the player
+        playerError = null
+        connectRetryJob?.cancel(); connectTries = 0
+        if (skipMs != 0L) seek(skipMs)
+        player.prepare()
+        player.playWhenReady = true
+        return true
     }
 
     /** Channel key → when it last failed to play; kept a day, cleared when it plays. */
@@ -7307,7 +7350,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (screen != Screen.PLAYER) lastScreen = screen
         if (!vodFallback) vodTried.clear()
         vodPlaying = item
-        playerError = null
+        playerError = null; titlePlayed = false
         soundBackOn()
         soundTimingStarting(item.key, item.playlistId)
         playback.started(item.key, live = false)
@@ -8670,6 +8713,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissInUse() { inUse = null; inUseJob?.cancel() }
 
     /** How long to wait before each quiet try again of a failed connection (Dec 16, 2026). */
+    private val CANT_PLAY_CHANNEL = "Can't play this channel."
     private val CONNECT_RETRIES = longArrayOf(1_000, 3_000, 6_000)
 
     /** When the stream was started again after a slow window change (Dec 15, 2026), for not doing it over and over. */
@@ -8804,7 +8848,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     /** For tests: what the player does when the stream plays again (a decoding error was got over). */
-    internal fun playingAgainForTests() { playerError = null; decoderRetried = null }
+    internal fun playingAgainForTests() { playerError = null; decoderRetried = null; if (vodPlaying != null) titlePlayed = true }
 
     /** #58: errors that mean this TV can't read the file itself (its container or format), not the network. */
     private fun isFormatError(code: Int) = code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
@@ -8829,9 +8873,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** What a movie or episode that won't play says (#58: words for titles, not channels). */
     private fun vodErrorText(error: PlaybackException, general: String): String = when {
-        isFormatError(error.errorCode) -> "This title's file format can't be played on this TV" +
+        // A file that played until now isn't in a format this TV can't play: its data is bad from here on.
+        isFormatError(error.errorCode) && !titlePlayed -> "This title's file format can't be played on this TV" +
             (if (vodPlaying?.kind == "movie" && (vodPlaying?.let { runCatching { versionsOfItem(it).size }.getOrDefault(1) } ?: 1) > 1) ", and neither can its other versions." else ". If it has other versions, try one with ⇄ on its page.")
-        general.startsWith("Can't play this channel") -> "Can't play this title (${error.errorCodeName}). Try again, or try another version with ⇄ on its page."
+        general.startsWith(CANT_PLAY_CHANNEL) -> plainCause(error, title = true)
         else -> general.replace("this channel", "this title").replace("Try another channel.", "Try again later.")
     }
 
