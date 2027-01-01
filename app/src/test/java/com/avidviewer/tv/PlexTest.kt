@@ -145,7 +145,8 @@ class PlexTest {
     }
 
     @After fun close() {
-        vm?.viewModelScope?.cancel(); shadowOf(android.os.Looper.getMainLooper()).idle()
+        // What's still asking the server ends first: without the hub it would fail in the next test's name.
+        vm?.viewModelScope?.let { s -> s.cancel(); waitFor("the app's work to end") { s.coroutineContext[kotlinx.coroutines.Job]!!.children.all { it.isCompleted } } }
         fake.close(); Plex.hub = null
     }
 

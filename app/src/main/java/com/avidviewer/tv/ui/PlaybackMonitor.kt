@@ -148,6 +148,7 @@ class PlaybackMonitor(
 
     /** A channel or title is starting ([key]: its key, never shown; the log gets a code instead of the name). */
     fun started(key: String, live: Boolean) {
+        logSkips(); slowTitleOver(); titleFreezes.clear(); lastState = Player.STATE_IDLE
         endStall(left = true)
         endPicture()
         this.live = live
@@ -197,6 +198,7 @@ class PlaybackMonitor(
     /** Every second: buffer, speed, frames; spots a picture that stopped while playback goes on. */
     fun sample() {
         val now = clock()
+        skips?.let { if (now - it.at >= 2_000) logSkips() }
         if (checkStuck()) return
         // Dec 17, 2026: the stream's sound was stamped far from its picture and was lined up with it.
         com.avidviewer.tv.data.SoundAlign.applied.let { n ->
@@ -310,7 +312,7 @@ class PlaybackMonitor(
      * Reconnects when the picture has stood still for 5 seconds while the sound plays (usually a jump in the
      * provider's timestamps the player doesn't recover from), or when no data has arrived for 4 seconds and
      * less than 8 seconds is left in the buffer (the provider's server stopped sending), before the screen
-     * freezes. Not in the first 10 seconds of a channel or after a reconnect, and at most 3 times in 3 minutes on
+     * freezes (a movie or episode: 15 seconds, see [reconnectReason]). Not in the first 10 seconds of a channel or after a reconnect, and at most 3 times in 3 minutes on
      * one channel, so a channel that keeps failing isn't reconnected over and over.
      */
     private fun checkReconnect(now: Long, buffered: Long) {
@@ -327,7 +329,7 @@ class PlaybackMonitor(
         while (reconnects.isNotEmpty() && now - reconnects.first() > 180_000) reconnects.removeFirst()
         val stops = stallStarts.count { now - it <= 30_000 }
         val why = reconnectReason(now, startedAt, reconnectAt, picStuckSince, DataFlow.lastBytesAt, buffered, everReady,
-            stallingSince = stallAt, bufferGrewAt = bufferGrewAt, stopsIn30s = stops, drainedMs = bufferAtBytes - buffered) ?: return
+            stallingSince = stallAt, bufferGrewAt = bufferGrewAt, stopsIn30s = stops, drainedMs = bufferAtBytes - buffered, title = !live) ?: return
         val picture = why.startsWith("the picture")
         // #31: stops with a full buffer are the TV's decoder falling behind, not the download: reconnecting throws the
         // buffer away and doesn't help. The only thing worth trying is the other decoder, once.
@@ -469,7 +471,49 @@ class PlaybackMonitor(
         picStuckSince = 0; picLogged = false
     }
 
+    // ---- Jan 1, 2027: a movie or episode that arrives too slowly ----
+    /** True: a title froze again, so more should be loaded before it plays on. False: that wait is over. */
+    var onSlowTitle: ((Boolean) -> Unit)? = null
+    private var slowTitle = false
+    private val titleFreezes = ArrayDeque<Long>()
+    private var lastState = Player.STATE_IDLE
+
+    private fun titleFroze(now: Long) {
+        titleFreezes.addLast(now)
+        while (now - titleFreezes.first() > SLOW_TITLE_MS) titleFreezes.removeFirst()
+        if (titleFreezes.size < SLOW_TITLE_FREEZES || slowTitle) return
+        slowTitle = true
+        put(PlaybackLog.RECOVER, "Arriving slowly (${titleFreezes.size} freezes in 3 minutes): loading ${com.avidviewer.tv.data.TitleWait.NEED_MS / 1000} s before playing on.")
+        onSlowTitle?.invoke(true)
+    }
+
+    private fun slowTitleOver() { if (slowTitle) { slowTitle = false; onSlowTitle?.invoke(false) } }
+
+    /** The viewer's skips since the last one was logged: where they began and led, how many, and when the last one was. */
+    private class Skips(val from: Long, var to: Long, var count: Int, var at: Long)
+    private var skips: Skips? = null
+
+    /** The viewer skipped in a movie or episode. Presses close together are one entry. */
+    fun skipped(fromMs: Long, toMs: Long) {
+        val s = skips
+        if (s == null) skips = Skips(fromMs, toMs, 1, clock()) else { s.to = toMs; s.count++; s.at = clock() }
+    }
+
+    private fun logSkips() {
+        val s = skips ?: return
+        skips = null
+        if (name.isEmpty()) return
+        put(PlaybackLog.DEVICE, "The viewer skipped ${if (s.to < s.from) "back" else "ahead"} from ${place(s.from)} to ${place(s.to)}" + (if (s.count > 1) " (${s.count} presses)" else "") + ".")
+    }
+
+    /** Where a movie or episode was opened. */
+    fun openedAt(ms: Long) = put(PlaybackLog.DEVICE, if (ms <= 0) "Opened at the start." else "Opened at ${place(ms)}.")
+
     override fun onPlaybackStateChanged(eventTime: AnalyticsListener.EventTime, state: Int) {
+        // Only a stop while it was playing: not its start, a skip, or the wait after the app's own reconnect.
+        if (state == Player.STATE_BUFFERING && lastState == Player.STATE_READY && !live && name.isNotEmpty() && seekAt == 0L && lastBuffered < NO_DATA_LEFT_MS) titleFroze(clock())
+        if (state == Player.STATE_READY || state == Player.STATE_ENDED) slowTitleOver()
+        lastState = state
         when (state) {
             Player.STATE_READY -> { seekAt = 0L; everReady = true; endStall(left = false) }
             Player.STATE_BUFFERING -> if (everReady && stallAt == 0L && seekAt == 0L) {
@@ -490,7 +534,11 @@ class PlaybackMonitor(
      */
     override fun onPositionDiscontinuity(eventTime: AnalyticsListener.EventTime, oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
         val now = clock()
+        // The file can't be opened part-way, so the player went to its start (or near it) by itself.
+        if (reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT && !live && name.isNotEmpty() && oldPosition.positionMs - newPosition.positionMs > 10_000)
+            put(PlaybackLog.RECOVER, "Went back by itself from ${place(oldPosition.positionMs)} to ${place(newPosition.positionMs)}: the title couldn't be opened there.")
         if (reason != Player.DISCONTINUITY_REASON_SEEK || live || !everReady || (reconnectAt > 0 && now - reconnectAt < 1_000)) return
+        slowTitleOver() // the viewer chose another place: it plays as soon as it can
         seekAt = now; stallAt = 0L; resumedAt = 0L
         DataFlow.lastBytesAt = now; bytesSeenAt = now; bufferAtBytes = 0L; lastBufferEnd = 0L; bufferGrewAt = now
         picStuckSince = 0L
@@ -575,6 +623,7 @@ class PlaybackMonitor(
     fun titleRetried(skipMs: Long) = put(PlaybackLog.RECOVER, "Opened again by the viewer" + (if (skipMs == 0L) "" else ", ${skipMs / 1000} s from where it stopped") + ".")
 
     override fun onPlayerError(eventTime: AnalyticsListener.EventTime, error: PlaybackException) {
+        slowTitleOver()
         endStall(left = false)
         val cause = generateSequence(error.cause) { it.cause }.firstOrNull { it is IOException }?.let { describe(it as IOException) }
             // Dec 15, 2026: which step timed out ("Detaching surface timed out.", "Player release timed out.").
@@ -605,7 +654,7 @@ class PlaybackMonitor(
     }
 
     /** The viewer sends the log: what's playing now, since a broken picture is no error to the player. */
-    fun logSent() = decoderDetail("the log was sent")
+    fun logSent() { logSkips(); decoderDetail("the log was sent") }
 
     /** Notes when another screen or the Picture & sound panel opened or closed. */
     private fun seePlace() {
@@ -738,6 +787,16 @@ class PlaybackMonitor(
         const val SEEK_WAIT_MS = 10_000L
         /** #48: "no data" reconnects only once less than this is left in the buffer. */
         const val NO_DATA_LEFT_MS = 3_000L
+        /** How long a movie or episode may go without any data before it's reconnected (a live channel: 4 s). */
+        const val TITLE_QUIET_MS = 15_000L
+        /** The same when a little data comes but nothing that can be played. */
+        const val TITLE_STUCK_MS = 30_000L
+        /** This many freezes of a title within [SLOW_TITLE_MS]: more is loaded before it plays on. */
+        const val SLOW_TITLE_FREEZES = 2
+        const val SLOW_TITLE_MS = 180_000L
+
+        /** "1:02:03" or "4:05". */
+        fun place(ms: Long): String { val s = ms / 1000; return if (s >= 3600) "%d:%02d:%02d".format(java.util.Locale.US, s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(java.util.Locale.US, s / 60, s % 60) }
         /** After 3 reconnects in 3 minutes, the shortest gap between reconnects (BUG-058). */
         const val SLOW_RECONNECT_MS = 30_000L
         /** A wait that starts this soon after a reconnect is the stream starting again, not a freeze of its own. */
@@ -768,10 +827,19 @@ class PlaybackMonitor(
         ).joinToString(" · ")
 
         fun reconnectReason(now: Long, startedAt: Long, reconnectAt: Long, picStuckSince: Long, lastBytesAt: Long, bufferedMs: Long, everReady: Boolean,
-                            stallingSince: Long = 0L, bufferGrewAt: Long = now, stopsIn30s: Int = 0, drainedMs: Long = Long.MAX_VALUE): String? {
+                            stallingSince: Long = 0L, bufferGrewAt: Long = now, stopsIn30s: Int = 0, drainedMs: Long = Long.MAX_VALUE, title: Boolean = false): String? {
             if (now - startedAt < 10_000 || (reconnectAt > 0 && now - reconnectAt < 10_000)) return null
             if (picStuckSince > 0 && now - picStuckSince >= 5_000) return "the picture stood still for ${(now - picStuckSince) / 1000} s"
             val quiet = now - lastBytesAt
+            // Jan 1, 2027 (AVR-e0e4b75c): a movie or episode isn't live, so waiting loses nothing, and a reconnect throws away
+            // what was loaded and takes 4-12 s to play again. Its server often goes on by itself within that time.
+            if (title) return when {
+                !everReady -> null
+                quiet >= TITLE_QUIET_MS && bufferedMs < NO_DATA_LEFT_MS && (stallingSince > 0 || drainedMs >= 2_000) -> "no data for ${quiet / 1000} s with ${bufferedMs / 1000} s left in the buffer"
+                stallingSince > 0 && now - stallingSince >= TITLE_STUCK_MS && now - bufferGrewAt >= TITLE_STUCK_MS && bufferedMs < 8_000 -> "waiting ${(now - stallingSince) / 1000} s with the buffer not growing"
+                stopsIn30s > 5 && bufferedMs >= 20_000 -> "$DECODER_BEHIND ($stopsIn30s stops in 30 s with ${bufferedMs / 1000} s buffered)"
+                else -> null
+            }
             // Nov 22, 2026: only when the buffer is running down. One that holds steady while no data comes isn't being
             // played (the decoder is behind, or playback is waiting): reconnecting threw it away and froze the picture
             // for 2–3 s, about 90 times a day on two TVs ("no data for 22 s with 7 s left").

@@ -816,6 +816,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val liveRewind: LiveRewind = LiveRewind(app, viewModelScope, { player }, { playbackLog }, { flashOsd(it) },
         onScreen = { screen == Screen.PLAYER && vodPlaying == null })
 
+    /** Jan 1, 2027: a title that keeps freezing loads more before it plays on. Made before the player, which asks it. */
+    private val titleWait = com.avidviewer.tv.data.TitleWait()
+    /** That's happening now: the player says so. */
+    var titleArrivingSlowly by mutableStateOf(false); private set
+
     /**
      * The player. Dec 15, 2026: it can be built again ([rebuildPlayer]) when it stops answering (ERROR_CODE_TIMEOUT: its
      * playback thread is stuck, usually in the TV's video decoder, and every channel after fails the same way).
@@ -831,11 +836,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // (default 2 s; AVR-25cc8876).
         .setDetachSurfaceTimeoutMs(4_000)
         .apply {
-            if (lightStart) setLoadControl(
-                androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                    .setTargetBufferBytes(com.avidviewer.tv.data.DeviceClass.BUFFER_BYTES)
-                    .build()
-            )
+            setLoadControl(if (lightStart) titleWait.loadControl(com.avidviewer.tv.data.DeviceClass.BUFFER_BYTES) else titleWait.loadControl())
         }
         .setRenderersFactory(
             androidx.media3.exoplayer.DefaultRenderersFactory(app)
@@ -1240,6 +1241,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         recordings.usesSameStream = { p -> onScreen && streamingNow && !streamParked && (if (vodPlaying == null) currentKey != p.channelKey else vodPlaying?.kind != Recordings.KIND) && playingPlaylist() == p.playlistId }
         liveRewind.onShareTested = { v, r -> account.token?.let { t -> viewModelScope.launch { tellShare(t, v, r) } } }
         playback.onNeverStarted = { neverStarted() }
+        playback.onSlowTitle = { slow -> if (slow) titleWait.hold() else titleWait.clear(); titleArrivingSlowly = slow }
         playback.onPlayerStuck = { why, started -> playerStuck(why, started) }
         playback.softwareTooSlow = { w, h -> decoders.softwareTooSlow(w, h) }
         playback.onSoftwareBehind = { w, h -> decoders.softwareFellBehind(w, h) }
@@ -3011,7 +3013,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (player.mediaItemCount == 0) { playVod(item); return true } // a Plex title that never got to the player
         playerError = null
         connectRetryJob?.cancel(); connectTries = 0
-        if (skipMs != 0L) seek(skipMs)
+        if (skipMs != 0L) seek(skipMs, log = false)
         player.prepare()
         player.playWhenReady = true
         return true
@@ -7363,7 +7365,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             plex.start(item, sharesWithPlex(item.playlistId)) { if (fromStart) 0L else resumeOf(item.key) }
             return
         }
-        player.setMediaItem(MediaItem.fromUri(com.avidviewer.tv.data.ServerAddresses.move(item.url)), if (fromStart) 0L else resumeOf(item.key))
+        val at = if (fromStart) 0L else resumeOf(item.key)
+        playback.openedAt(at)
+        player.setMediaItem(MediaItem.fromUri(com.avidviewer.tv.data.ServerAddresses.move(item.url)), at)
         tracksChanged(androidx.media3.common.Tracks.EMPTY)
         player.prepare()
         player.playWhenReady = true
@@ -7480,7 +7484,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     internal val plex: PlexPlayback by lazy {
         PlexPlayback(viewModelScope, { com.avidviewer.tv.data.Plex.hub }, { player }, { vodPlaying },
-            open = { item, at -> playerError = null; player.setMediaItem(item, at); player.prepare(); player.playWhenReady = true },
+            open = { item, at -> playerError = null; playback.openedAt(at); player.setMediaItem(item, at); player.prepare(); player.playWhenReady = true },
             place = { at -> playlists.firstOrNull { it.id == at.key.substringBefore(':') }?.let { mergePlexPlaces(it, listOf(at)) } },
             failed = { playerError = it }, notice = { showNotice(it, 5000) }, log = ::plexNote)
     }
@@ -8119,10 +8123,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         playVod(VodItem(episodeKey(s, e), s.playlistId, "episode", "${s.name} · S${e.season} E${e.number} · ${e.title}", s.logo, e.url), fromStart)
     }
 
-    fun seek(ms: Long) {
+    fun seek(ms: Long, log: Boolean = true) {
         val d = player.duration
-        val target = (player.currentPosition + ms).coerceAtLeast(0L)
-        player.seekTo(if (d > 0) target.coerceAtMost(d - 1000) else target)
+        val from = player.currentPosition
+        val target = (from + ms).coerceAtLeast(0L).let { if (d > 0) it.coerceAtMost(d - 1000) else it }
+        if (log) playback.skipped(from, target)
+        player.seekTo(target)
     }
 
     // ---------------- no video on screen, no stream (Nov 21, 2026) ----------------

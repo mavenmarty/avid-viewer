@@ -161,4 +161,25 @@ class PlayErrorTest {
         assertFalse("never an address", address.contains("host"))
         assertNotNull(vm.vodPlaying)
     }
+
+    /** Jan 1, 2027: a title that keeps freezing says why it stands still while more is loaded. */
+    @Test
+    fun aTitleThatArrivesSlowlySaysSoAndItsSkipsAreLogged() {
+        open(one)
+        fun says() = rule.onAllNodesWithTag("arriving-slowly").fetchSemanticsNodes().isNotEmpty()
+        assertEquals(1, log(PlaybackLog.DEVICE).count { it == "Opened at the start." })
+        assertFalse(says())
+        rule.runOnIdle { vm.playback.onSlowTitle!!(true) }
+        settle()
+        assertTrue(says())
+        assertTrue(has("This video is arriving slowly. Loading more before it plays on…"))
+        shot("42-title-arriving-slowly")
+        rule.runOnIdle { vm.playback.onSlowTitle!!(false) }
+        settle()
+        assertFalse(says())
+        rule.runOnIdle { vm.player.seekTo(600_000); vm.playback.logSent() }
+        key(Key.DirectionLeft)
+        rule.runOnIdle { vm.playback.logSent() }
+        assertTrue(log(PlaybackLog.DEVICE).toString(), log(PlaybackLog.DEVICE).any { it == "The viewer skipped back from 10:00 to 9:50." })
+    }
 }

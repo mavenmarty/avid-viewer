@@ -183,6 +183,14 @@ fun PlayerScreen(vm: AppViewModel) {
 
         vm.playerError?.let { PlayErrorPanel(vm, it, okTaken = nextUp != null, Modifier.align(Alignment.Center)) }
 
+        // Jan 1, 2027: the picture stands still on purpose, so it says why.
+        if (vm.titleArrivingSlowly && vm.vodPlaying != null && vm.playerError == null) Text(
+            "This video is arriving slowly. Loading more before it plays on…",
+            color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.align(Alignment.Center).testTag("arriving-slowly")
+                .clip(RoundedCornerShape(14.dp)).background(C.Surface2.copy(alpha = 0.96f)).padding(horizontal = 22.dp, vertical = 14.dp),
+        )
+
         vm.osd?.let {
             Text(
                 it, color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
