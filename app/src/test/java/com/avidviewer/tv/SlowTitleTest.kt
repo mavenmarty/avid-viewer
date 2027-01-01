@@ -38,7 +38,11 @@ class SlowTitleTest {
     private val m = PlaybackMonitor(player, DefaultBandwidthMeter.Builder(app).build(), log) { t }.apply { onSlowTitle = { slow += it } }
     private val ev = AnalyticsListener.EventTime(0, Timeline.EMPTY, 0, null, 0, Timeline.EMPTY, 0, null, 0, 0)
 
-    @After fun release() = player.release()
+    /** What's queued for the screen's thread runs first: thrown away with the test, it left every later screen test waiting. */
+    @After fun release() {
+        player.release()
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+    }
 
     private fun state(s: Int) = m.onPlaybackStateChanged(ev, s)
     private fun freeze(ms: Long = 5_000) { state(Player.STATE_BUFFERING); t += ms; state(Player.STATE_READY) }
