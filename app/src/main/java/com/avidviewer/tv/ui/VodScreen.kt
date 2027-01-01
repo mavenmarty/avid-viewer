@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.relocation.bringIntoViewResponder
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -43,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import kotlinx.coroutines.launch
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -443,7 +447,22 @@ private fun Poster(vm: AppViewModel, v: VodItem, modifier: Modifier = Modifier, 
     }
 }
 
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+/**
+ * Jan 1, 2027 (owner: titles were cut off): a button in the details brings the page's top with it. On a TV a list
+ * scrolls the highlighted button to 30% of the screen, which pushed the title off the top with no way back to it.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private object WithPageTop : androidx.compose.foundation.relocation.BringIntoViewResponder {
+    override fun calculateRectForParent(localRect: androidx.compose.ui.geometry.Rect) = localRect.copy(top = 0f)
+    override suspend fun bringChildIntoView(localRect: () -> androidx.compose.ui.geometry.Rect?) {}
+}
+
+/** A paragraph on the title page, never cut short. */
+@Composable
+private fun PageText(text: String, size: Int = 13, color: Color = C.Muted, modifier: Modifier = Modifier) =
+    Text(text, color = color, fontSize = size.sp, lineHeight = (size * 1.35f).sp, modifier = modifier)
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun VodDetail(vm: AppViewModel, v: VodItem) {
     BackHandler { vm.closeVodDetail() }
@@ -511,13 +530,32 @@ private fun VodDetail(vm: AppViewModel, v: VodItem) {
         val seasonFr = remember { FocusRequester() }
         /** #22: whether the selected season's button is on screen (▲ from the first episode only aims at it then). */
         val seasonOn = remember { mutableStateOf(false) }
-        LazyColumn(Modifier.fillMaxSize().testTag("vod-detail"), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 56.dp, bottom = 20.dp)) {
-          item(key = "head") { Column(Modifier.fillMaxWidth(0.62f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(v.name, color = C.Text, fontSize = 44.sp, fontWeight = FontWeight.Bold, maxLines = 2, lineHeight = 48.sp,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.testTag("detail-title"))
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        /** Details too long for the screen: Down reads on before it leaves the buttons, Up goes back. True when it scrolled. */
+        fun readOn(down: Boolean): Boolean {
+            val l = listState.layoutInfo
+            val head = l.visibleItemsInfo.firstOrNull { it.key == "head" } ?: return false
+            val step = l.viewportSize.height * 0.6f
+            val by = if (down) (head.offset + head.size + l.afterContentPadding - l.viewportEndOffset).toFloat().coerceAtMost(step)
+                else -listState.firstVisibleItemScrollOffset.toFloat().coerceAtMost(step)
+            if (if (down) by <= l.afterContentPadding else by >= 0f) return false
+            scope.launch { listState.animateScrollBy(by) }
+            return true
+        }
+        LazyColumn(Modifier.fillMaxSize().testTag("vod-detail"), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 32.dp, bottom = 20.dp)) {
+          item(key = "head") { Column(Modifier.fillMaxWidth(0.62f).bringIntoViewResponder(WithPageTop).onPreviewKeyEvent {
+              it.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && when (it.key) {
+                  androidx.compose.ui.input.key.Key.DirectionDown -> readOn(down = true)
+                  androidx.compose.ui.input.key.Key.DirectionUp -> readOn(down = false)
+                  else -> false
+              }
+          }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // The whole title, however long: smaller when it needs more than one line.
+            val titleSize = when { v.name.length <= 22 -> 44; v.name.length <= 56 -> 36; else -> 28 }
+            Text(v.name, color = C.Text, fontSize = titleSize.sp, fontWeight = FontWeight.Bold, lineHeight = (titleSize + 4).sp, modifier = Modifier.testTag("detail-title"))
             val meta = listOf((info?.year?.ifBlank { null } ?: v.year), vm.certificationOf(v, info) ?: "", info?.duration ?: "", if (isSeries) "Series" else "Movie")
                 .filter { it.isNotBlank() }.joinToString("  ·  ")
-            if (meta.isNotBlank()) Label(meta, size = 15.sp, color = C.Text, lines = 1)
+            if (meta.isNotBlank()) PageText(meta, 15, C.Text)
             // Three facts, as on the design: the genre, where it's on, and its rating from the provider.
             val genre = info?.genre?.split(',', '/')?.firstOrNull()?.trim()?.ifBlank { null }
                 ?: art?.genres?.firstNotNullOfOrNull { com.avidviewer.tv.data.Art.genreName(it) } ?: v.category.ifBlank { null }
@@ -527,7 +565,7 @@ private fun VodDetail(vm: AppViewModel, v: VodItem) {
             val lang = com.avidviewer.tv.data.Language.of(v.name, v.category)
             val otherLangs = versions.filter { it.key != v.key }.mapNotNull { com.avidviewer.tv.data.Language.of(it.name, it.category) }
                 .distinct().filter { it != lang }
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(32.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 4.dp)) {
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 4.dp).wrapContentWidth(Alignment.Start, unbounded = true).widthIn(max = 700.dp)) {
                 genre?.let { DetailFact("Genre", it, v.category.takeIf { c -> c.isNotBlank() && !c.equals(it, true) }) }
                 DetailFact("Language", lang ?: "Not marked", when {
                     otherLangs.isEmpty() -> null
@@ -536,10 +574,13 @@ private fun VodDetail(vm: AppViewModel, v: VodItem) {
                 })
                 on?.let { DetailFact("On", it, if (versions.size > 1) "and ${versions.size - 1} more copies" else null) }
                 stars?.let { DetailFact("Rating", "★ $it", "provider") }
+                // Ratings (TMDB only, decided Nov 18): the score and how many people rated it. Up here since Jan 1, 2027, so the page fits the screen.
+                art?.ratingText?.let { DetailFact("TMDB", "★ $it", art.votesText, Modifier.testTag("detail-rating")) }
             }
             // 1.17.0: where this profile stopped on another TV.
             (if (isSeries) vm.seriesPlaceLine(v) else vm.placeLine(v.key))?.let { Label(it, size = 15.sp, color = C.Accent, lines = 2, modifier = Modifier.testTag("place-line")) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // May be wider than the text (Resume, Start over, a rating…): the last buttons were squeezed.
+            Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!isSeries) {
                     val r = vm.resumeOf(v.key)
                     if (r > 0) {
@@ -561,23 +602,11 @@ private fun VodDetail(vm: AppViewModel, v: VodItem) {
                 TvButton("Back") { vm.closeVodDetail() }
             }
             // Movies and Series list each title once; this says which copy the page is on.
-            if (versions.size > 1) Label("This version: " + versionLabel(vm, v), size = 13.sp, color = C.Accent, lines = 1)
+            if (versions.size > 1) PageText("This version: " + versionLabel(vm, v), color = C.Accent)
             if (info == null) Label("Loading details…", size = 13.sp)
-            (info?.plot?.takeIf { it.isNotBlank() } ?: art?.overview?.takeIf { it.isNotBlank() })?.let { Label(it, size = 16.sp, color = C.Text, lines = if (isSeries) 3 else 5) }
-            info?.cast?.takeIf { it.isNotBlank() }?.let { Label("Cast: $it", size = 13.sp, lines = 1) }
-            info?.director?.takeIf { it.isNotBlank() }?.let { Label("Director: $it", size = 13.sp, lines = 1) }
-            // Ratings (TMDB only, decided Nov 18): the score and how many people rated it.
-            art?.ratingText?.let { r ->
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 6.dp)) {
-                    Label("Ratings", size = 13.sp, color = C.Muted, weight = FontWeight.Bold)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.testTag("detail-rating")) {
-                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(C.Surface2), contentAlignment = Alignment.Center) {
-                            Text("TMDB", color = C.Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Column { Text(r, color = C.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold); Text(art.votesText, color = C.Muted, fontSize = 12.sp) }
-                    }
-                }
-            }
+            (info?.plot?.takeIf { it.isNotBlank() } ?: art?.overview?.takeIf { it.isNotBlank() })?.let { PageText(it, 16, C.Text) }
+            info?.cast?.takeIf { it.isNotBlank() }?.let { PageText("Cast: $it") }
+            info?.director?.takeIf { it.isNotBlank() }?.let { PageText("Director: $it") }
           } }
           if (isSeries) seasonsAndEpisodes(vm, v, seasonFr, seasonOn, episodeFocus) { onEpisode = it }
         }
@@ -586,11 +615,11 @@ private fun VodDetail(vm: AppViewModel, v: VodItem) {
 
 /** One of the title page's facts: a small label, the value, and a line under it. */
 @Composable
-private fun DetailFact(label: String, value: String, sub: String?) {
-    Column(horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, color = C.Muted, fontSize = 12.sp)
-        Text(value, color = C.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
-        if (sub != null) Text(sub, color = C.Soft, fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
+private fun DetailFact(label: String, value: String, sub: String?, modifier: Modifier = Modifier) {
+    Column(modifier.widthIn(max = 260.dp), horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, color = C.Muted, fontSize = 12.sp, lineHeight = 16.sp)
+        Text(value, color = C.Text, fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
+        if (sub != null) Text(sub, color = C.Soft, fontSize = 12.sp, lineHeight = 16.sp)
     }
 }
 
