@@ -2,7 +2,7 @@
 
 <!-- The version below and the Release notes section are updated automatically after each published build
      (.github/workflows/user-guide.yml). Feature descriptions are written by hand. -->
-This guide covers **Avid Viewer 1.36.0**, the current public release. Avid Viewer is an IPTV player for Android TV and Fire TV. You bring your own provider (an Xtream Codes login or an M3U link); the app doesn't include any channels.
+This guide covers **Avid Viewer 1.36.1**, the current public release. Avid Viewer is an IPTV player for Android TV and Fire TV. You bring your own provider (an Xtream Codes login or an M3U link); the app doesn't include any channels.
 
 **Contents:** [Getting started](#1-getting-started) · [Main menu](#2-main-menu) · [TV Guide](#3-tv-guide) · [Full-screen playback](#4-full-screen-playback) · [Search](#5-search) · [Discover](#6-discover) · [Sports](#7-sports) · [Movies and Series](#8-movies-and-series) · [Settings](#9-settings) ([Profiles](#profiles)) · [Privacy](#10-privacy) · [Troubleshooting](#11-troubleshooting) · [Control4](#12-control4) · [Supplemental services](#13-supplemental-services) · [Cable & satellite](#14-using-your-cable-or-satellite-subscription) · [Free services](#15-free-services) · [Release notes](#release-notes)
 
@@ -1049,7 +1049,23 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 
 <!-- new-releases: entries for new builds are added automatically below this line -->
 
-### 1.36.0 — December 27, 2026, 8:42 PM CT (current)
+### 1.36.1 — January 2, 2027, 8:09 AM CT (current)
+
+**Change log**
+
+- A failed video decoder starts again before the software one takes over
+- A share on its way when the TV is unlinked isn't kept
+- A share on its way when the TV is unlinked isn't kept
+- Rewinding all the way back no longer lands on a part being deleted
+- Recording tests wait for the last byte before they stop the recording
+- Guide matching no longer reads WORLD as a call sign, or mixes up sister channels
+- A title that stops playing says why in words, and OK or ▶ open it again
+- The list of playlists is back after adding or editing one
+- A movie or episode that arrives slowly stops less often, and says why
+- SlowTitleTest finishes what it queued for the screen's thread
+- The title page shows its whole title, cast and description
+
+### 1.36.0 — December 27, 2026, 8:42 PM CT
 
 **Release notes**
 
