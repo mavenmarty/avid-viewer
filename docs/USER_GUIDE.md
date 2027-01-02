@@ -434,7 +434,7 @@ Sports lists real games from **ESPN's schedules** for today and the next 2 days,
 - **Mark as watched:** **Menu** (or hold **OK**) on an episode offers **Mark as watched** (or **Mark as not watched**) and **Mark season N as watched** (or not watched). Watched episodes follow the profile to its other TVs, and the page then opens on the next episode to watch.
 - **Each category (and each search) keeps its own place.** Big catalogs load in the background: the list you had stays on screen (or **Loading…**) for a moment, and posters further down appear as plain tiles until they're read.
 - **Back** goes one step at a time: from a title's page to its poster, from a poster to the category you're in (highlighted), then to the main menu, on **Movies** or **Series**.
-- **Left** from the first column of posters goes to the category you're browsing. On a title's page, **Left** at the left edge (the leftmost button, the season buttons or an episode) goes back to the posters, like **Back**.
+- **Left** from the first column of posters goes to the category you're browsing. On a title's page, **Left** at the left edge (the leftmost button, the season buttons or an episode) goes back to the posters, like **Back**. The title, cast and description show in full; when they're taller than the screen, **Down** reads on and **Up** goes back to the top.
 - **Category list wraps around**: Up on **Search** jumps to the last category, and Down on the last returns to Search. The poster grid stops at the end.
 - **Menu on a category**: **Rename**, **Re-order** or **Hide** it. Hidden categories come back in Settings › List Editor.
 - If you have more than one playlist, movies and series from all of them are merged.
@@ -649,7 +649,7 @@ Rename, re-order and Add to List are done with Menu on the item itself in the TV
 
 - **Ask if you're still watching** (on by default): after 4 hours with no button pressed while something plays, **Still watching?** appears. Press any button to keep watching (that press does nothing else). If nobody answers within a minute, playback stops and the app goes to Continue watching, so the stream doesn't run all night with the TV off. Playback also stops when the TV's HDMI connection goes away (the TV is turned off or switched to another input), on TVs that report it.
 - **Stream format (Xtream)**: **MPEG-TS (.ts)** or **HLS (.m3u8)**. If channels won't play, try the other format. The change applies after a Refresh in Playlists.
-- **Pause and rewind live TV** (off by default): choose **On**, then where to save. It starts with the next channel you open and keeps up to the last 2 hours. The app only adds and removes its own files. Channels in the HLS format can't be paused yet.
+- **Pause and rewind live TV** (off by default): choose **On**, then where to save. It starts with the next channel you open and keeps up to the last 2 hours. Once it's full, rewinding stops up to a minute short of the oldest part, which is being deleted. The app only adds and removes its own files. Channels in the HLS format can't be paused yet.
   - **USB drive**: a drive plugged into the TV device, with at least 1 GB free.
   - **Network share (SMB)**: a shared folder on a NAS or computer. Enter its address (for example `\\192.168.1.20\Media`), user name and password, then press **Save and test**. Or enter only the server (for example `192.168.1.20`) with the user name and password, press **Find shares**, and pick the share and folder. To enter it once for all your TVs, use **avidviewer.app/devices**.
 - **Record shows** (off by default): choose **On**, then **USB drive** or **Network share (SMB)**, and press **Check**. The share is the one entered under Pause and rewind live TV, or at avidviewer.app/devices. **Start early** and **End late** set the usual extra minutes. See [Recordings](#recordings).
@@ -743,9 +743,15 @@ The app notes every freeze in the playback log, with its likely cause. Open **Me
 - **"data stopped arriving… the provider's server paused the stream"**: no error, but nothing came. Usually the provider.
 - **"the TV's video decoder"** (picture stopped while the sound went on, or many dropped frames), or **"the TV's video decoder fell behind, not the download"** (a stop with plenty buffered): the TV struggled with the video, often 4K or HEVC on a Fire TV Stick. The app tries the TV's other video decoder for that channel by itself (see below); if it keeps happening, try the HD version of the channel.
 
-**Automatic reconnect.** When the picture stands still for 5 seconds while the sound plays, or no data has arrived for 4 seconds while the buffer runs down to less than 8 seconds, the app reopens the stream by itself and shows "Reconnecting…". Live channels come back at the live point, movies and episodes where they were. It doesn't reconnect in a channel's first 10 seconds. A second reconnect within a minute restarts the player completely; after 3 reconnects in 3 minutes it keeps trying while the channel stays stuck, every 15 seconds for a still picture and every 30 seconds otherwise. It also reconnects when the picture has waited 6 seconds while the provider only trickles data (with little buffered), and when the picture keeps stopping for a moment (more than 5 times in 30 seconds, logged once as "Stuttered N times"). With 20 seconds or more buffered, short stops come from the TV's decoder, so the app doesn't throw the buffer away. Each reconnect is in the playback log, with whether the picture came back. Stops shorter than a second are never logged as freezes on their own.
+**Automatic reconnect.** When the picture stands still for 5 seconds while the sound plays, or no data has arrived on a live channel for 4 seconds while the buffer runs down to less than 8 seconds, the app reopens the stream by itself and shows "Reconnecting…". Live channels come back at the live point, movies and episodes where they were. A movie or episode waits longer first: 15 seconds without data, or 30 seconds when only a little arrives. It doesn't reconnect in a channel's first 10 seconds. A second reconnect within a minute restarts the player completely; after 3 reconnects in 3 minutes it keeps trying while the channel stays stuck, every 15 seconds for a still picture and every 30 seconds otherwise. A live channel also reconnects when the picture has waited 6 seconds while the provider only trickles data (with little buffered), and when the picture keeps stopping for a moment (more than 5 times in 30 seconds, logged once as "Stuttered N times"). With 20 seconds or more buffered, short stops come from the TV's decoder, so the app doesn't throw the buffer away. Each reconnect is in the playback log, with whether the picture came back. Stops shorter than a second are never logged as freezes on their own.
 
-**The TV's other video decoder.** If a channel's picture stops a second time, or it stops with a decoding error, the app restarts it on the TV's other video decoder (Android's software one) and keeps using it for that channel for a week. This applies only to streams the TV's software decoder can keep up with, up to 1080p at 30 fps or 720p at 60 (and to streams whose format isn't known). If the software decoder drops half the frames or more for 20 seconds, or has trouble of its own, the channel goes back to the TV's usual decoder. The playback log names the decoder each channel uses.
+**Movies and episodes that arrive slowly.** After a second freeze in 3 minutes, the app loads about 20 seconds of video before it plays on (waiting at most 40 seconds) and says "This video is arriving slowly". You get fewer, longer stops instead of one every few seconds.
+
+**Movies and episodes that stop.** The message says why in plain words. If the title had been playing, press **OK** to try again or **▶** to skip ahead 30 seconds. If it never started, **OK** tries again. If the title has other versions, **Back** takes you to them.
+
+**When the TV's video decoder fails.** The TV's own decoder starts again first. Android's software decoder takes over at the second error in 10 minutes if it can keep up with the picture, otherwise at the fourth, and then only until you open the channel again. A stream that never plays goes to the software decoder at once.
+
+**The TV's other video decoder.** If a channel's picture stops a second time, the app restarts it on the TV's other video decoder (Android's software one) and keeps using it for that channel for a week. This applies only to streams the TV's software decoder can keep up with, up to 1080p at 30 fps or 720p at 60 (and to streams whose format isn't known). If the software decoder drops half the frames or more for 20 seconds, or has trouble of its own, the channel goes back to the TV's usual decoder. The playback log names the decoder each channel uses.
 
 **Channels that won't play.** The message says why: "The provider refused this channel (HTTP 405)…" (often a channel that isn't in your subscription or is off the air), "Can't find the provider's server…" (check the internet connection or DNS), or "The provider's server isn't answering…". A channel the provider refused is marked **⚠ didn't play** in the guide for a day; the mark goes as soon as it plays. To take it out of the guide, use Menu › Hide channel.
 
@@ -1051,19 +1057,27 @@ Every public release since 1.0.35, newest first. From 1.1.0, versions are number
 
 ### 1.36.1 — January 2, 2027, 8:09 AM CT (current)
 
+**Release notes**
+
+- **Movies and episodes stop less often.** When a video arrives slowly, the app waits longer before it reconnects, and loads more before it plays on. You get fewer, longer pauses, with a message that says why.
+- **Clearer messages when a title stops.** The app says what went wrong in plain words instead of an error code. Press **OK** to try again, or **▶** to skip ahead 30 seconds.
+- **Full titles and text.** Movie and series pages show the whole title, cast and description. Press **Down** to read a long one.
+- **Your playlists stay in view.** In **Settings › Playlists**, the list no longer disappears after you add or edit a playlist.
+- **Choppy picture on some Fire TV Sticks.** When the TV's video decoder fails, the app starts it again first, instead of going straight to a slower one that dropped frames.
+- **Rewinding live TV all the way back** no longer jumps to live.
+- **Better guide matching.** Fewer channels get the listings of a similarly named channel.
+
 **Change log**
 
-- A failed video decoder starts again before the software one takes over
-- A share on its way when the TV is unlinked isn't kept
-- A share on its way when the TV is unlinked isn't kept
-- Rewinding all the way back no longer lands on a part being deleted
-- Recording tests wait for the last byte before they stop the recording
-- Guide matching no longer reads WORLD as a call sign, or mixes up sister channels
-- A title that stops playing says why in words, and OK or ▶ open it again
-- The list of playlists is back after adding or editing one
-- A movie or episode that arrives slowly stops less often, and says why
-- SlowTitleTest finishes what it queued for the screen's thread
+- A movie or episode waits 15 seconds without data before it reconnects, and loads 20 seconds after repeated freezes
+- A title or channel that won't play says why in words; OK or ▶ opens a stopped title again
 - The title page shows its whole title, cast and description
+- The list of playlists is back after adding or editing one
+- A failed video decoder starts again before the software one takes over
+- Rewinding all the way back no longer lands on a part being deleted
+- Guide matching no longer reads WORLD as a call sign, or mixes up sister channels
+- A network share on its way to a TV when the TV is unlinked isn't kept
+- Playback log: where a title was opened, skips, and why the app couldn't read a file
 
 ### 1.36.0 — December 27, 2026, 8:42 PM CT
 
