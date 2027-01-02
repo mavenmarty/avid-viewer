@@ -1,5 +1,6 @@
 package com.avidviewer.tv.ui
 
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.layout.boundsInWindow
 
@@ -74,6 +75,12 @@ object FocusSpots {
     var log: (String) -> Unit = {}
 
     fun add(s: Spot) = synchronized(spots) { spots.add(s) }
+
+    /** Whether the highlighted item is all on screen (true when that isn't known). */
+    fun shown(): Boolean {
+        val c = current?.get()?.takeIf { it.focused }?.coords?.takeIf { it.isAttached } ?: return true
+        return c.boundsInRoot().height >= c.size.height - 1
+    }
 
     /** The item that had the highlight before [current], and when [current] took it. */
     private var previous: java.lang.ref.WeakReference<Spot>? = null

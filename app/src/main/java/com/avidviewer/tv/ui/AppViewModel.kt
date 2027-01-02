@@ -821,6 +821,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** That's happening now: the player says so. */
     var titleArrivingSlowly by mutableStateOf(false); private set
 
+    private val stereoSound = com.avidviewer.tv.data.StereoSound(app.getSharedPreferences("sound-stereo", 0))
+
     /**
      * The player. Dec 15, 2026: it can be built again ([rebuildPlayer]) when it stops answering (ERROR_CODE_TIMEOUT: its
      * playback thread is stuck, usually in the TV's video decoder, and every channel after fails the same way).
@@ -839,7 +841,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             setLoadControl(if (lightStart) titleWait.loadControl(com.avidviewer.tv.data.DeviceClass.BUFFER_BYTES) else titleWait.loadControl())
         }
         .setRenderersFactory(
-            androidx.media3.exoplayer.DefaultRenderersFactory(app)
+            stereoSound.renderers(app)
                 .setMediaCodecSelector(decoders.selector)
                 // A decoder that can't start hands over to the next one on the list instead of failing.
                 .setEnableDecoderFallback(true)
@@ -1236,6 +1238,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         player.addAnalyticsListener(playback)
         // Dec 24, 2026: a stream whose sound did play gets it back when it's opened again (a moment of it was bad, not its format).
         playback.onClockStuck = { val played = player.currentPosition > 10_000 || liveRewind.behind; if (!playingWithoutSound) soundPlayedBefore = played; soundStuck() }
+        // Jan 2, 2027 (#88, #90): 5.1 sound the TV can't keep up with is played in stereo, before going without sound.
+        playback.onTryStereo = { f -> stereoSound.take(f).also { if (it) trail("5.1 sound in stereo from now on: it held playback up") } }
         liveRewind.onFresh = { soundAfterTrouble() }
         recordings.recorder.watchedAddress = { p -> recordings.recorder.shared.live?.takeIf { currentKey == p.channelKey && vodPlaying == null && !streamParked && streamingNow } }
         recordings.usesSameStream = { p -> onScreen && streamingNow && !streamParked && (if (vodPlaying == null) currentKey != p.channelKey else vodPlaying?.kind != Recordings.KIND) && playingPlaylist() == p.playlistId }

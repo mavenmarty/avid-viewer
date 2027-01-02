@@ -60,6 +60,11 @@ class PlaybackMonitor(
     private var clockLogged = false
     /** Called once a stream's clock has been stuck for 4 s (the app then plays it without its sound). */
     var onClockStuck: (() -> Unit)? = null
+    /** Jan 2, 2027 (#88, #90): this sound held playback up; true when it's played in stereo from the next start. */
+    var onTryStereo: ((Format?) -> Boolean)? = null
+    /** When playback last stopped for [SURROUND_STOP_MS] with plenty loaded, and the stop counted last. */
+    private val fullStops = ArrayDeque<Long>()
+    private var fullStopSeen = 0L
     /** Dec 17, 2026: a picture is showing but the stream never started playing; logged once per stream. */
     private var neverStartedLogged = false
     /** From when "not playing yet" is counted: the stream's start, or the last thing tried. */
@@ -157,6 +162,7 @@ class PlaybackMonitor(
         DataFlow.lastBytesAt = startedAt
         name = log.label(key, live)
         everReady = false; lastRendered = -1; dropped = 0; droppedWindow = 0; recentLoadErrors.clear()
+        fullStops.clear(); fullStopSeen = 0L
         decoderStarts = 0; deviceLoggedAt = startedAt; bytesSeenAt = 0L; bufferAtBytes = 0L
         stats = StreamStats()
         clockStuckSince = 0L; clockLogged = false; audioDecoder = ""; neverStartedLogged = false; startCheckFrom = startedAt; soundTracksLogged = ""
@@ -241,9 +247,9 @@ class PlaybackMonitor(
             if (!clockLogged && now - clockStuckSince >= 4_000) {
                 clockLogged = true
                 val a = player.audioFormat
-                put(PlaybackLog.PICTURE, "Playing, but the stream hasn't moved for 4 s (no sound, picture still): the TV's sound output isn't taking " +
+                if (!stereoInstead(now, a, "the TV's sound output stopped taking this stream's sound")) { put(PlaybackLog.PICTURE, "Playing, but the stream hasn't moved for 4 s (no sound, picture still): the TV's sound output isn't taking " +
                     "this stream's sound (${a?.let { audioText(it) } ?: "no sound format"}${if (audioDecoder.isNotEmpty()) ", $audioDecoder" else ""}). Playing it without sound.")
-                onClockStuck?.invoke()
+                onClockStuck?.invoke() }
             }
         } else clockStuckSince = 0L
         // Dec 17, 2026 (owner, Marcos channels on the bedroom Fire TV): the first picture shows, then the player waits
@@ -276,6 +282,7 @@ class PlaybackMonitor(
             if (player.playbackState == Player.STATE_READY) seekAt = 0L
             else if (player.playbackState == Player.STATE_BUFFERING && now - seekAt >= SEEK_WAIT_MS) { stallAt = seekAt; bufferBefore = 0L; seekAt = 0L }
         }
+        if (seekAt == 0L) checkFullStops(now, buffered)
         if (seekAt == 0L) checkReconnect(now, buffered)
         // Every 2 minutes while something plays: how busy the TV is.
         if (player.playWhenReady && name.isNotEmpty() && now - deviceLoggedAt >= DEVICE_EVERY_MS) { deviceLoggedAt = now; logDevice("") }
@@ -308,6 +315,27 @@ class PlaybackMonitor(
         )
     }
 
+    /** The second stop in 3 minutes of a stream with 5.1 sound, though plenty is loaded: its sound in stereo. */
+    private fun checkFullStops(now: Long, buffered: Long) {
+        if (stallAt == 0L || stallAt == fullStopSeen || now - stallAt < SURROUND_STOP_MS || buffered < STUCK_BUFFER_TITLE_MS || !player.playWhenReady || com.avidviewer.tv.data.SoundAlign.waitingForPicture) return
+        fullStopSeen = stallAt
+        fullStops.addLast(now); while (now - fullStops.first() > 180_000) fullStops.removeFirst()
+        if (fullStops.size >= 2) stereoInstead(now, player.audioFormat, "it stopped twice in 3 minutes with ${buffered / 1000} s loaded")
+    }
+
+    /** Plays the stream again with its 5.1 sound in stereo; false when that isn't possible or was done already. */
+    internal fun stereoInstead(now: Long, sound: Format?, why: String): Boolean {
+        if (onReconnect == null || name.isEmpty() || onTryStereo?.invoke(sound) != true) return false
+        put(PlaybackLog.RECOVER, "Playing the sound in stereo from now on (${sound?.let { audioText(it) } ?: "no sound format"}): $why.")
+        endStall(left = false); endPicture()
+        // Watched afresh: if the sound still sticks, the stream goes on without it, as before.
+        clockLogged = false; clockStuckSince = 0L; fullStops.clear()
+        reconnectAt = now; reconnectWhy = "its sound in stereo"
+        DataFlow.lastBytesAt = now; bufferGrewAt = now; stallStarts.clear()
+        onReconnect?.invoke(live, true, false)
+        return true
+    }
+
     /**
      * Reconnects when the picture has stood still for 5 seconds while the sound plays (usually a jump in the
      * provider's timestamps the player doesn't recover from), or when no data has arrived for 4 seconds and
@@ -317,8 +345,9 @@ class PlaybackMonitor(
      */
     private fun checkReconnect(now: Long, buffered: Long) {
         if (onReconnect == null || name.isEmpty() || !player.playWhenReady) return
-        // Dec 24, 2026: playing from the copy on the drive; the copy sees to the provider's connection itself.
-        if (behindLive?.invoke() == true) return
+        // Dec 24, 2026: playing from the copy on the drive; the copy sees to the provider's connection itself. (Jan 2,
+        // 2027: but not to a player that's stuck with plenty loaded: that moment is opened again.)
+        val behind = behindLive?.invoke() == true
         val state = player.playbackState
         if (state != Player.STATE_READY && state != Player.STATE_BUFFERING) return
         if (reconnectAt > 0 && player.isPlaying && now - reconnectAt in 1..60_000 && reconnectWhy.isNotEmpty()) {
@@ -329,7 +358,9 @@ class PlaybackMonitor(
         while (reconnects.isNotEmpty() && now - reconnects.first() > 180_000) reconnects.removeFirst()
         val stops = stallStarts.count { now - it <= 30_000 }
         val why = reconnectReason(now, startedAt, reconnectAt, picStuckSince, DataFlow.lastBytesAt, buffered, everReady,
-            stallingSince = stallAt, bufferGrewAt = bufferGrewAt, stopsIn30s = stops, drainedMs = bufferAtBytes - buffered, title = !live) ?: return
+            // Waiting for the picture that goes with sound played later (Sound timing) isn't standing still.
+            stallingSince = if (com.avidviewer.tv.data.SoundAlign.waitingForPicture) 0L else stallAt, bufferGrewAt = bufferGrewAt, stopsIn30s = stops, drainedMs = bufferAtBytes - buffered, title = !live) ?: return
+        if (behind && !why.startsWith(STUCK_FULL)) return
         val picture = why.startsWith("the picture")
         // #31: stops with a full buffer are the TV's decoder falling behind, not the download: reconnecting throws the
         // buffer away and doesn't help. The only thing worth trying is the other decoder, once.
@@ -805,6 +836,12 @@ class PlaybackMonitor(
         const val SLOW_PICTURE_MS = 15_000L
         /** #31: how a stutter with a full buffer is named ([reconnectReason]). */
         const val DECODER_BEHIND = "the TV's decoder falling behind"
+        /** Jan 2, 2027: how standing still with plenty loaded is named, after how long, and how much is plenty. */
+        const val STUCK_FULL = "stood still"
+        const val STUCK_FULL_MS = 10_000L
+        const val STUCK_BUFFER_TITLE_MS = com.avidviewer.tv.data.TitleWait.NEED_MS + 2_000
+        /** A stop this long with plenty loaded counts against 5.1 sound. */
+        const val SURROUND_STOP_MS = 3_000L
         /** #25: at most this many log entries a minute for one channel. */
         const val MAX_PER_MINUTE = 20
 
@@ -836,6 +873,8 @@ class PlaybackMonitor(
             if (title) return when {
                 !everReady -> null
                 quiet >= TITLE_QUIET_MS && bufferedMs < NO_DATA_LEFT_MS && (stallingSince > 0 || drainedMs >= 2_000) -> "no data for ${quiet / 1000} s with ${bufferedMs / 1000} s left in the buffer"
+                // Loading ahead after repeated freezes (TitleWait) ends below this much.
+                stallingSince > 0 && now - stallingSince >= STUCK_FULL_MS && bufferedMs >= STUCK_BUFFER_TITLE_MS -> "$STUCK_FULL for ${(now - stallingSince) / 1000} s with ${bufferedMs / 1000} s loaded"
                 stallingSince > 0 && now - stallingSince >= TITLE_STUCK_MS && now - bufferGrewAt >= TITLE_STUCK_MS && bufferedMs < 8_000 -> "waiting ${(now - stallingSince) / 1000} s with the buffer not growing"
                 stopsIn30s > 5 && bufferedMs >= 20_000 -> "$DECODER_BEHIND ($stopsIn30s stops in 30 s with ${bufferedMs / 1000} s buffered)"
                 else -> null
@@ -850,6 +889,9 @@ class PlaybackMonitor(
             // #23: waiting 6 s with the buffer not growing, though a few bytes keep arriving (the provider trickling).
             // (#31: not with 8 s or more buffered: a full buffer doesn't grow because it's full.)
             if (everReady && stallingSince > 0 && now - stallingSince >= 6_000 && now - bufferGrewAt >= 6_000 && bufferedMs < 8_000) return "waiting ${(now - stallingSince) / 1000} s with the buffer not growing"
+            // Jan 2, 2027 (AVR-5381fc9d): a channel stood still for 387 s with 154 s loaded, and no rule above covers that.
+            // Waiting this long with this much loaded isn't the data or a slow decoder: playback itself is stuck.
+            if (everReady && stallingSince > 0 && now - stallingSince >= STUCK_FULL_MS && bufferedMs >= 8_000) return "$STUCK_FULL for ${(now - stallingSince) / 1000} s with ${bufferedMs / 1000} s loaded"
             // #25: the picture keeps stopping for a moment. #31: with 20 s or more buffered it isn't the data.
             if (everReady && stopsIn30s > 5) return if (bufferedMs >= 20_000) "$DECODER_BEHIND ($stopsIn30s stops in 30 s with ${bufferedMs / 1000} s buffered)" else "stuttering ($stopsIn30s stops in 30 s)"
             return null

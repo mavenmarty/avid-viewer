@@ -298,6 +298,8 @@ fun holdSteps(e: androidx.compose.ui.input.key.KeyEvent): Int {
 
 /** Root-level handler: when an arrow key is held, move focus several items per repeat. */
 private var lastHeldMove = 0L
+/** When a held button last moved the highlight. */
+private var heldStepAt = 0L
 
 /**
  * Takes the highlight when the view model asks for this item ([key] == vm.navFocusKey), retrying
@@ -346,6 +348,7 @@ fun Modifier.holdToAccelerate(): Modifier {
             Key.DirectionRight -> androidx.compose.ui.focus.FocusDirection.Right
             else -> return@onKeyEvent false
         }
+        val up = e.key == Key.DirectionUp
         val repeatCount = e.nativeKeyEvent.repeatCount
         if (repeatCount > 0) {
             // Remote repeats can arrive faster than a slow device lays out new rows. Drop
@@ -354,12 +357,18 @@ fun Modifier.holdToAccelerate(): Modifier {
             val now = android.os.SystemClock.uptimeMillis()
             val at = e.nativeKeyEvent.eventTime
             if (now - at > 120 || (at - lastHeldMove in 0 until 45)) return@onKeyEvent true
+            // Going up, the highlight waits for the list to catch up (below); not for ever, if it doesn't scroll.
+            if (up && now - heldStepAt < 400 && !FocusSpots.shown()) return@onKeyEvent true
             lastHeldMove = at
         }
         val n = holdSteps(e)
         if (n <= 1) return@onKeyEvent false // normal one-step move
         var moved = 0
-        while (moved < n && fm.moveFocus(dir)) moved++
+        // Jan 2, 2027 (AVR-ba53e3ac): from an item above the edge of a list, the next step up laid out every item to the top
+        // of the list looking for it: seconds in long Search results, and the TV closed the app. So a burst up stops at
+        // the first item that isn't all on screen, and goes on once the list has scrolled to it. (Down isn't affected.)
+        while (moved < n && fm.moveFocus(dir)) { moved++; if (up && !FocusSpots.shown()) break }
+        heldStepAt = android.os.SystemClock.uptimeMillis()
         moved > 0
     })
 }
